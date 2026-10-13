@@ -1,9 +1,12 @@
 import { execSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 
 const DB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// ה-CLI של Prisma דרך node, בלי pnpm (בקונטיינר אין צורך בו)
+const PRISMA = `"${process.execPath}" "${createRequire(import.meta.url).resolve("prisma/build/index.js")}"`;
 
 /** המיגרציה הראשונה: המבנה כפי שהיה כשעברנו מ-db push למיגרציות. */
 export const BASELINE = "0_init";
@@ -17,7 +20,7 @@ export const BASELINE = "0_init";
 export async function migrate(url: string, opts: { quiet?: boolean } = {}) {
   const run = (args: string) => {
     try {
-      execSync(`pnpm exec prisma ${args}`, {
+      execSync(`${PRISMA} ${args}`, {
         cwd: DB_DIR,
         env: { ...process.env, DATABASE_URL: url },
         stdio: opts.quiet ? "pipe" : "inherit",
@@ -42,7 +45,7 @@ export async function migrate(url: string, opts: { quiet?: boolean } = {}) {
   run("migrate deploy");
 
   try {
-    execSync(`pnpm exec prisma migrate diff --from-url "${url}" --to-schema-datamodel prisma/schema.prisma --exit-code`, {
+    execSync(`${PRISMA} migrate diff --from-url "${url}" --to-schema-datamodel prisma/schema.prisma --exit-code`, {
       cwd: DB_DIR, stdio: "pipe",
     });
   } catch (e) {

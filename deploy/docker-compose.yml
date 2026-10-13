@@ -1,0 +1,68 @@
+# הבוט בשרת. הסודות ב-.env בתיקייה הראשית של הפרויקט (chmod 600), ראו deploy/README.md.
+# מתוך ~/newgamers-staff:  docker compose -f deploy/docker-compose.yml up -d --build
+name: newgamers-staff
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB מה-.env
+    env_file: ../.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # בלי ports: המסד נגיש רק לקונטיינרים ברשת הפנימית
+    networks: [internal]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      retries: 10
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '5' }
+
+  # חד-פעמי בכל העלאה: מעדכן את מבנה המסד לפני שהבוט עולה
+  migrate:
+    <<: *hardening
+    build: { context: .., dockerfile: Dockerfile }
+    image: newgamers-staff:local
+    command: ['node', '--import', 'tsx', 'packages/db/scripts/migrate.ts']
+    env_file: ../.env
+    networks: [internal]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+    mem_limit: 384m
+
+  bot:
+    <<: *hardening
+    build: { context: .., dockerfile: Dockerfile }
+    image: newgamers-staff:local
+    restart: unless-stopped
+    env_file: ../.env
+    # egress: יציאה לאינטרנט (דיסקורד). internal: המסד
+    networks: [internal, egress]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # זמן לשחרר את הנעילה במסד לפני כיבוי
+    stop_grace_period: 20s
+    mem_limit: 512m
+    cpus: '1.0'
+    pids_limit: 200
+
+networks:
+  internal:
+    internal: true
+  egress: {}
+
+volumes:
+  pgdata:

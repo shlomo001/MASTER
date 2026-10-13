@@ -1,0 +1,3 @@
+# סקריפטים שרצים ב-bash (גם מ-Git Bash בווינדוס) חייבים סיומות שורה של לינוקס
+*.sh text eol=lf
+Dockerfile text eol=lf

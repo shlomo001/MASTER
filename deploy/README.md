@@ -1,0 +1,44 @@
+# הבוט בשרת
+
+הבוט רץ בשרת `2.28.15.125` (משתמש `deploy`) בתיקייה `~/newgamers-staff`, ב-Docker:
+`postgres` (מסד משלו, לא של הבוטים האחרים בשרת), `migrate` (מעדכן את מבנה המסד בכל העלאה) ו-`bot`.
+
+## העלאת גרסה
+מהמחשב, מתוך תיקיית הפרויקט (Git Bash):
+```
+bash deploy/deploy.sh        # מה שיש ב-main בגיטהאב
+bash deploy/deploy.sh dev    # ענף אחר
+```
+הסקריפט מעלה את הקוד מגיטהאב, בונה מחדש ומפעיל. ה-.env בשרת לא נוגעים בו.
+
+## פקודות בשרת
+```
+ssh -i ~/.ssh/family_bot deploy@2.28.15.125
+cd ~/newgamers-staff
+docker compose -f deploy/docker-compose.yml ps             # מצב
+docker compose -f deploy/docker-compose.yml logs -f bot    # לוגים
+docker compose -f deploy/docker-compose.yml restart bot    # הפעלה מחדש
+cat DEPLOYED_VERSION                                       # איזה קומיט רץ
+```
+טעינת קובץ הגדרות (דרגות, רולים, ערוצים):
+```
+docker compose -f deploy/docker-compose.yml run --rm --no-deps bot node --import tsx apps/bot/src/scripts/config.ts import config/test-server.json
+```
+
+## ה-.env בשרת
+`~/newgamers-staff/.env` (chmod 600), לא בגיט:
+```
+POSTGRES_USER=ng
+POSTGRES_PASSWORD=<סיסמה אקראית>
+POSTGRES_DB=newgamers
+DATABASE_URL=postgresql://ng:<אותה סיסמה>@postgres:5432/newgamers
+DISCORD_BOT_TOKEN=...
+DISCORD_APP_ID=...
+DISCORD_GUILD_ID=...
+DRY_RUN=false
+INSTANCE_NAME=server
+```
+אחרי שינוי ב-.env: `docker compose -f deploy/docker-compose.yml up -d bot`.
+
+## גיבויים
+`deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 14 ימים ב-`~/backups/newgamers-*.dump`.
