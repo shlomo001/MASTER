@@ -12,9 +12,9 @@ packages/db     סכמת Prisma (Postgres)
 
 ## התחלה מהירה (במחשב שלך)
 1. מתקינים [Node.js 22](https://nodejs.org), [Git](https://git-scm.com) ו-[Docker Desktop](https://www.docker.com/products/docker-desktop), ומפעילים את Docker.
-2. מורידים את הפרויקט לתיקייה:
+2. מורידים את הפרויקט לתיקייה (המאגר פרטי, צריך הזמנה אליו בגיטהאב):
    ```
-   git clone -b claude/jolly-einstein-9be8km https://github.com/shlomo001/MASTER.git newgamers-staff
+   git clone https://github.com/shlomo001/MASTER.git newgamers-staff
    cd newgamers-staff
    ```
 3. מריצים את סקריפט ההתקנה:
@@ -27,6 +27,10 @@ packages/db     סכמת Prisma (Postgres)
 שמירת ההגדרות הנוכחיות לקובץ: `pnpm config:export config/my-server.json`
 
 > הבוט רץ **רק במקום אחד** בכל רגע. אם מפעילים אותו במקום נוסף (למשל גם במחשב וגם בענן), המופע השני מחכה עד שהראשון ייכבה, ורק אז מתחבר. הזיהוי לפי שם המחשב, או לפי `INSTANCE_NAME` ב-.env אם הוגדר.
+
+## ענפים
+- `main`: הגרסה היציבה.
+- `dev`: סביבת הפיתוח. עובדים כאן, וכשמשהו מוכן ונבדק ממזגים ל-`main`.
 
 ## הרצה מקומית
 דרישות: Node 22, pnpm 10, Docker (בשביל Postgres).
