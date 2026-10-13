@@ -1,0 +1,19 @@
+{
+  "name": "@ng/bot",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "deploy-commands": "tsx src/deploy-commands.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@ng/core": "workspace:*",
+    "@ng/db": "workspace:*",
+    "discord.js": "^14.16.0",
+    "node-cron": "^3.0.3"
+  },
+  "devDependencies": { "@types/node-cron": "^3.0.11" }
+}

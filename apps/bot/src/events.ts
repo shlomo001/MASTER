@@ -1,0 +1,99 @@
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
+  type ButtonInteraction, type Client, type GuildMember, type PartialGuildMember,
+} from "discord.js";
+import { prisma } from "@ng/db";
+import { addStaff, audit, getSettings, setRank, type Actor, type DiscordGateway } from "@ng/core";
+import { env } from "./env.js";
+
+const SYSTEM: Actor = { id: "system", source: "DISCORD" };
+
+/** רול דרגה נוסף/הוסר ידנית בדיסקורד ← התאמת ה-DB והחלת כינוי וחדר. */
+export async function onMemberUpdate(
+  oldM: GuildMember | PartialGuildMember,
+  newM: GuildMember,
+  gw: DiscordGateway,
+) {
+  if (newM.guild.id !== env.guildId() || newM.user.bot) return;
+  const ranks = await prisma.rankConfig.findMany({ where: { roleId: { not: null } }, orderBy: { level: "desc" } });
+  const hadIds = new Set(oldM.roles?.cache.keys() ?? []);
+  const added = ranks.filter((r) => newM.roles.cache.has(r.roleId!) && !hadIds.has(r.roleId!));
+  const lostAny = ranks.some((r) => hadIds.has(r.roleId!) && !newM.roles.cache.has(r.roleId!));
+  const stillHas = ranks.filter((r) => newM.roles.cache.has(r.roleId!));
+
+  const staff = await prisma.staffMember.findUnique({ where: { discordId: newM.id } });
+
+  if (added.length) {
+    const target = added[0]!; // הגבוהה ביותר מבין שנוספו
+    if (env.dryRun()) return console.log(`[dry-run] ${newM.id} got rank role ${target.key}`);
+    if (!staff || staff.status === "REMOVED") {
+      await addStaff(SYSTEM, { discordId: newM.id, niceName: newM.displayName, rankKey: target.key }, gw);
+      await gw.alert(`🆕 <@${newM.id}> נוסף לצוות כ-${target.displayName} (זוהה לפי רול).`);
+    } else if (staff.rankKey !== target.key) {
+      await setRank(SYSTEM, newM.id, target.key, gw, { skipPermission: true });
+      await audit(SYSTEM, "role.detected", newM.id, { rank: target.key });
+    } else {
+      await gw.syncMember(newM.id);
+    }
+    return;
+  }
+
+  if (lostAny && stillHas.length === 0 && staff && staff.status !== "REMOVED") {
+    if (env.dryRun()) return console.log(`[dry-run] ${newM.id} lost all rank roles`);
+    await prisma.staffMember.update({ where: { id: staff.id }, data: { status: "REMOVED" } });
+    await audit(SYSTEM, "staff.remove", newM.id, { via: "role-removed" });
+    await promptChannelDecision(newM.client, newM.id);
+  }
+}
+
+/** שואל את ההנהלה מה לעשות עם החדר האישי. */
+export async function promptChannelDecision(client: Client, discordId: string) {
+  const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  const chId = env.alertChannelId();
+  if (!staff || !chId) return;
+  const alert = await client.channels.fetch(chId).catch(() => null);
+  if (!alert?.isTextBased() || !("send" in alert)) return;
+  const hasCh = !!staff.personalChannelId;
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`chan:archive:${discordId}`).setLabel("ארכוב").setStyle(ButtonStyle.Primary).setDisabled(!hasCh),
+    new ButtonBuilder().setCustomId(`chan:delete:${discordId}`).setLabel("מחיקה").setStyle(ButtonStyle.Danger).setDisabled(!hasCh),
+    new ButtonBuilder().setCustomId(`chan:keep:${discordId}`).setLabel("להשאיר").setStyle(ButtonStyle.Secondary),
+  );
+  await alert.send({
+    content: `📤 <@${discordId}> (${staff.niceName}) הוסר מהצוות.${hasCh ? `\nמה לעשות עם החדר האישי <#${staff.personalChannelId}>?` : "\nלא היה לו חדר אישי."}`,
+    components: [row], allowedMentions: { parse: [] },
+  });
+}
+
+export async function handleChannelButton(i: ButtonInteraction) {
+  const [, action, discordId] = i.customId.split(":");
+  const manager = env.managerRoleId();
+  const m = i.member as GuildMember | null;
+  if (!manager || !m?.roles.cache.has(manager)) {
+    return i.reply({ content: "אין הרשאה.", flags: MessageFlags.Ephemeral });
+  }
+  const staff = await prisma.staffMember.findUnique({ where: { discordId: discordId! } });
+  const ch = staff?.personalChannelId ? await i.guild!.channels.fetch(staff.personalChannelId).catch(() => null) : null;
+  const actor: Actor = { id: i.user.id, source: "DISCORD" };
+  let result = "";
+  try {
+    if (action === "keep" || !ch) {
+      result = "החדר נשאר כמו שהוא.";
+    } else if (action === "delete") {
+      await ch.delete("הוסר מהצוות");
+      await prisma.staffMember.update({ where: { id: staff!.id }, data: { personalChannelId: null } });
+      result = "החדר נמחק.";
+    } else if (action === "archive") {
+      const cat = (await getSettings()).archiveCategoryId;
+      if (!cat) {
+        return i.reply({ content: "לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).", flags: MessageFlags.Ephemeral });
+      }
+      if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
+      result = "החדר הועבר לארכיון.";
+    }
+    await audit(actor, `channel.${action}`, discordId);
+    await i.update({ content: `${i.message.content}\n\n✅ ${result} (על ידי <@${i.user.id}>)`, components: [] });
+  } catch (e) {
+    await i.reply({ content: `❌ ${(e as Error).message}`, flags: MessageFlags.Ephemeral });
+  }
+}

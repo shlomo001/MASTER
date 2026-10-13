@@ -1,0 +1,156 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Activity {
+  ACTIVE
+  PARTIAL
+  INACTIVE
+}
+
+enum StaffStatus {
+  ACTIVE
+  ON_LEAVE
+  REMOVED
+}
+
+enum WarningType {
+  SINGLE
+  DOUBLE
+  PRE_REMOVAL
+}
+
+enum Source {
+  DISCORD
+  WEB
+  IMPORT
+  SYSTEM
+}
+
+model RankConfig {
+  key             String   @id // senior_admin | admin | moderator | helper
+  displayName     String // שם תצוגה, למשל "אדמין ראשי"
+  roleId          String?
+  nickPrefix      String   @default("") // קידומת כינוי, למשל [SA]
+  channelPrefix   String   @default("") // קידומת שם חדר
+  categoryId      String?
+  level           Int // גבוה = בכיר יותר
+  minDaysForPromo Int      @default(30)
+  staff           StaffMember[]
+}
+
+model StaffMember {
+  id                String      @id @default(cuid())
+  discordId         String      @unique
+  niceName          String
+  rankKey           String
+  rank              RankConfig  @relation(fields: [rankKey], references: [key])
+  joinedAt          DateTime
+  rankSince         DateTime    @default(now())
+  activity          Activity    @default(INACTIVE)
+  notSlot           Boolean     @default(false)
+  notSlotReason     String?
+  status            StaffStatus @default(ACTIVE)
+  followsHelpers    String?
+  questionsActivity String?
+  manualScore       Int? // override לציון 0-3
+  personalChannelId String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  warnings    Warning[]
+  history     RankHistory[]
+  leaves      Leave[]
+  staffNotes  StaffNote[]
+}
+
+model Warning {
+  id        String      @id @default(cuid())
+  staffId   String
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  type      WarningType @default(SINGLE)
+  reason    String
+  issuedBy  String
+  issuedAt  DateTime    @default(now())
+  expiresAt DateTime?
+  active    Boolean     @default(true)
+  removedBy String?
+  removedAt DateTime?
+  removeWhy String?
+
+  @@index([staffId, active])
+  @@index([active, expiresAt])
+}
+
+model RankHistory {
+  id        String      @id @default(cuid())
+  staffId   String
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  fromRank  String?
+  toRank    String
+  changedAt DateTime    @default(now())
+  by        String
+  source    Source
+
+  @@index([staffId])
+}
+
+model Leave {
+  id         String      @id @default(cuid())
+  staffId    String
+  staff      StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  fromDate   DateTime
+  toDate     DateTime
+  reason     String?
+  approvedBy String
+  endedEarly Boolean     @default(false)
+
+  @@index([staffId, toDate])
+}
+
+model StaffNote {
+  id        String      @id @default(cuid())
+  staffId   String
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  text      String
+  by        String
+  createdAt DateTime    @default(now())
+}
+
+model Setting {
+  key   String @id
+  value Json
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actor     String
+  source    Source
+  action    String
+  target    String?
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model NotificationLog {
+  id        String   @id @default(cuid())
+  key       String   @unique // למניעת כפילויות, למשל warn-expiring:<id>
+  createdAt DateTime @default(now())
+}
+
+model PendingAction {
+  id        String   @id @default(cuid())
+  kind      String // sync_member | create_channel | ...
+  payload   Json
+  attempts  Int      @default(0)
+  lastError String?
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
