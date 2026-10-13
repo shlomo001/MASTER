@@ -1,3 +1,4 @@
+import "./load-env.js";
 import { REST, Routes } from "discord.js";
 import { commandData } from "./commands.js";
 import { env } from "./env.js";

@@ -1,3 +1,4 @@
+import "./load-env.js";
 import { Client, Events, GatewayIntentBits, Partials, REST, Routes } from "discord.js";
 import { seedRanks } from "@ng/core";
 import { commandData, handleCommand } from "./commands.js";
