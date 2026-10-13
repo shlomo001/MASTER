@@ -1,0 +1,39 @@
+import type { LogKind } from "./settings.js";
+
+export interface AuditRow {
+  action: string;
+  payload?: unknown;
+}
+
+/** לאיזה ערוץ לוג הולכת פעולה. null = לא נשלחת (למשל כפילות של פעולה אחרת). */
+export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): LogKind | null {
+  const p = (row.payload ?? {}) as Record<string, unknown>;
+  const [group] = row.action.split(".");
+  switch (row.action) {
+    case "staff.add":
+      return "join";
+    case "staff.setrank": {
+      const from = rankLevels[String(p.from)] ?? 0;
+      const to = rankLevels[String(p.to)] ?? 0;
+      return to > from ? "promote" : "demote";
+    }
+    case "staff.remove":
+      return "demote";
+    case "role.detected": // כבר נרשם כ-staff.setrank
+    case "activity.snapshot": // נקלט ומדווח בערוץ הפעילות עצמו
+      return null;
+  }
+  switch (group) {
+    case "channel": return "demote"; // מה נעשה בחדר של מי שהוסר
+    case "warn": return "warnings";
+    case "leave": return "leaves";
+    case "staff": // שם / פעילות / לא סלוט / הערה
+    case "config":
+    case "rank":
+    case "cmd":
+    case "setup":
+    case "activity":
+      return "maintenance";
+  }
+  return "maintenance";
+}

@@ -1,0 +1,637 @@
+import {
+  ChannelType, SlashCommandBuilder, EmbedBuilder, MessageFlags, REST, Routes,
+  type ChatInputCommandInteraction, type AutocompleteInteraction, type GuildMember,
+} from "discord.js";
+import { prisma, type RankConfig } from "@ng/db";
+import {
+  addLeave, addNote, addStaff, extractNiceName, endLeave, eligibleForPromotion, formatDate, getSettings, giveWarning,
+  NgError, parseLooseDate, removeStaff, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
+  setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
+  parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, leaveRange, requestLeave, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
+} from "@ng/core";
+import { env } from "./env.js";
+import { buildWeeklyReport } from "./scheduler.js";
+import { detectDates } from "./detect.js";
+import { promptChannelDecision } from "./events.js";
+import { expelMember } from "./removal.js";
+import { reportError } from "./errors.js";
+import { postLeaveRequest } from "./leaveRequests.js";
+import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
+import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
+import { setupCommand } from "./setup.js";
+
+const ACTIVITY_CHOICES = [
+  { name: "פעיל", value: "ACTIVE" },
+  { name: "פעיל חלקית", value: "PARTIAL" },
+  { name: "לא פעיל", value: "INACTIVE" },
+];
+
+/** הפקודות, עם רשימת הדרגות מההגדרות (מהבכירה לזוטרה). דיסקורד מגביל ל-25 אפשרויות. */
+export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" | "level">[]) {
+  const RANK_CHOICES = [...ranks].sort((a, b) => b.level - a.level).slice(0, 25)
+    .map((r) => ({ name: r.displayName, value: r.key }));
+  return [
+  new SlashCommandBuilder().setName("staff").setDescription("ניהול צוות")
+    .addSubcommand((s) => s.setName("list").setDescription("רשימת הצוות")
+      .addStringOption((o) => o.setName("rank").setDescription("דרגה").addChoices(...RANK_CHOICES))
+      .addStringOption((o) => o.setName("activity").setDescription("פעילות").addChoices(...ACTIVITY_CHOICES)))
+    .addSubcommand((s) => s.setName("view").setDescription("מצב חבר צוות")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true)))
+    .addSubcommand((s) => s.setName("add").setDescription("הוספת חבר צוות")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("rank").setDescription("דרגה").setRequired(true).addChoices(...RANK_CHOICES)))
+    .addSubcommand((s) => s.setName("setrank").setDescription("שינוי דרגה")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("rank").setDescription("דרגה חדשה").setRequired(true).addChoices(...RANK_CHOICES)))
+    .addSubcommand((s) => s.setName("name").setDescription("שינוי שם יפה")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("name").setDescription("שם חדש").setRequired(true)))
+    .addSubcommand((s) => s.setName("activity").setDescription("עדכון פעילות")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("value").setDescription("פעילות").setRequired(true).addChoices(...ACTIVITY_CHOICES)))
+    .addSubcommand((s) => s.setName("notslot").setDescription("סימון/ביטול 'לא סלוט'")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addBooleanOption((o) => o.setName("value").setDescription("האם לא סלוט").setRequired(true))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבה")))
+    .addSubcommand((s) => s.setName("note").setDescription("הוספת הערה")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("text").setDescription("הערה").setRequired(true)))
+    .addSubcommand((s) => s.setName("remove").setDescription("הסרה מהצוות")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))),
+
+  new SlashCommandBuilder().setName("warn").setDescription("אזהרות")
+    .addSubcommand((s) => s.setName("give").setDescription("מתן אזהרה")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true))
+      .addStringOption((o) => o.setName("type").setDescription("סוג").addChoices(
+        { name: "רגילה", value: "SINGLE" }, { name: "כפולה", value: "DOUBLE" }, { name: "לפני העפה", value: "PRE_REMOVAL" }))
+      .addIntegerOption((o) => o.setName("days").setDescription("ימים עד שתרד (0 = ללא תפוגה)").setMinValue(0))
+      .addStringOption((o) => o.setName("until").setDescription("תאריך שבו תרד, למשל 1.12.2026")))
+    .addSubcommand((s) => s.setName("remove").setDescription("הסרת אזהרה")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("warning").setDescription("בחר מהרשימה או הקלד מספר, למשל 7").setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName("why").setDescription("סיבה")))
+    .addSubcommand((s) => s.setName("list").setDescription("אזהרות פעילות (של אדם אחד או של כל הצוות)")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש (ריק = כל הצוות)"))),
+
+  new SlashCommandBuilder().setName("leave").setDescription("חופשות והיעדרויות")
+    .addSubcommand((s) => s.setName("add").setDescription("הוספת חופשה")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addIntegerOption((o) => o.setName("days").setDescription("כמה ימים (מהיום)").setMinValue(1))
+      .addStringOption((o) => o.setName("to").setDescription("או: עד תאריך, למשל 20.10.2026"))
+      .addStringOption((o) => o.setName("from").setDescription("מתאריך (ברירת מחדל: היום)"))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבה")))
+    .addSubcommand((s) => s.setName("end").setDescription("סיום חופשה מוקדם")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true)))
+    .addSubcommand((s) => s.setName("list").setDescription("מי בחופשה עכשיו"))
+    .addSubcommand((s) => s.setName("request").setDescription("בקשת חופשה (לכל חבר צוות). ההנהלה מאשרת")
+      .addStringOption((o) => o.setName("from").setDescription("מתאריך, למשל 14.10 או 14.10.2026").setRequired(true))
+      .addStringOption((o) => o.setName("to").setDescription("עד תאריך (כולל), למשל 18.10").setRequired(true))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true).setMaxLength(300)))
+    .addSubcommand((s) => s.setName("requests").setDescription("בקשות חופשה שממתינות לאישור")),
+
+  new SlashCommandBuilder().setName("promo").setDescription("קידומים")
+    .addSubcommand((s) => s.setName("eligible").setDescription("זכאים לקידום"))
+    .addSubcommand((s) => s.setName("history").setDescription("היסטוריית דרגות")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))),
+
+  new SlashCommandBuilder().setName("config").setDescription("הגדרות דרגות")
+    .addSubcommand((s) => s.setName("show").setDescription("הצגת הגדרות הדרגות"))
+    .addSubcommand((s) => s.setName("logs").setDescription("ערוצי לוג: יצירת החסרים, או חיבור ערוץ קיים לסוג")
+      .addStringOption((o) => o.setName("type").setDescription("סוג הלוג (כדי לחבר ערוץ קיים)").addChoices(
+        ...LOG_KINDS.map((k) => ({ name: LOG_KIND_LABELS[k], value: k }))))
+      .addChannelOption((o) => o.setName("channel").setDescription("ערוץ קיים לסוג שנבחר"))
+      .addChannelOption((o) => o.setName("category").setDescription("קטגוריה לערוצים החדשים (ברירת מחדל: של ערוץ ההתראות)")
+        .addChannelTypes(ChannelType.GuildCategory)))
+    .addSubcommand((s) => s.setName("minimum").setDescription("מינימום שבועי לדרגה")
+      .addStringOption((o) => o.setName("rank").setDescription("דרגה").setRequired(true).addChoices(...RANK_CHOICES))
+      .addIntegerOption((o) => o.setName("reports").setDescription("רפורטים (R)").setMinValue(0))
+      .addIntegerOption((o) => o.setName("tickets").setDescription("טיקטים").setMinValue(0)))
+    .addSubcommand((s) => s.setName("activity").setDescription("הערוץ שאליו מעבירים את טבלאות הפעילות")
+      .addChannelOption((o) => o.setName("channel").setDescription("הערוץ").setRequired(true)))
+    .addSubcommand((s) => s.setName("staffrole").setDescription("רול שכל חבר צוות מקבל בנוסף לרול הדרגה")
+      .addRoleOption((o) => o.setName("role").setDescription("הרול").setRequired(true)))
+    .addSubcommand((s) => s.setName("access").setDescription("איזה רול רואה את כל החדרים האישיים")
+      .addRoleOption((o) => o.setName("role").setDescription("הרול שיקבל גישה").setRequired(true)))
+    .addSubcommand((s) => s.setName("rank").setDescription("הגדרת דרגה")
+      .addStringOption((o) => o.setName("rank").setDescription("דרגה").setRequired(true).addChoices(...RANK_CHOICES))
+      .addRoleOption((o) => o.setName("role").setDescription("רול הדרגה"))
+      .addChannelOption((o) => o.setName("category").setDescription("קטגוריית חדרים"))
+      .addStringOption((o) => o.setName("nick_prefix").setDescription("קידומת כינוי, למשל [A]"))
+      .addStringOption((o) => o.setName("channel_suffix").setDescription("סיומת שם חדר, למשל admin"))
+      .addStringOption((o) => o.setName("display").setDescription("שם תצוגה"))
+      .addIntegerOption((o) => o.setName("promo_days").setDescription("ימים מינימום לקידום").setMinValue(0))),
+
+  new SlashCommandBuilder().setName("activity").setDescription("פעילות לפי טבלאות הטיקטים והרפורטים")
+    .addSubcommand((s) => s.setName("missing").setDescription("מי לא עבר את המינימום השבועי"))
+    .addSubcommand((s) => s.setName("status").setDescription("פעילות כל הצוות באחוזים"))
+    .addSubcommand((s) => s.setName("import").setDescription("קליטת טבלה מהודעה קיימת")
+      .addStringOption((o) => o.setName("message").setDescription("קישור להודעה (קליק ימני ← Copy Message Link)").setRequired(true))),
+
+  new SlashCommandBuilder().setName("sync").setDescription("ייבוא מי שיש לו רול דרגה + סנכרון כינוי/רול/חדר")
+    .addUserOption((o) => o.setName("user").setDescription("משתמש מסוים (ברירת מחדל: כולם)")),
+  new SlashCommandBuilder().setName("report").setDescription("דוח שבועי עכשיו"),
+  new SlashCommandBuilder().setName("status").setDescription("בדיקת תקינות הבוט"),
+  new SlashCommandBuilder().setName("help").setDescription("כל הפקודות של בוט הצוות והסבר עליהן"),
+  ].map((c) => c.toJSON());
+}
+
+/** רושם את הפקודות בשרת לפי הדרגות הנוכחיות. נקרא בעלייה ואחרי שינוי שם של דרגה. */
+export async function registerCommands(): Promise<number> {
+  const body = [...buildCommandData(await prisma.rankConfig.findMany()), setupCommand];
+  await new REST().setToken(env.token()).put(Routes.applicationGuildCommands(env.appId(), env.guildId()), { body });
+  return body.length;
+}
+
+const isManager = (m: GuildMember | null) => {
+  const id = env.managerRoleId();
+  return !!m && !!id && m.roles.cache.has(id);
+};
+
+export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordGateway) {
+  const member = i.member as GuildMember | null;
+  const openToStaff = i.commandName === "leave" && i.options.getSubcommand(false) === "request";
+  if (!openToStaff && !isManager(member)) {
+    return i.reply({ content: "אין לך הרשאה להשתמש בפקודות האלה.", flags: MessageFlags.Ephemeral });
+  }
+  const actor: Actor = { id: i.user.id, source: "DISCORD" };
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    const out = await route(i, actor, gw);
+    await i.editReply(out);
+    await logMaintenanceCommand(i, actor);
+  } catch (e) {
+    const msg = e instanceof NgError ? e.message : "שגיאה פנימית (נשלחה לערוץ השגיאות)";
+    if (!(e instanceof NgError)) await reportError(commandContext(i), e);
+    await i.editReply(`❌ ${msg}`);
+  }
+}
+
+/** "/staff add · user:@x rank:admin · על ידי @y" */
+function commandContext(i: ChatInputCommandInteraction): string {
+  const sub = i.options.getSubcommand(false);
+  const opts = (sub ? i.options.data[0]?.options ?? [] : i.options.data)
+    .map((o) => `${o.name}:${o.user ? `<@${o.user.id}>` : o.role ? `<@&${o.role.id}>` : o.channel ? `<#${o.channel.id}>` : o.value}`).join(" ");
+  return `/${i.commandName}${sub ? ` ${sub}` : ""}${opts ? ` · ${opts}` : ""} · על ידי <@${i.user.id}>`;
+}
+
+/** פקודות הגדרות ותחזוקה נרשמות (ונשלחות לערוץ הלוג) גם כשהן רק מציגות מידע. */
+const MAINTENANCE = new Set(["config", "sync", "report", "status", "activity.import"]);
+async function logMaintenanceCommand(i: ChatInputCommandInteraction, actor: Actor) {
+  const sub = i.options.getSubcommand(false);
+  if (!MAINTENANCE.has(i.commandName) && !MAINTENANCE.has(`${i.commandName}.${sub}`)) return;
+  // אלה כבר נרשמות כ-rank.update עם השינוי עצמו
+  if (i.commandName === "config" && (sub === "rank" || sub === "minimum")) return;
+  const options = Object.fromEntries((sub ? i.options.data[0]?.options ?? [] : i.options.data).map((o) => [
+    o.name, o.user ? `<@${o.user.id}>` : o.role ? `<@&${o.role.id}>` : o.channel ? `<#${o.channel.id}>` : o.value,
+  ]));
+  await audit(actor, `cmd.${i.commandName}${sub ? `.${sub}` : ""}`, undefined, options);
+}
+
+type Reply = string | { content?: string; embeds?: EmbedBuilder[] };
+
+async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway): Promise<Reply> {
+  const sub = i.options.getSubcommand(false);
+  const key = `${i.commandName}.${sub}`;
+  const user = i.options.getUser("user");
+  switch (key) {
+    case "staff.list": return staffList(i.options.getString("rank"), i.options.getString("activity"));
+    case "staff.view": return staffView(user!.id);
+    case "staff.add": {
+      // שם = השם האמיתי שלו בשרת (בלי קידומת ישנה). תאריכים = אוטומטי (חדר אישי / היום).
+      const target = await i.guild!.members.fetch(user!.id).catch(() => null);
+      if (!target) throw new NgError("האדם לא נמצא בשרת");
+      const name = extractNiceName(target.displayName);
+      const rank = await prisma.rankConfig.findUnique({ where: { key: i.options.getString("rank")! } });
+      if (!rank) throw new NgError("דרגה לא קיימת");
+      const dates = await detectDates(target, rank, { live: true, niceName: name });
+      const { member, sync } = await addStaff(actor, {
+        discordId: user!.id, niceName: name, rankKey: rank.key,
+        joinedAt: dates.joinedAt, personalChannelId: dates.personalChannelId,
+      }, gw);
+      return `✅ <@${user!.id}> נוסף לצוות כ-${rank.displayName}. כניסה: ${formatDate(member.joinedAt)}${dates.notes.length ? ` (${dates.notes.join(", ")})` : ""}\n${syncText(sync)}`;
+    }
+    case "staff.setrank": {
+      const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw);
+      await notifyRank(gw, user!.id, r.from.displayName, r.rank.displayName);
+      return `✅ הדרגה של <@${user!.id}> שונתה ל-${r.rank.displayName}.\n${syncText(r.sync)}`;
+    }
+    case "staff.name": {
+      const r = await setNiceName(actor, user!.id, i.options.getString("name")!, gw);
+      return `✅ השם עודכן.\n${syncText(r.sync)}`;
+    }
+    case "staff.activity":
+      await setActivity(actor, user!.id, i.options.getString("value") as never);
+      return "✅ הפעילות עודכנה.";
+    case "staff.notslot":
+      await setNotSlot(actor, user!.id, i.options.getBoolean("value")!, i.options.getString("reason") ?? undefined);
+      return "✅ עודכן.";
+    case "staff.note":
+      await addNote(actor, user!.id, i.options.getString("text")!);
+      return "✅ ההערה נוספה.";
+    case "staff.remove": {
+      await removeStaff(actor, user!.id);
+      // הוצאה מלאה: כל הרולים יורדים ו-Kick מהשרת
+      const notes = await expelMember(i.guild!, user!.id, `staff bot: removed from staff by ${i.user.tag}`);
+      await promptChannelDecision(i.client, user!.id);
+      return `✅ <@${user!.id}> הוסר מהצוות${notes.length ? "" : ", כל הרולים ירדו והוא הועף מהשרת"}. נשלחה להנהלה שאלה מה לעשות עם החדר האישי.`
+        + (notes.length ? "\n⚠️ " + notes.join("\n⚠️ ") : "");
+    }
+    case "warn.give": {
+      const until = i.options.getString("until");
+      const days = i.options.getInteger("days");
+      let expiresAt: Date | null | undefined;
+      if (until) {
+        expiresAt = parseLooseDate(until);
+        if (!expiresAt) throw new NgError("תאריך לא תקין");
+      } else if (days !== null) {
+        expiresAt = days === 0 ? null : new Date(Date.now() + days * 86_400_000);
+      }
+      const { warning, summary } = await giveWarning(actor, {
+        discordId: user!.id, reason: i.options.getString("reason")!,
+        type: (i.options.getString("type") as never) ?? undefined, expiresAt,
+      }, gw);
+      return `✅ אזהרה \`#${warning.number}\` (${typeLabel(warning.type)}) ניתנה ל-<@${user!.id}>. ציון: ${SCORE_LABELS[summary.score]}`
+        + (warning.expiresAt ? `\nתרד ב-${formatDate(warning.expiresAt)}` : "");
+    }
+    case "warn.remove": {
+      // מהרשימה מגיע המזהה הפנימי. אפשר גם להקליד מספר: 7 או #7
+      const raw = i.options.getString("warning")!.trim();
+      const num = /^#?\d+$/.test(raw) ? Number(raw.replace("#", "")) : null;
+      const w = await prisma.warning.findFirst({ where: num !== null ? { number: num } : { id: raw }, include: { staff: true } });
+      if (!w || w.staff.discordId !== user!.id) throw new NgError("האזהרה לא נמצאה אצל המשתמש הזה. בחר מהרשימה או הקלד את המספר שלה (למשל 7)");
+      await removeWarning(actor, w.id, i.options.getString("why") ?? undefined, gw);
+      const after = await warningSummary(user!.id);
+      return `✅ האזהרה \`#${w.number}\` (${typeLabel(w.type)}: ${w.reason}) הוסרה מ-<@${user!.id}>. ציון עכשיו: ${SCORE_LABELS[after.score]}`;
+    }
+    case "warn.list": return user ? warnList(user.id) : warnListAll();
+    case "leave.add": {
+      const fromStr = i.options.getString("from"), toStr = i.options.getString("to"), days = i.options.getInteger("days");
+      const fromDay = fromStr ? parseRequestDate(fromStr) : new Date();
+      if (!fromDay) throw new NgError("תאריך התחלה לא תקין. דוגמה: 14.10");
+      const toDay = toStr ? parseRequestDate(toStr) : days ? new Date(fromDay.getTime() + (days - 1) * 86_400_000) : null;
+      if (!toDay) throw new NgError(toStr ? "תאריך סיום לא תקין. דוגמה: 18.10" : "צריך לציין days או to");
+      // ימים מלאים בשעון ישראל: מתחילת יום ההתחלה עד סוף יום הסיום
+      const from = fromStr ? startOfIsraelDay(fromDay) : new Date(), to = endOfIsraelDay(toDay);
+      if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה");
+      await addLeave(actor, user!.id, from, to, i.options.getString("reason") ?? undefined, gw);
+      return `✅ החופשה נרשמה: ${formatDayIL(from)} עד ${formatDayIL(to)}.`;
+    }
+    case "leave.end": return (await endLeave(actor, user!.id, gw)) ? "✅ החופשה הסתיימה." : "אין חופשה פעילה.";
+    case "leave.request": {
+      const fromDay = parseRequestDate(i.options.getString("from")!), toDay = parseRequestDate(i.options.getString("to")!);
+      if (!fromDay || !toDay) throw new NgError("תאריך לא תקין. כותבים יום.חודש, למשל from:14.10 to:18.10");
+      const range = leaveRange(fromDay, toDay);
+      const req = await requestLeave(actor, i.user.id, range, i.options.getString("reason")!);
+      const posted = await postLeaveRequest(i.client, req);
+      return posted
+        ? `✅ בקשת חופשה #${req.number} נשלחה להנהלה: ${range.text}.\nתקבל הודעה פרטית כשהיא תאושר או תידחה.`
+        : `⚠️ הבקשה #${req.number} נשמרה (${range.text}), אבל לא הצלחתי לשלוח אותה לערוץ הבקשות. ההנהלה יכולה לראות אותה ב-/leave requests.`;
+    }
+    case "leave.requests": return leaveRequestsList();
+    case "leave.list": return leaveList();
+    case "promo.eligible": return promoList();
+    case "promo.history": return promoHistory(user!.id);
+    case "config.show": return configShow();
+    case "config.rank": return configRank(i, actor);
+    case "config.logs": {
+      const type = i.options.getString("type") as LogKind | null;
+      const channel = i.options.getChannel("channel");
+      if (type || channel) {
+        if (!type || !channel) throw new NgError("כדי לחבר ערוץ קיים צריך גם type וגם channel");
+        const { logChannels } = await getSettings();
+        await updateSettings({ logChannels: { ...logChannels, [type]: channel.id } });
+        return `✅ לוג ${LOG_KIND_LABELS[type]} נשלח עכשיו ל-${channel}.`;
+      }
+      const member = i.member as GuildMember;
+      if (i.guild!.ownerId !== i.user.id && !member.permissions.has("Administrator")) {
+        throw new NgError("יצירת ערוצים: רק בעל השרת או אדמיניסטרטור");
+      }
+      const { created, existing } = await ensureLogChannels(i.guild!, i.options.getChannel("category")?.id);
+      const { logChannels } = await getSettings();
+      return `✅ ערוצי לוג${created.length ? ` (נוצרו ${created.length})` : ""}:\n`
+        + LOG_KINDS.map((k) => `${created.includes(k) ? "🆕" : existing.includes(k) ? "✅" : "❌"} ${LOG_KIND_LABELS[k]}: ${logChannels[k] ? `<#${logChannels[k]}>` : "-"}`).join("\n");
+    }
+    case "config.minimum": {
+      const patch: Record<string, number> = {};
+      const r = i.options.getInteger("reports"); if (r !== null) patch.minReports = r;
+      const t = i.options.getInteger("tickets"); if (t !== null) patch.minTickets = t;
+      if (!Object.keys(patch).length) throw new NgError("לא נשלח שום שינוי");
+      await updateRank(actor, i.options.getString("rank")!, patch);
+      return "✅ המינימום עודכן.\n\n" + (await configShow());
+    }
+    case "config.activity": {
+      const ch = i.options.getChannel("channel")!;
+      await updateSettings({ activityChannelId: ch.id });
+      return `✅ טבלאות פעילות נקלטות מ-${ch}. מעבירים (Forward) לשם את שתי הטבלאות.`;
+    }
+    case "activity.missing":
+    case "activity.status": {
+      const ev = await evaluateActivity(actor, { update: false });
+      if (ev.error) return `⏳ ${ev.error}`;
+      return { embeds: activityEmbeds(ev, { onlyMissing: sub === "missing" }) };
+    }
+    case "activity.import": {
+      const link = i.options.getString("message")!.match(/channels\/\d+\/(\d+)\/(\d+)/);
+      if (!link) throw new NgError("צריך קישור להודעה (קליק ימני על ההודעה ← Copy Message Link)");
+      const ch = await i.client.channels.fetch(link[1]!).catch(() => null);
+      const msg = ch?.isTextBased() ? await ch.messages.fetch(link[2]!).catch(() => null) : null;
+      if (!msg) throw new NgError("לא מצאתי את ההודעה (או שאין לבוט גישה לערוץ)");
+      const res = await importLeaderboardMessage(msg, actor);
+      return { content: res.text, embeds: res.evaluation ? activityEmbeds(res.evaluation, { onlyMissing: true }) : [] };
+    }
+    case "config.staffrole": {
+      const role = i.options.getRole("role")!;
+      if ("managed" in role && role.managed) throw new NgError("זה רול של בוט/אינטגרציה, אי אפשר לתת אותו לאנשים");
+      await updateSettings({ staffBaseRoleIds: [role.id] });
+      return `✅ כל חבר צוות יקבל גם את ${role}.\nלהחלה על הצוות הקיים: \`/sync\``;
+    }
+    case "config.access": {
+      const role = i.options.getRole("role")!;
+      await updateSettings({ channelAccessRoleIds: [role.id] });
+      return `✅ חדרים אישיים: גישה רק לבעל החדר ול-${role}.\nלהחלה על החדרים הקיימים: \`/sync\``;
+    }
+    case "sync.null": return syncCmd(i, gw);
+    case "report.null": return buildWeeklyReport();
+    case "status.null": return statusCmd(i);
+    case "help.null": return helpCmd();
+  }
+  throw new NgError("פקודה לא מוכרת");
+}
+
+function syncText(s?: { nickname?: string; role?: string; channel?: string; notes: string[] }): string {
+  if (!s) return "";
+  const parts = [`כינוי: ${s.nickname ?? "-"}`, `רול: ${s.role ?? "-"}`, `חדר: ${s.channel ?? "-"}`];
+  return `\`${parts.join(" | ")}\`${s.notes.length ? "\n" + s.notes.map((n) => `• ${n}`).join("\n") : ""}`;
+}
+
+async function notifyRank(gw: DiscordGateway, id: string, from: string, to: string) {
+  if ((await getSettings()).dm.rankChanged) await gw.dm(id, `הדרגה שלך שונתה: ${from} ← ${to}`);
+}
+
+async function staffList(rank: string | null, activity: string | null): Promise<Reply> {
+  const members = await prisma.staffMember.findMany({
+    where: { status: { not: "REMOVED" }, ...(rank ? { rankKey: rank } : {}), ...(activity ? { activity: activity as never } : {}) },
+    include: { rank: true }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }],
+  });
+  if (!members.length) return "אין תוצאות.";
+  const act: Record<string, string> = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" };
+  const lines = members.map((m) => `${act[m.activity]} <@${m.discordId}> ${m.niceName} · ${m.rank.displayName}${m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}${m.notSlot ? " · לא סלוט" : ""}${m.status === "ON_LEAVE" ? " · 🏖️ בחופשה" : ""}`);
+  return { embeds: [new EmbedBuilder().setTitle(`צוות (${members.length})`).setDescription(lines.join("\n").slice(0, 4000))] };
+}
+
+async function staffView(discordId: string): Promise<Reply> {
+  const m = await prisma.staffMember.findUnique({
+    where: { discordId },
+    include: { rank: true, staffNotes: { orderBy: { createdAt: "desc" }, take: 3 }, history: { orderBy: { changedAt: "desc" }, take: 5 } },
+  });
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  const [w, nums, leave] = await Promise.all([
+    warningSummary(discordId), latestNumbers(discordId),
+    prisma.leave.findFirst({ where: { staffId: m.id, toDate: { gte: new Date() } }, orderBy: { fromDate: "asc" } }),
+  ]);
+  const statusText = { ACTIVE: "פעיל בצוות", ON_LEAVE: "🏖️ בחופשה", REMOVED: "הוסר מהצוות" }[m.status]
+    + (leave ? (leave.fromDate <= new Date() ? ` · עד ${formatDayIL(leave.toDate)}` : ` · חופשה מתוכננת ${formatDayIL(leave.fromDate)} עד ${formatDayIL(leave.toDate)}`) : "");
+  const activityText = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" }[m.activity]
+    + (m.activityPct !== null ? ` · ${m.activityPct}%` : "");
+  const numbersText = [
+    nums.reports !== null || m.rank.minReports ? `R ${nums.reports ?? 0}/${m.rank.minReports}` : null,
+    nums.questions ? `Q ${nums.questions}` : null,
+    `טיקטים ${nums.tickets ?? 0}/${m.rank.minTickets}`,
+  ].filter(Boolean).join(" · ");
+  const e = new EmbedBuilder().setTitle(`${m.niceName} · ${m.rank.displayName}`)
+    .addFields(
+      { name: "פעילות", value: activityText, inline: true },
+      { name: "אזהרות", value: `${SCORE_LABELS[w.score]} (${w.active.length} פעילות)`, inline: true },
+      { name: "כניסה", value: formatDate(m.joinedAt), inline: true },
+      { name: "השבוע (טבלה אחרונה)", value: numbersText, inline: false },
+      { name: "סטטוס", value: statusText + (m.notSlot ? ` · לא סלוט${m.notSlotReason ? ` (${m.notSlotReason})` : ""}` : ""), inline: false },
+      { name: "דרגות", value: m.history.map((h) => `${formatDate(h.changedAt)}: ${h.fromRank ?? "-"} ← ${h.toRank}`).join("\n") || "-" },
+      { name: "הערות", value: m.staffNotes.map((n) => `• ${n.text}`).join("\n") || "-" },
+    );
+  return { embeds: [e] };
+}
+
+async function warnList(discordId: string): Promise<Reply> {
+  const s = await warningSummary(discordId);
+  if (!s.active.length) return "אין אזהרות פעילות. ציון: " + SCORE_LABELS[s.score];
+  return `ציון: ${SCORE_LABELS[s.score]}\n` + s.active.map((w) =>
+    `• ${warningLine(w)}`).join("\n");
+}
+
+function warningLine(w: { number: number; type: Parameters<typeof typeLabel>[0]; reason: string; issuedAt: Date; expiresAt: Date | null }) {
+  return `\`#${w.number}\` **${typeLabel(w.type)}** · ${w.reason} · ניתנה ${formatDate(w.issuedAt)}${w.expiresAt ? ` · תרד ${formatDate(w.expiresAt)}` : " · ללא תפוגה"}`;
+}
+
+/** כל האזהרות הפעילות בצוות, מקובצות לפי אדם, מהגרוע לטוב. */
+async function warnListAll(): Promise<Reply> {
+  const members = await prisma.staffMember.findMany({
+    where: { status: { not: "REMOVED" }, warnings: { some: { active: true } } },
+    include: { rank: true, warnings: { where: { active: true }, orderBy: { issuedAt: "asc" } } },
+  });
+  if (!members.length) return "אין אזהרות פעילות בצוות. 🎉";
+  const rows = await Promise.all(members.map(async (m) => ({ m, s: await warningSummary(m.discordId) })));
+  rows.sort((a, b) => b.s.weight - a.s.weight);
+  const total = rows.reduce((n, r) => n + r.m.warnings.length, 0);
+  const desc = rows.map(({ m, s }) =>
+    `<@${m.discordId}> · ${m.rank.displayName} · **${SCORE_LABELS[s.score]}**\n` + m.warnings.map((w) => `  • ${warningLine(w)}`).join("\n"),
+  ).join("\n\n");
+  return { embeds: [new EmbedBuilder().setTitle(`⚠️ אזהרות פעילות (${total} אצל ${rows.length})`).setDescription(desc.slice(0, 4000))] };
+}
+
+async function leaveRequestsList(): Promise<Reply> {
+  const reqs = await pendingLeaveRequests();
+  if (!reqs.length) return "אין בקשות חופשה שממתינות.";
+  return reqs.map((r) => `📝 **#${r.number}** <@${r.staff.discordId}> · ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)} · ${r.reason}`
+    + (r.messageId && r.channelId ? ` · [לבקשה](https://discord.com/channels/${env.guildId()}/${r.channelId}/${r.messageId})` : "")).join("\n");
+}
+
+async function leaveList(): Promise<Reply> {
+  const now = new Date();
+  const ls = await prisma.leave.findMany({ where: { endedEarly: false, fromDate: { lte: now }, toDate: { gte: now } }, include: { staff: true } });
+  return ls.length ? ls.map((l) => `🏖️ <@${l.staff.discordId}> עד ${formatDate(l.toDate)}${l.reason ? ` · ${l.reason}` : ""}`).join("\n") : "אף אחד לא בחופשה.";
+}
+
+async function promoList(): Promise<Reply> {
+  const c = await eligibleForPromotion();
+  return c.length ? c.map((x) => `⬆️ <@${x.discordId}> ${x.niceName}: ${x.rankKey} ← ${x.nextRank} (${x.daysInRank} ימים)`).join("\n") : "אין זכאים כרגע.";
+}
+
+async function promoHistory(discordId: string): Promise<Reply> {
+  const m = await prisma.staffMember.findUnique({ where: { discordId }, include: { history: { orderBy: { changedAt: "asc" } } } });
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  return m.history.map((h) => `${formatDate(h.changedAt)}: ${h.fromRank ?? "כניסה"} ← ${h.toRank}`).join("\n") || "אין היסטוריה.";
+}
+
+async function configShow(): Promise<Reply> {
+  const rs = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });
+  const { channelAccessRoleIds, staffBaseRoleIds } = await getSettings();
+  return `**רול לכל הצוות:** ${staffBaseRoleIds.length ? staffBaseRoleIds.map((id) => `<@&${id}>`).join(", ") : "לא הוגדר"}\n`
+    + `**גישה לחדרים אישיים:** בעל החדר + ${channelAccessRoleIds.length ? channelAccessRoleIds.map((id) => `<@&${id}>`).join(", ") : "רול הניהול (לא הוגדר רול)"}\n\n` + rs.map((r) => `**${r.displayName}** (\`${r.key}\`)\nרול: ${r.roleId ? `<@&${r.roleId}>` : "לא הוגדר"} · קטגוריה: ${r.categoryId ? `<#${r.categoryId}>` : "לא הוגדרה"}\nקידומת כינוי: \`${r.nickPrefix}\` · סיומת חדר: \`${r.channelSuffix}\` · ימים לקידום: ${r.minDaysForPromo}\nמינימום שבועי: ${r.minReports} R · ${r.minTickets} טיקטים`).join("\n\n");
+}
+
+async function configRank(i: ChatInputCommandInteraction, actor: Actor): Promise<Reply> {
+  const patch: Record<string, unknown> = {};
+  const role = i.options.getRole("role"); if (role) patch.roleId = role.id;
+  const cat = i.options.getChannel("category"); if (cat) patch.categoryId = cat.id;
+  const np = i.options.getString("nick_prefix"); if (np !== null) patch.nickPrefix = np;
+  const cp = i.options.getString("channel_suffix"); if (cp !== null) patch.channelSuffix = cp;
+  const dn = i.options.getString("display"); if (dn !== null) patch.displayName = dn;
+  const pd = i.options.getInteger("promo_days"); if (pd !== null) patch.minDaysForPromo = pd;
+  if (!Object.keys(patch).length) throw new NgError("לא נשלח שום שינוי");
+  await updateRank(actor, i.options.getString("rank")!, patch);
+  // שם הדרגה מופיע ברשימות הבחירה של הפקודות
+  if (dn !== null) await registerCommands();
+  return "✅ ההגדרה עודכנה.\n\n" + (await configShow());
+}
+
+async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Promise<Reply> {
+  const user = i.options.getUser("user");
+  const lines: string[] = [];
+
+  // ייבוא: מי שכבר מחזיק רול דרגה בשרת אבל לא רשום במערכת
+  let imported = 0;
+  if (!user) {
+    const ranks = await prisma.rankConfig.findMany({ where: { roleId: { not: null } }, orderBy: { level: "desc" } });
+    const known = new Map((await prisma.staffMember.findMany({ select: { discordId: true, status: true } })).map((m) => [m.discordId, m.status]));
+    const members = await i.guild!.members.fetch();
+    for (const m of members.values()) {
+      if (m.user.bot) continue;
+      const rank = ranks.find((r) => m.roles.cache.has(r.roleId!));
+      if (!rank || (known.has(m.id) && known.get(m.id) !== "REMOVED")) continue;
+      const niceName = extractNiceName(m.displayName);
+      const dates = await detectDates(m, rank, { live: false, niceName });
+      const { member } = await addStaff({ id: "system", source: "DISCORD" }, {
+        discordId: m.id, niceName, rankKey: rank.key,
+        joinedAt: dates.joinedAt, rankSince: dates.rankSince, personalChannelId: dates.personalChannelId,
+      }, gw);
+      imported++;
+      lines.push(`🆕 <@${m.id}> ${rank.displayName} · כניסה ${formatDate(member.joinedAt)} · דרגה ${formatDate(member.rankSince)}`);
+    }
+  }
+
+  const targets = user
+    ? [user.id]
+    : (await prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, select: { discordId: true } })).map((m) => m.discordId);
+  for (const id of targets) {
+    const r = await gw.syncMember(id);
+    const bad = [r.nickname, r.role, r.channel].includes("failed") || r.notes.length;
+    if (user || bad) lines.push(`<@${id}>: ${syncText(r)}`);
+  }
+  return `סונכרנו ${targets.length}${imported ? `, מתוכם ${imported} יובאו מהשרת` : ""}.\n${lines.join("\n")}`.slice(0, 1900);
+}
+
+async function statusCmd(i: ChatInputCommandInteraction): Promise<Reply> {
+  const me = i.guild!.members.me!;
+  // כל ההרשאות מקישור ההזמנה ב-README. Kick להסרה מהצוות, Audit Log לתאריכי דרגה בייבוא
+  const need = [
+    "ManageRoles", "ManageNicknames", "ManageChannels", "ViewChannel", "SendMessages",
+    "EmbedLinks", "ReadMessageHistory", "KickMembers", "ViewAuditLog",
+  ] as const;
+  const perms = need.map((p) => `${me.permissions.has(p) ? "✅" : "❌"} ${p}`).join("\n");
+  const ranks = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });
+  const highest = me.roles.highest.position;
+  const rr = await Promise.all(ranks.map(async (r) => {
+    if (!r.roleId) return `⚠️ ${r.displayName}: אין רול`;
+    const role = await i.guild!.roles.fetch(r.roleId).catch(() => null);
+    if (!role) return `❌ ${r.displayName}: הרול לא נמצא`;
+    return role.position >= highest ? `❌ ${r.displayName}: הרול של הבוט צריך להיות מעליו` : `✅ ${r.displayName}`;
+  }));
+  // לא מספיק שה-ID מוגדר: הבוט צריך גם לראות את הערוץ ולכתוב בו
+  const channelCheck = async (id: string) => {
+    if (!id) return "❌ לא הוגדר";
+    const ch = await i.client.channels.fetch(id).catch(() => null);
+    if (!ch || !("permissionsFor" in ch)) return "❌ הבוט לא רואה את הערוץ";
+    const p = ch.permissionsFor(me);
+    const missing = (["ViewChannel", "SendMessages", "EmbedLinks"] as const).filter((x) => !p?.has(x));
+    return missing.length ? `❌ חסר לבוט: ${missing.join(", ")}` : "✅";
+  };
+  const [alertOk, reportOk] = await Promise.all([channelCheck(env.alertChannelId()), channelCheck(env.reportChannelId())]);
+  const { logChannels } = await getSettings();
+  const logLines = await Promise.all(LOG_KINDS.map(async (k) => `לוג ${LOG_KIND_LABELS[k]}: ${logChannels[k] ? await channelCheck(logChannels[k]!) : "❌ לא הוגדר (/config logs)"}`));
+  const managerOk = env.managerRoleId()
+    ? ((await i.guild!.roles.fetch(env.managerRoleId()).catch(() => null)) ? "✅" : "❌ הרול לא נמצא")
+    : "❌ לא הוגדר";
+  return [
+    `DB: ✅ · Dry-run: ${env.dryRun() ? "כן" : "לא"}`,
+    `רול ניהול: ${managerOk}`,
+    `ערוץ התראות: ${alertOk}`,
+    `ערוץ דוחות: ${reportOk}`,
+    ...logLines,
+    "", perms, "", ...rr,
+  ].join("\n");
+}
+
+/** עזרה. מוצגת רק למי שיש לו את רול הגישה (נבדק ב-handleCommand) ורק לו (ephemeral). */
+function helpCmd(): Reply {
+  const section = (title: string, lines: [string, string][]) =>
+    new EmbedBuilder().setTitle(title).setColor(0x5865f2)
+      .setDescription(lines.map(([cmd, desc]) => `**\`${cmd}\`**\n${desc}`).join("\n\n"));
+  return {
+    embeds: [
+      section("👥 ניהול צוות", [
+        ["/staff list [rank] [activity]", "רשימת הצוות לפי דרגות. 🟢 פעיל · 🟡 חלקית · 🔴 לא פעיל"],
+        ["/staff view user", "מצב מלא: דרגה, פעילות, ציון אזהרות, כניסה, היסטוריית דרגות והערות"],
+        ["/staff add user rank", "הוספה לצוות. השם נלקח מהשם שלו בשרת והתאריך נקבע אוטומטית. נותן רול, כינוי `• קידומת | שם •` וחדר אישי `שם-דרגה`"],
+        ["/staff setrank user rank", "שינוי דרגה. מעדכן רול וכינוי, מעביר את החדר לקטגוריה החדשה ושולח הודעה פרטית"],
+        ["/staff name user name", "שינוי השם היפה. מעדכן כינוי ושם חדר"],
+        ["/staff activity user value", "עדכון פעילות: פעיל / פעיל חלקית / לא פעיל"],
+        ["/staff notslot user value [reason]", "סימון \"לא סלוט\": הפעילות שלו לא נספרת בדוחות ובזכאות לקידום"],
+        ["/staff note user text", "הוספת הערה פנימית"],
+        ["/staff remove user", "הסרה מהצוות: כל הרולים יורדים ו-Kick מהשרת (ההיסטוריה נשמרת). בלוגים יופיעו כפתורים: ארכוב / מחיקה / השארת החדר"],
+      ]),
+      section("⚠️ אזהרות", [
+        ["/warn give user reason [type] [days] [until]", "סוג: רגילה / כפולה (שווה 2) / לפני העפה (שווה 3).\n`days` = ימים עד שתרד (0 = לא יורדת), `until` = תאריך, למשל 1.12.2026. בלי שניהם: ברירת מחדל לפי סוג.\nבהגעה לסף נשלחת התראה לערוץ הלוגים"],
+        ["/warn list [user]", "בלי user: כל האזהרות הפעילות בצוות, מהגרוע לטוב. עם user: האזהרות שלו וציון 0-3"],
+        ["/warn remove user warning [why]", "בוחרים משתמש, ואז בוחרים אזהרה מהרשימה שנפתחת לבד או מקלידים את המספר שלה (למשל 7)"],
+      ]),
+      section("🏖️ חופשות וקידומים", [
+        ["/leave add user days|to [from] [reason]", "הנהלה: רישום חופשה ישיר, מהיום (או מ-from) למספר ימים או עד תאריך. שבוע שיש בו יום חופשה נחשב פעיל"],
+        ["/leave end user", "סיום חופשה מוקדם"],
+        ["/leave request from to reason", "לכל חבר צוות: בקשת חופשה עם תאריכים (למשל from:14.10 to:18.10). נשלחת לערוץ הבקשות לאישור"],
+        ["/leave requests", "בקשות שממתינות לאישור"],
+        ["/leave list", "מי בחופשה עכשיו"],
+        ["/activity missing", "מי לא עבר את המינימום השבועי (לפי הטבלאות האחרונות שהועברו)"],
+        ["/activity status", "פעילות כל הצוות באחוזים, עם פירוט R וטיקטים"],
+        ["/activity import message", "קליטת טבלה מקישור להודעה. בדרך כלל לא צריך: Forward לערוץ הפעילות נקלט לבד"],
+        ["/promo eligible", "זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בחופשה, לא \"לא סלוט\""],
+        ["/promo history user", "היסטוריית דרגות"],
+      ]),
+      section("⚙️ הגדרות ותחזוקה", [
+        ["/config show", "הגדרות הדרגות: רול, קטגוריה, קידומת כינוי, סיומת חדר, ימים לקידום"],
+        ["/config rank rank [role] [category] [nick_prefix] [channel_suffix] [display] [promo_days]", "שינוי הגדרות דרגה"],
+        ["/config access role", "איזה רול רואה את כל החדרים האישיים (בנוסף לבעל החדר)"],
+        ["/config minimum rank [reports] [tickets]", "מינימום שבועי לדרגה. הפעילות = ממוצע האחוזים (כל מדד עד 100%): 100% פעיל, 70% חלקית"],
+        ["/config logs [type] [channel] [category]", "בלי פרמטרים: יוצר את ערוצי הלוג החסרים (שגיאות, הכנסות, העלאות, הורדות והסרות, אזהרות, חופשות, הגדרות ותחזוקה). עם type ו-channel: מחבר ערוץ קיים"],
+        ["/config activity channel", "הערוץ שאליו מעבירים (Forward) את טבלאות הרפורטים והטיקטים"],
+        ["/config staffrole role", "רול שכל חבר צוות מקבל בנוסף לרול הדרגה, ונשאר בהעלאת דרגה"],
+        ["/sync [user]", "סנכרון כינוי, רול וחדר (לאחד או לכולם). בלי user: גם מייבא מי שכבר מחזיק רול דרגה ולא רשום, עם תאריכים מהחדר האישי ומיומן הביקורת"],
+        ["/report", "הדוח השבועי עכשיו"],
+        ["/status", "בדיקת הרשאות, ערוצים ורולים"],
+        ["/setup", "הגדרה ראשונה (בעל השרת / אדמיניסטרטור בלבד)"],
+      ]).setFooter({ text: "אוטומטי: נתינת/הסרת רול דרגה ידנית מפעילה את אותן פעולות. אזהרות יורדות לבד בתאריך התפוגה." }),
+    ],
+  };
+}
+
+/** רשימה נפתחת: האזהרות הפעילות של המשתמש שנבחר ב-/warn remove. */
+export async function handleAutocomplete(i: AutocompleteInteraction) {
+  if (!isManager(i.member as GuildMember | null)) return i.respond([]);
+  if (i.commandName !== "warn" || i.options.getSubcommand(false) !== "remove") return i.respond([]);
+  const userId = i.options.get("user")?.value as string | undefined;
+  if (!userId) return i.respond([{ name: "קודם בחר משתמש", value: "none" }]);
+  const typed = i.options.getFocused().toLowerCase();
+  const warnings = await prisma.warning.findMany({
+    where: { active: true, staff: { discordId: userId } },
+    orderBy: { issuedAt: "desc" },
+  });
+  if (!warnings.length) return i.respond([{ name: "אין לו אזהרות פעילות", value: "none" }]);
+  const choices = warnings
+    .map((w) => ({
+      name: `#${w.number} · ${typeLabel(w.type)} · ${w.reason} · ${formatDate(w.issuedAt)}`.slice(0, 100),
+      value: w.id,
+    }))
+    .filter((c) => !typed || c.name.toLowerCase().includes(typed))
+    .slice(0, 25);
+  return i.respond(choices);
+}

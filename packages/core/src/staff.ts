@@ -1,0 +1,130 @@
+import { prisma, type Activity, type StaffMember } from "@ng/db";
+import { audit } from "./audit.js";
+import { assertCanActOn } from "./permissions.js";
+import { NgError, type Actor, type DiscordGateway, type SyncResult } from "./types.js";
+
+export interface AddStaffInput {
+  discordId: string;
+  niceName: string;
+  rankKey: string;
+  /** תאריך כניסה לצוות. אם חסר: עכשיו */
+  joinedAt?: Date;
+  /** מתי קיבל את הדרגה הנוכחית. אם חסר: עכשיו */
+  rankSince?: Date;
+  /** חדר אישי קיים לקשר אליו (במקום ליצור חדש) */
+  personalChannelId?: string;
+  activity?: Activity;
+  notSlot?: boolean;
+  notSlotReason?: string;
+}
+
+async function requireRank(key: string) {
+  const r = await prisma.rankConfig.findUnique({ where: { key } });
+  if (!r) throw new NgError(`דרגה לא קיימת: ${key}`, "NOT_FOUND");
+  return r;
+}
+
+async function requireStaff(discordId: string) {
+  const s = await prisma.staffMember.findUnique({ where: { discordId }, include: { rank: true } });
+  if (!s) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  return s;
+}
+
+export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordGateway) {
+  await requireRank(input.rankKey);
+  const existing = await prisma.staffMember.findUnique({ where: { discordId: input.discordId } });
+  if (existing && existing.status !== "REMOVED") throw new NgError("האדם כבר בצוות", "CONFLICT");
+  const now = new Date();
+  const data = {
+    niceName: input.niceName,
+    rankKey: input.rankKey,
+    joinedAt: input.joinedAt ?? now,
+    rankSince: input.rankSince ?? now,
+    ...(input.personalChannelId ? { personalChannelId: input.personalChannelId } : {}),
+    activity: input.activity ?? "INACTIVE",
+    notSlot: input.notSlot ?? false,
+    notSlotReason: input.notSlotReason,
+    status: "ACTIVE" as const,
+  };
+  const member = existing
+    ? await prisma.staffMember.update({ where: { id: existing.id }, data })
+    : await prisma.staffMember.create({ data: { discordId: input.discordId, ...data } });
+  await prisma.rankHistory.create({
+    data: { staffId: member.id, toRank: input.rankKey, changedAt: data.rankSince, by: actor.id, source: actor.source },
+  });
+  await audit(actor, "staff.add", input.discordId, { rank: input.rankKey });
+  const sync = gw ? await gw.syncMember(input.discordId) : undefined;
+  return { member, sync };
+}
+
+export async function setRank(
+  actor: Actor,
+  discordId: string,
+  rankKey: string,
+  gw?: DiscordGateway,
+  opts: { skipPermission?: boolean; at?: Date } = {},
+) {
+  const at = opts.at ?? new Date();
+  const [member, rank] = await Promise.all([requireStaff(discordId), requireRank(rankKey)]);
+  if (member.rankKey === rankKey) throw new NgError("האדם כבר בדרגה הזו", "CONFLICT");
+  if (!opts.skipPermission) {
+    await assertCanActOn(actor, discordId);
+  }
+  const updated = await prisma.staffMember.update({
+    where: { id: member.id },
+    data: { rankKey, rankSince: at, status: "ACTIVE" },
+  });
+  await prisma.rankHistory.create({
+    data: { staffId: member.id, fromRank: member.rankKey, toRank: rankKey, changedAt: at, by: actor.id, source: actor.source },
+  });
+  await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey });
+  const sync = gw ? await gw.syncMember(discordId) : undefined;
+  return { member: updated, rank, from: member.rank, sync };
+}
+
+export async function setNiceName(actor: Actor, discordId: string, niceName: string, gw?: DiscordGateway) {
+  const m = await requireStaff(discordId);
+  await assertCanActOn(actor, discordId);
+  const updated = await prisma.staffMember.update({ where: { id: m.id }, data: { niceName } });
+  await audit(actor, "staff.name", discordId, { from: m.niceName, to: niceName });
+  const sync = gw ? await gw.syncMember(discordId) : undefined;
+  return { member: updated, sync };
+}
+
+export async function setActivity(actor: Actor, discordId: string, activity: Activity) {
+  const m = await requireStaff(discordId);
+  await assertCanActOn(actor, discordId);
+  const updated = await prisma.staffMember.update({ where: { id: m.id }, data: { activity } });
+  await audit(actor, "staff.activity", discordId, { from: m.activity, to: activity });
+  return updated;
+}
+
+export async function setNotSlot(actor: Actor, discordId: string, notSlot: boolean, reason?: string) {
+  const m = await requireStaff(discordId);
+  await assertCanActOn(actor, discordId);
+  const updated = await prisma.staffMember.update({
+    where: { id: m.id },
+    data: { notSlot, notSlotReason: notSlot ? reason ?? m.notSlotReason : null },
+  });
+  await audit(actor, "staff.notslot", discordId, { notSlot, reason });
+  return updated;
+}
+
+export async function addNote(actor: Actor, discordId: string, text: string) {
+  const m = await requireStaff(discordId);
+  await assertCanActOn(actor, discordId);
+  const note = await prisma.staffNote.create({ data: { staffId: m.id, text, by: actor.id } });
+  await audit(actor, "staff.note", discordId, { text });
+  return note;
+}
+
+/** הסרה מהצוות. החדר לא נוגעים בו כאן, הבוט שואל אישור. ההיסטוריה נשמרת. */
+export async function removeStaff(actor: Actor, discordId: string): Promise<StaffMember> {
+  const m = await requireStaff(discordId);
+  await assertCanActOn(actor, discordId);
+  const updated = await prisma.staffMember.update({ where: { id: m.id }, data: { status: "REMOVED" } });
+  await audit(actor, "staff.remove", discordId, { rank: m.rankKey });
+  return updated;
+}
+
+export type { SyncResult };

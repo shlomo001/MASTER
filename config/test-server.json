@@ -1,0 +1,108 @@
+{
+  "ranks": [
+    {
+      "key": "senior_admin",
+      "displayName": "אדמין ראשי",
+      "roleId": "1559635408709746783",
+      "nickPrefix": "SA",
+      "channelSuffix": "senior-admin",
+      "categoryId": "1559635410060050433",
+      "level": 4,
+      "minDaysForPromo": 9999,
+      "minReports": 40,
+      "minTickets": 15
+    },
+    {
+      "key": "admin",
+      "displayName": "אדמין",
+      "roleId": "1559635408709746782",
+      "nickPrefix": "AD",
+      "channelSuffix": "admin",
+      "categoryId": "1559635410060050441",
+      "level": 3,
+      "minDaysForPromo": 30,
+      "minReports": 50,
+      "minTickets": 20
+    },
+    {
+      "key": "moderator",
+      "displayName": "מודרייטור",
+      "roleId": "1559635408709746781",
+      "nickPrefix": "MD",
+      "channelSuffix": "mod",
+      "categoryId": "1559635410479484964",
+      "level": 2,
+      "minDaysForPromo": 30,
+      "minReports": 60,
+      "minTickets": 25
+    },
+    {
+      "key": "helper",
+      "displayName": "הלפר",
+      "roleId": "1559635408709746780",
+      "nickPrefix": "HP",
+      "channelSuffix": "helper",
+      "categoryId": "1559635411133927545",
+      "level": 1,
+      "minDaysForPromo": 14,
+      "minReports": 0,
+      "minTickets": 30
+    }
+  ],
+  "settings": {
+    "dm": {
+      "warnGiven": true,
+      "rankChanged": true,
+      "warnExpired": true,
+      "warnRemoved": true
+    },
+    "warnWeight": {
+      "DOUBLE": 2,
+      "SINGLE": 1,
+      "PRE_REMOVAL": 3
+    },
+    "logChannels": {
+      "join": "1559671307065491497",
+      "demote": "1559671309556916225",
+      "errors": "1559671304141938699",
+      "leaves": "1559671313566662756",
+      "promote": "1559671308176855132",
+      "warnings": "1559671312266301600",
+      "maintenance": "1559671315156176926",
+      "leaveRequests": "1559674857354960956"
+    },
+    "weeklyReport": {
+      "day": 0,
+      "hour": 20,
+      "enabled": true
+    },
+    "managerRoleId": "1559644837269995520",
+    "alertChannelId": "1559644750704021544",
+    "warnExpiryDays": {
+      "DOUBLE": 60,
+      "SINGLE": 30,
+      "PRE_REMOVAL": null
+    },
+    "reportChannelId": "1559644750704021544",
+    "scoreThresholds": {
+      "bad": 3,
+      "fair": 2,
+      "good": 1
+    },
+    "staffBaseRoleIds": [
+      "1559635408709746779"
+    ],
+    "activityChannelId": "1559667023313768488",
+    "archiveCategoryId": "1559647250379186289",
+    "activityThresholds": {
+      "active": 100,
+      "partial": 70
+    },
+    "expiryReminderDays": 3,
+    "alertWeightThreshold": 3,
+    "channelAccessRoleIds": [
+      "1559635408709746785"
+    ],
+    "blockSameOrHigherRank": true
+  }
+}

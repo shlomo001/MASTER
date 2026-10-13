@@ -1,0 +1,9 @@
+{
+  "name": "@ng/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": { "typecheck": "tsc -p . --noEmit" },
+  "dependencies": { "@ng/db": "workspace:*", "zod": "^3.23.0" }
+}

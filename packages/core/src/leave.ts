@@ -1,0 +1,177 @@
+import { prisma } from "@ng/db";
+import { audit } from "./audit.js";
+import { notifyOnce } from "./notifications.js";
+import { daysInclusive, endOfIsraelDay, formatDayIL, startOfIsraelDay } from "./dates.js";
+import { NgError, type Actor, type DiscordGateway } from "./types.js";
+
+const DAY = 86_400_000;
+const SYSTEM: Actor = { id: "system", source: "SYSTEM" };
+/** בקשה בדיעבד: עד כמה ימים אחורה */
+const MAX_BACKDATE_DAYS = 2;
+const MAX_LEAVE_DAYS = 60;
+
+export async function addLeave(
+  actor: Actor,
+  discordId: string,
+  fromDate: Date,
+  toDate: Date,
+  reason?: string,
+  gw?: DiscordGateway,
+) {
+  if (toDate < fromDate) throw new NgError("תאריך סיום לפני התחלה");
+  const m = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  const leave = await prisma.leave.create({
+    data: { staffId: m.id, fromDate, toDate, reason, approvedBy: actor.id },
+  });
+  await audit(actor, "leave.add", discordId, { fromDate, toDate, reason });
+  // אם החופשה מתחילה כבר עכשיו: סטטוס 🏖️ והודעה פרטית מיד, בלי לחכות למתזמן
+  await syncLeaveStatuses(gw);
+  return leave;
+}
+
+/** סיום חופשה מוקדם: מקצר את החופשה לעכשיו ומחזיר לסטטוס פעיל. */
+export async function endLeave(actor: Actor, discordId: string, gw?: DiscordGateway) {
+  const m = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  const now = new Date();
+  const res = await prisma.leave.updateMany({
+    where: { staffId: m.id, endedEarly: false, toDate: { gte: now }, fromDate: { lte: now } },
+    data: { endedEarly: true, toDate: now },
+  });
+  if (res.count) {
+    await audit(actor, "leave.end", discordId);
+    if (m.status === "ON_LEAVE") await prisma.staffMember.update({ where: { id: m.id }, data: { status: "ACTIVE" } });
+    await gw?.dm(discordId, "🔙 החופשה שלך הסתיימה. ברוך שובך!");
+  }
+  return res.count;
+}
+
+export async function isOnLeave(staffId: string, now = new Date()): Promise<boolean> {
+  const n = await prisma.leave.count({
+    where: { staffId, fromDate: { lte: now }, toDate: { gte: now } },
+  });
+  return n > 0;
+}
+
+/** האם הייתה לו חופשה (ולו יום אחד) בטווח. חופשה שהסתיימה מוקדם נבדקת לפי הסיום בפועל. */
+export async function leaveOverlapping(staffId: string, from: Date, to: Date): Promise<boolean> {
+  const n = await prisma.leave.count({ where: { staffId, fromDate: { lte: to }, toDate: { gte: from } } });
+  return n > 0;
+}
+
+/**
+ * מעדכן סטטוסים לפי החופשות (נקרא כל שעה ואחרי רישום חופשה):
+ * - חופשה שהתחילה: סטטוס 🏖️ (ON_LEAVE), הודעה פרטית ולוג, פעם אחת.
+ * - חופשה שהגיעה לתאריך הסיום: הודעה פרטית ולוג, פעם אחת.
+ * - מי שב-ON_LEAVE ואין לו חופשה פעילה: חוזר ל-ACTIVE.
+ */
+export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
+  const active = await prisma.leave.findMany({
+    where: { fromDate: { lte: now }, toDate: { gte: now } },
+    include: { staff: true },
+  });
+  let started = 0;
+  for (const l of active) {
+    if (l.staff.status === "ACTIVE") {
+      await prisma.staffMember.update({ where: { id: l.staffId }, data: { status: "ON_LEAVE" } });
+    }
+    if (await notifyOnce(`leave-start:${l.id}`)) {
+      await audit(SYSTEM, "leave.start", l.staff.discordId, { fromDate: l.fromDate, toDate: l.toDate });
+      await gw?.dm(l.staff.discordId, `🏖️ החופשה שלך התחילה, עד ${formatDayIL(l.toDate)}. בזמן החופשה אתה נחשב פעיל.`);
+      started++;
+    }
+  }
+
+  const ended = await prisma.leave.findMany({
+    where: { endedEarly: false, toDate: { lt: now, gte: new Date(now.getTime() - 7 * DAY) } },
+    include: { staff: true },
+  });
+  let finished = 0;
+  for (const l of ended) {
+    if (await notifyOnce(`leave-ended:${l.id}`)) {
+      await audit(SYSTEM, "leave.expire", l.staff.discordId, { fromDate: l.fromDate, toDate: l.toDate });
+      await gw?.dm(l.staff.discordId, "🔙 החופשה שלך הסתיימה. ברוך שובך!");
+      finished++;
+    }
+  }
+
+  // חזרה מחופשה: ON_LEAVE בלי חופשה פעילה
+  const activeIds = new Set(active.map((l) => l.staffId));
+  const back = await prisma.staffMember.findMany({ where: { status: "ON_LEAVE" } });
+  for (const m of back) {
+    if (!activeIds.has(m.id)) await prisma.staffMember.update({ where: { id: m.id }, data: { status: "ACTIVE" } });
+  }
+  return { started, finished };
+}
+
+// ---------- בקשות חופשה ----------
+
+export interface LeaveRange { from: Date; to: Date; days: number; text: string }
+
+/** מתאריכים שהוזנו (ימים) לטווח מלא: מתחילת יום ההתחלה עד סוף יום הסיום, בשעון ישראל. */
+export function leaveRange(fromDay: Date, toDay: Date, now = new Date()): LeaveRange {
+  const from = startOfIsraelDay(fromDay);
+  const to = endOfIsraelDay(toDay);
+  if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה. דוגמה: from:14.10 to:18.10");
+  if (+from < +startOfIsraelDay(now) - MAX_BACKDATE_DAYS * DAY) {
+    throw new NgError(`אפשר לבקש חופשה בדיעבד עד ${MAX_BACKDATE_DAYS} ימים אחורה`);
+  }
+  const days = daysInclusive(from, to);
+  if (days > MAX_LEAVE_DAYS) throw new NgError(`חופשה ארוכה מדי (${days} ימים). המקסימום ${MAX_LEAVE_DAYS}`);
+  return { from, to, days, text: `${formatDayIL(from)} עד ${formatDayIL(to)} (${days} ${days === 1 ? "יום" : "ימים"})` };
+}
+
+export async function requestLeave(actor: Actor, discordId: string, range: LeaveRange, reason: string) {
+  const m = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!m || m.status === "REMOVED") throw new NgError("רק חבר צוות יכול לבקש חופשה", "FORBIDDEN");
+  const overlap = await prisma.leaveRequest.findFirst({
+    where: { staffId: m.id, status: "PENDING", fromDate: { lte: range.to }, toDate: { gte: range.from } },
+  });
+  if (overlap) throw new NgError(`כבר יש לך בקשה ממתינה (#${overlap.number}) לתאריכים חופפים`, "CONFLICT");
+  const req = await prisma.leaveRequest.create({
+    data: { staffId: m.id, fromDate: range.from, toDate: range.to, reason },
+    include: { staff: { include: { rank: true } } },
+  });
+  await audit(actor, "leave.request", discordId, { number: req.number, fromDate: range.from, toDate: range.to, reason });
+  return req;
+}
+
+/** אישור או דחייה של בקשה. אישור יוצר חופשה עם התאריכים מהבקשה. */
+export async function decideLeaveRequest(
+  actor: Actor,
+  requestId: string,
+  approve: boolean,
+  denyReason?: string,
+  gw?: DiscordGateway,
+) {
+  const req = await prisma.leaveRequest.findUnique({ where: { id: requestId }, include: { staff: true } });
+  if (!req) throw new NgError("הבקשה לא נמצאה", "NOT_FOUND");
+  if (req.status !== "PENDING") throw new NgError(`הבקשה #${req.number} כבר ${req.status === "APPROVED" ? "אושרה" : "נדחתה"}`, "CONFLICT");
+  if (req.staff.discordId === actor.id) throw new NgError("אי אפשר לאשר או לדחות בקשה של עצמך", "FORBIDDEN");
+
+  // רק אם עדיין ממתינה: שני מנהלים שלוחצים במקביל, רק אחד מצליח
+  const { count } = await prisma.leaveRequest.updateMany({
+    where: { id: req.id, status: "PENDING" },
+    data: { status: approve ? "APPROVED" : "DENIED", decidedBy: actor.id, decidedAt: new Date(), denyReason: approve ? null : denyReason },
+  });
+  const updated = await prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
+  if (!count) throw new NgError(`הבקשה #${req.number} כבר ${updated.status === "APPROVED" ? "אושרה" : "נדחתה"}`, "CONFLICT");
+  const when = `${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}`;
+  if (approve) {
+    await addLeave(actor, req.staff.discordId, req.fromDate, req.toDate, req.reason, gw);
+    await gw?.dm(req.staff.discordId, `✅ בקשת החופשה #${req.number} (${when}) אושרה.`);
+  } else {
+    await audit(actor, "leave.deny", req.staff.discordId, { number: req.number, fromDate: req.fromDate, toDate: req.toDate, reason: req.reason, denyReason });
+    await gw?.dm(req.staff.discordId, `❌ בקשת החופשה #${req.number} (${when}) נדחתה.${denyReason ? `\nסיבה: ${denyReason}` : ""}`);
+  }
+  return updated;
+}
+
+export function pendingLeaveRequests() {
+  return prisma.leaveRequest.findMany({
+    where: { status: "PENDING" },
+    include: { staff: { include: { rank: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+}

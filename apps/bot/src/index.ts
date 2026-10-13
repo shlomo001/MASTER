@@ -1,0 +1,51 @@
+import "./load-env.js";
+import "./proxy.js";
+import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
+import { seedRanks } from "@ng/core";
+import { handleAutocomplete, handleCommand, registerCommands } from "./commands.js";
+import { env } from "./env.js";
+import { handleChannelButton, onMemberUpdate } from "./events.js";
+import { createGateway } from "./gateway.js";
+import { startScheduler } from "./scheduler.js";
+import { handleSetup, loadOverrides } from "./setup.js";
+import { onActivityMessage } from "./leaderboard.js";
+import { initErrorReporting, reportError } from "./errors.js";
+import { startAuditRelay } from "./auditRelay.js";
+import { handleLeaveButton, handleLeaveDenyModal } from "./leaveRequests.js";
+import { holdInstanceLease } from "./instance.js";
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  partials: [Partials.GuildMember],
+});
+const gw = createGateway(client);
+initErrorReporting(client);
+process.on("unhandledRejection", (e) => void reportError("שגיאה לא מטופלת", e));
+
+client.once(Events.ClientReady, async (c) => {
+  console.log(`Logged in as ${c.user.tag} (dry-run: ${env.dryRun()})`);
+  await seedRanks();
+  await loadOverrides();
+  await registerCommands();
+  await c.guilds.fetch(env.guildId()).then((g) => g.members.fetch()).catch((e) => console.warn("member fetch failed", e.message));
+  startScheduler(gw);
+  startAuditRelay(c);
+});
+
+client.on(Events.InteractionCreate, (i) => {
+  if (i.isChatInputCommand() && i.commandName === "setup") return void handleSetup(i).catch((e) => reportError("/setup", e));
+  if (i.isChatInputCommand()) return void handleCommand(i, gw).catch((e) => reportError(`/${i.commandName}`, e));
+  if (i.isAutocomplete()) return void handleAutocomplete(i).catch((e) => reportError(`השלמה אוטומטית /${i.commandName}`, e));
+  if (i.isButton() && i.customId.startsWith("leave:")) return void handleLeaveButton(i, gw).catch((e) => reportError("כפתור בקשת חופשה", e));
+  if (i.isModalSubmit() && i.customId.startsWith("leavedeny:")) return void handleLeaveDenyModal(i, gw).catch((e) => reportError("דחיית בקשת חופשה", e));
+  if (i.isButton() && i.customId.startsWith("chan:")) return void handleChannelButton(i).catch((e) => reportError("כפתור חדר אישי", e));
+});
+
+// טבלאות רפורטים / טיקטים שמועברות לערוץ הפעילות
+client.on(Events.MessageCreate, (m) => void onActivityMessage(m).catch((e) => reportError("קליטת טבלת פעילות", e)));
+
+client.on(Events.GuildMemberUpdate, (o, n) => void onMemberUpdate(o, n, gw).catch((e) => reportError(`שינוי רולים · <@${n.id}>`, e)));
+
+// רק מופע אחד מתחבר לדיסקורד: אם הבוט כבר רץ במקום אחר, מחכים שייכבה
+await holdInstanceLease();
+await client.login(env.token());
