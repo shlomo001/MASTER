@@ -11,7 +11,9 @@ import { handleSetup, loadOverrides } from "./setup.js";
 import { onActivityMessage } from "./leaderboard.js";
 import { initErrorReporting, reportError } from "./errors.js";
 import { startAuditRelay } from "./auditRelay.js";
-import { handleLeaveButton, handleLeaveDenyModal } from "./leaveRequests.js";
+import {
+  handleLeaveButton, handleLeaveCancelSelect, handleLeaveDenyModal, handleLeavePanelButton, handleLeaveRequestModal,
+} from "./leaveRequests.js";
 import { holdInstanceLease } from "./instance.js";
 
 const client = new Client({
@@ -37,6 +39,10 @@ client.on(Events.InteractionCreate, (i) => {
   if (i.isChatInputCommand()) return void handleCommand(i, gw).catch((e) => reportError(`/${i.commandName}`, e));
   if (i.isAutocomplete()) return void handleAutocomplete(i).catch((e) => reportError(`השלמה אוטומטית /${i.commandName}`, e));
   if (i.isButton() && i.customId.startsWith("leave:")) return void handleLeaveButton(i, gw).catch((e) => reportError("כפתור בקשת חופשה", e));
+  // כפתורי החופשות לצוות: בקשה (חלון), החופשות שלי, ביטול (רשימה)
+  if (i.isButton() && i.customId.startsWith("leavepanel:")) return void handleLeavePanelButton(i).catch((e) => reportError("כפתור חופשות", e));
+  if (i.isModalSubmit() && i.customId === "leavereq") return void handleLeaveRequestModal(i).catch((e) => reportError("חלון בקשת חופשה", e));
+  if (i.isStringSelectMenu() && i.customId === "leavecancel") return void handleLeaveCancelSelect(i).catch((e) => reportError("ביטול בקשת חופשה", e));
   if (i.isModalSubmit() && i.customId.startsWith("leavedeny:")) return void handleLeaveDenyModal(i, gw).catch((e) => reportError("דחיית בקשת חופשה", e));
   if (i.isButton() && i.customId.startsWith("chan:")) return void handleChannelButton(i).catch((e) => reportError("כפתור חדר אישי", e));
 });

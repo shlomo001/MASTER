@@ -137,6 +137,10 @@ async function buildEmbed(row: AuditLog, kind: LogKind, rankName: Record<string,
       fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
       if (p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
       break;
+    case "leave.cancel":
+      title = `🚫 בקשת חופשה #${p.number ?? ""} בוטלה על ידי המבקש`;
+      fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
+      break;
     case "leave.deny":
       title = `❌ בקשת חופשה #${p.number ?? ""} נדחתה`;
       fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });

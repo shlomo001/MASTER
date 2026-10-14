@@ -1,9 +1,12 @@
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle,
-  type ButtonInteraction, type Client, type GuildMember, type ModalSubmitInteraction,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+  type ButtonInteraction, type Client, type GuildMember, type ModalSubmitInteraction, type StringSelectMenuInteraction,
 } from "discord.js";
 import { prisma, type LeaveRequest, type RankConfig, type StaffMember } from "@ng/db";
-import { daysInclusive, decideLeaveRequest, formatDayIL, getSettings, NgError, type Actor, type DiscordGateway } from "@ng/core";
+import {
+  cancelLeaveRequest, daysInclusive, decideLeaveRequest, formatDayIL, getSettings, leaveRange, myLeaves, NgError, parseRequestDate,
+  requestLeave, type Actor, type DiscordGateway,
+} from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
 
@@ -26,6 +29,7 @@ export function requestEmbed(req: FullRequest): EmbedBuilder {
   if (req.status === "PENDING") return e.setColor(0x5865f2);
   const by = req.decidedBy ? `<@${req.decidedBy}>` : "-";
   if (req.status === "APPROVED") return e.setColor(0x57f287).addFields({ name: "✅ אושרה", value: `על ידי ${by}` });
+  if (req.status === "CANCELLED") return e.setColor(0x99aab5).addFields({ name: "🚫 בוטלה", value: "על ידי המבקש" });
   return e.setColor(0xed4245).addFields({ name: "❌ נדחתה", value: `על ידי ${by}${req.denyReason ? `\nסיבה: ${req.denyReason}` : ""}` });
 }
 
@@ -90,4 +94,119 @@ async function decide(i: ButtonInteraction | ModalSubmitInteraction, id: string,
   if (i.isButton()) return i.update(payload);
   if (i.isFromMessage()) return i.update(payload);
   return i.reply({ content: approve ? "✅ אושרה" : "❌ נדחתה", flags: MessageFlags.Ephemeral });
+}
+
+// ---------- הודעה קבועה עם כפתורים לחברי הצוות ----------
+
+/** ההודעה שההנהלה מפרסמת פעם אחת (/leave panel). הכפתורים עובדים גם אחרי הפעלה מחדש של הבוט. */
+export function leavePanelMessage() {
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("🏖️ חופשות צוות")
+    .setDescription([
+      "**📝 בקשת חופשה** · ממלאים מתאריך, עד תאריך וסיבה. הבקשה נשלחת להנהלה לאישור, ותקבל הודעה פרטית על ההחלטה.",
+      "**📋 החופשות שלי** · הבקשות שלך שממתינות והחופשות הקרובות שלך.",
+      "**❌ ביטול בקשה** · ביטול בקשה שעוד לא אושרה.",
+      "",
+      "רק אתה רואה את התשובות של הכפתורים.",
+    ].join("\n"));
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId("leavepanel:request").setLabel("בקשת חופשה").setEmoji("📝").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("leavepanel:mine").setLabel("החופשות שלי").setEmoji("📋").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("leavepanel:cancel").setLabel("ביטול בקשה").setEmoji("❌").setStyle(ButtonStyle.Danger),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** בקשת חופשה, מהפקודה או מהחלון של הכפתור. מחזיר את התשובה למבקש. */
+export async function submitLeaveRequest(client: Client, actor: Actor, fromStr: string, toStr: string, reason: string): Promise<string> {
+  const fromDay = parseRequestDate(fromStr), toDay = parseRequestDate(toStr);
+  if (!fromDay || !toDay) throw new NgError("תאריך לא תקין. כותבים יום.חודש, למשל 14.10 עד 18.10");
+  const range = leaveRange(fromDay, toDay);
+  const req = await requestLeave(actor, actor.id, range, reason);
+  const posted = await postLeaveRequest(client, req);
+  return posted
+    ? `✅ בקשת חופשה #${req.number} נשלחה להנהלה: ${range.text}.\nתקבל הודעה פרטית כשהיא תאושר או תידחה.`
+    : `⚠️ הבקשה #${req.number} נשמרה (${range.text}), אבל לא הצלחתי לשלוח אותה לערוץ הבקשות. ההנהלה יכולה לראות אותה ב-/leave requests.`;
+}
+
+/** מעדכן את ההודעה בערוץ הבקשות (למשל אחרי ביטול) ומוריד ממנה את הכפתורים. */
+async function refreshRequestMessage(client: Client, req: FullRequest) {
+  if (!req.channelId || !req.messageId) return;
+  const ch = await client.channels.fetch(req.channelId).catch(() => null);
+  const msg = ch?.isTextBased() ? await ch.messages.fetch(req.messageId).catch(() => null) : null;
+  await msg?.edit({ embeds: [requestEmbed(req)], components: [] }).catch((e) => reportError(`עדכון בקשת חופשה #${req.number}`, e));
+}
+
+const ephemeral = (content: string) => ({ content, flags: MessageFlags.Ephemeral as const });
+const fail = (e: unknown) => `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}`;
+
+/** שלושת הכפתורים. פתוחים לכל חבר צוות, והבדיקה שהוא בצוות נעשית במערכת. */
+export async function handleLeavePanelButton(i: ButtonInteraction) {
+  const action = i.customId.split(":")[1];
+
+  if (action === "request") {
+    const input = (id: string, label: string, placeholder: string, style = TextInputStyle.Short, max = 20) =>
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setRequired(true).setMaxLength(max));
+    return i.showModal(new ModalBuilder().setCustomId("leavereq").setTitle("בקשת חופשה").addComponents(
+      input("from", "מתאריך", "למשל 14.10"),
+      input("to", "עד תאריך (כולל)", "למשל 18.10"),
+      input("reason", "סיבה", "למשל מילואים / טיול / מבחנים", TextInputStyle.Paragraph, 300),
+    ));
+  }
+
+  if (action === "mine") {
+    try {
+      const { pending, leaves } = await myLeaves(i.user.id);
+      const lines = [
+        ...pending.map((r) => `⏳ **#${r.number}** ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)} · ממתינה לאישור · ${r.reason}`),
+        ...leaves.map((l) => `🏖️ ${formatDayIL(l.fromDate)} עד ${formatDayIL(l.toDate)}${l.fromDate <= new Date() ? " · **עכשיו**" : ""}${l.reason ? ` · ${l.reason}` : ""}`),
+      ];
+      return i.reply(ephemeral(lines.length ? `**החופשות שלך**\n${lines.join("\n")}` : "אין לך בקשות שממתינות או חופשות קרובות."));
+    } catch (e) {
+      return i.reply(ephemeral(fail(e)));
+    }
+  }
+
+  if (action === "cancel") {
+    try {
+      const { pending } = await myLeaves(i.user.id);
+      if (!pending.length) return i.reply(ephemeral("אין לך בקשות שממתינות לאישור."));
+      const menu = new StringSelectMenuBuilder().setCustomId("leavecancel").setPlaceholder("איזו בקשה לבטל?").addOptions(
+        pending.slice(0, 25).map((r) => ({
+          label: `#${r.number} · ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)}`.slice(0, 100),
+          description: r.reason.slice(0, 100),
+          value: r.id,
+        })));
+      return i.reply({ content: "בחר את הבקשה לביטול:", components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], flags: MessageFlags.Ephemeral });
+    } catch (e) {
+      return i.reply(ephemeral(fail(e)));
+    }
+  }
+}
+
+/** החלון של "בקשת חופשה". */
+export async function handleLeaveRequestModal(i: ModalSubmitInteraction) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const actor: Actor = { id: i.user.id, source: "DISCORD" };
+  try {
+    const text = await submitLeaveRequest(i.client, actor,
+      i.fields.getTextInputValue("from"), i.fields.getTextInputValue("to"), i.fields.getTextInputValue("reason").trim());
+    await i.editReply(text);
+  } catch (e) {
+    if (!(e instanceof NgError)) await reportError(`בקשת חופשה מכפתור · <@${i.user.id}>`, e);
+    await i.editReply(fail(e));
+  }
+}
+
+/** בחירת בקשה לביטול. */
+export async function handleLeaveCancelSelect(i: StringSelectMenuInteraction) {
+  const actor: Actor = { id: i.user.id, source: "DISCORD" };
+  try {
+    const req = await cancelLeaveRequest(actor, i.values[0]!);
+    await refreshRequestMessage(i.client, req);
+    await i.update({ content: `🚫 בקשה #${req.number} (${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}) בוטלה.`, components: [] });
+  } catch (e) {
+    if (!(e instanceof NgError)) await reportError(`ביטול בקשת חופשה · <@${i.user.id}>`, e);
+    await i.update({ content: fail(e), components: [] });
+  }
 }

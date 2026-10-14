@@ -29,6 +29,7 @@ enum LeaveRequestStatus {
   PENDING
   APPROVED
   DENIED
+  CANCELLED // בוטלה על ידי המבקש
 }
 
 enum LeaderboardKind {

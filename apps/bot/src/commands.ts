@@ -7,14 +7,14 @@ import {
   addLeave, addNote, addStaff, extractNiceName, endLeave, eligibleForPromotion, formatDate, getSettings, giveWarning,
   NgError, parseLooseDate, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
   setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
-  parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, leaveRange, requestLeave, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
+  parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
   activeBlacklist, activeWhere, addToBlacklist, DURATIONS, untilText,
 } from "@ng/core";
 import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
-import { postLeaveRequest } from "./leaveRequests.js";
+import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
 import { setupCommand } from "./setup.js";
@@ -95,7 +95,9 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addStringOption((o) => o.setName("from").setDescription("מתאריך, למשל 14.10 או 14.10.2026").setRequired(true))
       .addStringOption((o) => o.setName("to").setDescription("עד תאריך (כולל), למשל 18.10").setRequired(true))
       .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true).setMaxLength(300)))
-    .addSubcommand((s) => s.setName("requests").setDescription("בקשות חופשה שממתינות לאישור")),
+    .addSubcommand((s) => s.setName("requests").setDescription("בקשות חופשה שממתינות לאישור"))
+    .addSubcommand((s) => s.setName("panel").setDescription("פרסום הודעה עם כפתורי חופשה לצוות (בקשה, החופשות שלי, ביטול)")
+      .addChannelOption((o) => o.setName("channel").setDescription("איפה לפרסם (ברירת מחדל: הערוץ הזה)").addChannelTypes(ChannelType.GuildText))),
 
   new SlashCommandBuilder().setName("promo").setDescription("קידומים")
     .addSubcommand((s) => s.setName("eligible").setDescription("זכאים לקידום"))
@@ -187,7 +189,7 @@ function commandContext(i: ChatInputCommandInteraction): string {
 }
 
 /** פקודות הגדרות ותחזוקה נרשמות (ונשלחות לערוץ הלוג) גם כשהן רק מציגות מידע. */
-const MAINTENANCE = new Set(["config", "sync", "report", "status", "activity.import"]);
+const MAINTENANCE = new Set(["config", "sync", "report", "status", "activity.import", "leave.panel"]);
 async function logMaintenanceCommand(i: ChatInputCommandInteraction, actor: Actor) {
   const sub = i.options.getSubcommand(false);
   if (!MAINTENANCE.has(i.commandName) && !MAINTENANCE.has(`${i.commandName}.${sub}`)) return;
@@ -292,15 +294,14 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       return `✅ החופשה נרשמה: ${formatDayIL(from)} עד ${formatDayIL(to)}.`;
     }
     case "leave.end": return (await endLeave(actor, user!.id, gw)) ? "✅ החופשה הסתיימה." : "אין חופשה פעילה.";
-    case "leave.request": {
-      const fromDay = parseRequestDate(i.options.getString("from")!), toDay = parseRequestDate(i.options.getString("to")!);
-      if (!fromDay || !toDay) throw new NgError("תאריך לא תקין. כותבים יום.חודש, למשל from:14.10 to:18.10");
-      const range = leaveRange(fromDay, toDay);
-      const req = await requestLeave(actor, i.user.id, range, i.options.getString("reason")!);
-      const posted = await postLeaveRequest(i.client, req);
-      return posted
-        ? `✅ בקשת חופשה #${req.number} נשלחה להנהלה: ${range.text}.\nתקבל הודעה פרטית כשהיא תאושר או תידחה.`
-        : `⚠️ הבקשה #${req.number} נשמרה (${range.text}), אבל לא הצלחתי לשלוח אותה לערוץ הבקשות. ההנהלה יכולה לראות אותה ב-/leave requests.`;
+    case "leave.request":
+      return submitLeaveRequest(i.client, actor, i.options.getString("from")!, i.options.getString("to")!, i.options.getString("reason")!);
+    case "leave.panel": {
+      const ch = i.options.getChannel("channel") ?? i.channel;
+      const target = ch ? await i.client.channels.fetch(ch.id).catch(() => null) : null;
+      if (!target?.isTextBased() || !("send" in target)) throw new NgError("אין לי גישה לערוץ הזה");
+      await target.send(leavePanelMessage()).catch(() => { throw new NgError("לא הצלחתי לפרסם בערוץ הזה. צריך לבוט הרשאות View Channel, Send Messages ו-Embed Links"); });
+      return `✅ הודעת החופשות פורסמה ב-<#${target.id}>. חברי הצוות יכולים לבקש, לראות ולבטל חופשות בלחיצה.`;
     }
     case "leave.requests": return leaveRequestsList();
     case "leave.list": return leaveList();
@@ -617,6 +618,7 @@ export function helpCmd(): Reply {
         ["/leave end user", "סיום חופשה מוקדם"],
         ["/leave request from to reason", "לכל חבר צוות: בקשת חופשה עם תאריכים (למשל from:14.10 to:18.10). נשלחת לערוץ הבקשות לאישור"],
         ["/leave requests", "בקשות שממתינות לאישור"],
+        ["/leave panel [channel]", "הודעה קבועה עם כפתורים לצוות: בקשת חופשה, החופשות שלי, ביטול בקשה"],
         ["/leave list", "מי בחופשה עכשיו"],
         ["/activity missing", "מי לא עבר את המינימום השבועי (לפי הטבלאות האחרונות שהועברו)"],
         ["/activity status", "פעילות כל הצוות באחוזים, עם פירוט R וטיקטים"],

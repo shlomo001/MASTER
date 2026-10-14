@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCommandData, helpCmd } from "../src/commands.js";
+import { leavePanelMessage } from "../src/leaveRequests.js";
 
 type Opt = { name: string; options?: Opt[]; choices?: { name: string; value: string }[] };
 
@@ -30,6 +31,14 @@ describe("command data", () => {
     // הסרה מהצוות יכולה גם לחסום
     const remove = cmds.find((c) => c.name === "staff")!.options!.find((o) => o.name === "remove")!.options!.map((o) => o.name);
     expect(remove).toContain("blacklist");
+  });
+
+  it("leave panel: command for management and a message with three buttons", () => {
+    const cmds = buildCommandData([{ key: "helper", displayName: "הלפר", level: 1 }]) as unknown as Opt[];
+    expect(cmds.find((c) => c.name === "leave")!.options!.map((o) => o.name)).toContain("panel");
+    const msg = leavePanelMessage() as unknown as { components: { toJSON(): { components: { custom_id: string }[] } }[] };
+    const ids = msg.components.flatMap((row) => row.toJSON().components.map((b) => b.custom_id));
+    expect(ids).toEqual(["leavepanel:request", "leavepanel:mine", "leavepanel:cancel"]);
   });
 
   it("help fits in one Discord message (6000 chars across embeds, 4096 per description)", () => {

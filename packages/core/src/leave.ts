@@ -137,6 +137,8 @@ export async function requestLeave(actor: Actor, discordId: string, range: Leave
   return req;
 }
 
+const STATUS_WORD = { PENDING: "ממתינה", APPROVED: "אושרה", DENIED: "נדחתה", CANCELLED: "בוטלה" } as const;
+
 /** אישור או דחייה של בקשה. אישור יוצר חופשה עם התאריכים מהבקשה. */
 export async function decideLeaveRequest(
   actor: Actor,
@@ -147,7 +149,7 @@ export async function decideLeaveRequest(
 ) {
   const req = await prisma.leaveRequest.findUnique({ where: { id: requestId }, include: { staff: true } });
   if (!req) throw new NgError("הבקשה לא נמצאה", "NOT_FOUND");
-  if (req.status !== "PENDING") throw new NgError(`הבקשה #${req.number} כבר ${req.status === "APPROVED" ? "אושרה" : "נדחתה"}`, "CONFLICT");
+  if (req.status !== "PENDING") throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[req.status]}`, "CONFLICT");
   if (req.staff.discordId === actor.id) throw new NgError("אי אפשר לאשר או לדחות בקשה של עצמך", "FORBIDDEN");
 
   // רק אם עדיין ממתינה: שני מנהלים שלוחצים במקביל, רק אחד מצליח
@@ -156,7 +158,7 @@ export async function decideLeaveRequest(
     data: { status: approve ? "APPROVED" : "DENIED", decidedBy: actor.id, decidedAt: new Date(), denyReason: approve ? null : denyReason },
   });
   const updated = await prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
-  if (!count) throw new NgError(`הבקשה #${req.number} כבר ${updated.status === "APPROVED" ? "אושרה" : "נדחתה"}`, "CONFLICT");
+  if (!count) throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[updated.status]}`, "CONFLICT");
   const when = `${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}`;
   if (approve) {
     await addLeave(actor, req.staff.discordId, req.fromDate, req.toDate, req.reason, gw);
@@ -174,4 +176,31 @@ export function pendingLeaveRequests() {
     include: { staff: { include: { rank: true } } },
     orderBy: { createdAt: "asc" },
   });
+}
+
+/** ביטול בקשה על ידי המבקש עצמו, רק כל עוד היא ממתינה. */
+export async function cancelLeaveRequest(actor: Actor, requestId: string) {
+  const req = await prisma.leaveRequest.findUnique({ where: { id: requestId }, include: { staff: true } });
+  if (!req) throw new NgError("הבקשה לא נמצאה", "NOT_FOUND");
+  if (req.staff.discordId !== actor.id) throw new NgError("אפשר לבטל רק בקשה שלך", "FORBIDDEN");
+  // רק אם עדיין ממתינה (גם אם ההנהלה מחליטה באותו רגע)
+  const { count } = await prisma.leaveRequest.updateMany({
+    where: { id: req.id, status: "PENDING" },
+    data: { status: "CANCELLED", decidedBy: actor.id, decidedAt: new Date() },
+  });
+  const updated = await prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id }, include: { staff: { include: { rank: true } } } });
+  if (!count) throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[updated.status]}`, "CONFLICT");
+  await audit(actor, "leave.cancel", actor.id, { number: req.number, fromDate: req.fromDate, toDate: req.toDate, reason: req.reason });
+  return updated;
+}
+
+/** החופשות של חבר צוות אחד: בקשות שממתינות וחופשות נוכחיות / עתידיות. רק שלו. */
+export async function myLeaves(discordId: string, now = new Date()) {
+  const m = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!m || m.status === "REMOVED") throw new NgError("רק חבר צוות יכול לראות חופשות", "FORBIDDEN");
+  const [pending, leaves] = await Promise.all([
+    prisma.leaveRequest.findMany({ where: { staffId: m.id, status: "PENDING" }, orderBy: { fromDate: "asc" } }),
+    prisma.leave.findMany({ where: { staffId: m.id, endedEarly: false, toDate: { gte: now } }, orderBy: { fromDate: "asc" } }),
+  ]);
+  return { pending, leaves };
 }
