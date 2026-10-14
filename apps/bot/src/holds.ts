@@ -21,7 +21,7 @@ export function holdCommandBuilders() {
         .addStringOption((o) => o.setName("duration").setDescription("לכמה זמן").setRequired(true).addChoices(...DURATION_CHOICES))
         .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true).setMaxLength(300))
         .addUserOption((o) => o.setName("user").setDescription("המשתמש (אם הוא בשרת)"))
-        .addStringOption((o) => o.setName("user_id").setDescription("או: מספר המשתמש בדיסקורד, למי שכבר לא בשרת"))
+        .addStringOption((o) => o.setName("user_id").setDescription("או: Discord ID, גם של מי שלא בשרת (קליק ימני ← Copy User ID)"))
         .addIntegerOption((o) => o.setName("days").setDescription("מותאם: מספר ימים").setMinValue(1))
         .addStringOption((o) => o.setName("until").setDescription("מותאם: עד תאריך, למשל 1.12.2026")))
       .addSubcommand((s) => s.setName("remove").setDescription("הורדה מהרשימה השחורה, גם לפני שהזמן נגמר")
@@ -54,13 +54,26 @@ export function expiryFrom(i: ChatInputCommandInteraction): Date | null {
   return resolveExpiry({ duration: i.options.getString("duration") as Duration, days: i.options.getInteger("days"), until });
 }
 
-function targetId(i: ChatInputCommandInteraction): string {
-  const u = i.options.getUser("user");
-  if (u) return u.id;
-  const id = i.options.getString("user_id")?.match(/\d{17,20}/)?.[0];
-  if (!id) throw new NgError("צריך לבחור user או לכתוב user_id (מספר המשתמש בדיסקורד)");
-  return id;
+/**
+ * המשתמש מ-user (מהשרת) או מ-user_id (מספר משתמש, גם של מי שלא בשרת).
+ * ה-ID נבדק מול דיסקורד, כדי שטעות הקלדה לא תחסום מספר שלא קיים.
+ */
+async function resolveTarget(i: ChatInputCommandInteraction): Promise<{ id: string; name: string }> {
+  const u = i.options.getUser("user")
+    ?? await (async () => {
+      const raw = i.options.getString("user_id");
+      if (!raw) throw new NgError("צריך לבחור user או לכתוב user_id (מספר המשתמש בדיסקורד)");
+      const id = raw.match(/\d{17,20}/)?.[0];
+      if (!id) throw new NgError("user_id צריך להיות מספר של 17-20 ספרות. מעתיקים אותו בקליק ימני על המשתמש ← Copy User ID (צריך Developer Mode)");
+      const user = await i.client.users.fetch(id).catch(() => null);
+      if (!user) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${id}. כדאי לבדוק שהמספר הועתק נכון`);
+      return user;
+    })();
+  return { id: u.id, name: u.globalName ?? u.username };
 }
+
+/** "<@id> שם · `id`" כדי שגם מי שלא בשרת יזוהה. */
+const who = (id: string, name?: string | null) => `<@${id}>${name ? ` ${name}` : ""} · \`${id}\``;
 
 /** מהרשימה מגיע discordId. אפשר גם להקליד מספר רשומה (#3) או מספר משתמש. */
 async function entryId(i: ChatInputCommandInteraction, kind: "blacklist" | "rankhold"): Promise<string> {
@@ -80,10 +93,10 @@ async function entryId(i: ChatInputCommandInteraction, kind: "blacklist" | "rank
 export async function routeHolds(key: string, i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway): Promise<Reply | null> {
   switch (key) {
     case "blacklist.add": {
-      const id = targetId(i);
+      const { id, name } = await resolveTarget(i);
       // קודם חסימה, כשהוא עוד בצוות (עם הדרגה שלו). אם הוא בצוות: אחר כך הסרה מלאה ו-Kick
-      const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i));
-      const head = `⛔ <@${id}> נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`;
+      const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name });
+      const head = `⛔ ${who(id, name)} נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`;
       if (!e.staffRank) return head;
       return `${head}\n${removalText(id, await removeAndExpel(i, actor, id))}`;
     }
@@ -94,13 +107,13 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
     }
     case "blacklist.list": return blacklistTable();
     case "blacklist.check": {
-      const id = targetId(i);
+      const { id, name } = await resolveTarget(i);
       const [e, past] = await Promise.all([
         activeBlacklist(id),
         prisma.blacklist.count({ where: { discordId: id } }),
       ]);
-      if (!e) return `✅ <@${id}> לא ברשימה השחורה.${past ? ` (היו לו ${past} חסימות בעבר)` : ""}`;
-      return `⛔ <@${id}> ברשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}${left(e.expiresAt)}\nסיבה: ${e.reason} · נחסם ${formatDate(e.createdAt)} על ידי <@${e.by}>`;
+      if (!e) return `✅ ${who(id, name)} לא ברשימה השחורה.${past ? ` (היו לו ${past} חסימות בעבר)` : ""}`;
+      return `⛔ ${who(id, name)} ברשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}${left(e.expiresAt)}\nסיבה: ${e.reason} · נחסם ${formatDate(e.createdAt)} על ידי <@${e.by}>`;
     }
     case "rankhold.add": {
       const user = i.options.getUser("user")!;
@@ -145,7 +158,7 @@ async function blacklistTable(): Promise<Reply> {
   const [rows, ranks] = await Promise.all([listBlacklist(), prisma.rankConfig.findMany()]);
   const rankName = (k: string) => ranks.find((r) => r.key === k)?.displayName ?? k;
   return table(`⛔ רשימה שחורה (${rows.length})`, "הרשימה השחורה ריקה.", rows.map((r) =>
-    `**#${r.number}** <@${r.discordId}>${r.niceName ? ` ${r.niceName}` : ""}${r.staffRank ? ` · היה ${rankName(r.staffRank)}` : ""}\n`
+    `**#${r.number}** ${who(r.discordId, r.name)}${r.staffRank ? ` · היה ${rankName(r.staffRank)}` : ""}\n`
     + `⏳ ${untilText(r.expiresAt)}${left(r.expiresAt)} · מאז ${formatDate(r.createdAt)} · על ידי <@${r.by}>\nסיבה: ${r.reason}`));
 }
 
@@ -188,7 +201,7 @@ export async function holdsAutocomplete(i: AutocompleteInteraction): Promise<boo
   const name = (id: string, nice: string | null) => nice ?? i.guild?.members.cache.get(id)?.displayName ?? id;
   const choices = rows
     .map((r) => ({
-      name: `#${r.number} · ${name(r.discordId, r.niceName)} · ${untilText(r.expiresAt)} · ${r.reason}`.slice(0, 100),
+      name: `#${r.number} · ${name(r.discordId, "name" in r ? r.name : r.niceName)} · ${untilText(r.expiresAt)} · ${r.reason}`.slice(0, 100),
       value: r.discordId,
     }))
     .filter((c) => !typed || c.name.toLowerCase().includes(typed))

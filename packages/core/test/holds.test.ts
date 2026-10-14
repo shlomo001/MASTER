@@ -75,6 +75,19 @@ describe("blacklist", () => {
     expect((await listBlacklist())[0]).toMatchObject({ discordId: "s1", staffRank: "moderator" });
   });
 
+  it("someone outside the server is blocked by Discord ID and shown by the name saved at block time", async () => {
+    const id = "123456789012345678";
+    await addToBlacklist(boss, id, "ספאם", null, { name: "spammer99" });
+    expect((await listBlacklist())[0]).toMatchObject({ discordId: id, name: "spammer99" });
+    // גם בלי שם: מוצג לפי ה-ID
+    await addToBlacklist(boss, "223456789012345678", "r", null);
+    expect((await listBlacklist()).find((r) => r.discordId === "223456789012345678")?.name).toBeNull();
+    // חבר צוות: השם מהמערכת גובר
+    await addStaff(boss, { discordId: "s2", niceName: "Staffy", rankKey: "helper" });
+    await addToBlacklist(boss, "s2", "r", null, { name: "discord-name" });
+    expect((await listBlacklist()).find((r) => r.discordId === "s2")?.name).toBe("Staffy");
+  });
+
   it("forever can be lifted too", async () => {
     await addToBlacklist(boss, "x", "r", null);
     expect(await activeBlacklist("x")).toMatchObject({ expiresAt: null });
