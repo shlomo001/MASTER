@@ -64,6 +64,17 @@ describe("blacklist", () => {
     expect(actions).toEqual(expect.arrayContaining(["blacklist.add", "blacklist.lift"]));
   });
 
+  it("blacklisting a staff member is recorded while still in staff, with the rank", async () => {
+    await addStaff(boss, { discordId: "s1", niceName: "S", rankKey: "moderator" });
+    const e = await addToBlacklist(boss, "s1", "בגידה", null);
+    expect(e.staffRank).toBe("moderator");
+    // עדיין בצוות ברגע החסימה. ההסרה וההעפה באות אחריה (בבוט)
+    expect((await prisma.staffMember.findUnique({ where: { discordId: "s1" } }))?.status).toBe("ACTIVE");
+    const log = await prisma.auditLog.findFirst({ where: { action: "blacklist.add", target: "s1" } });
+    expect(log?.payload).toMatchObject({ rank: "moderator" });
+    expect((await listBlacklist())[0]).toMatchObject({ discordId: "s1", staffRank: "moderator" });
+  });
+
   it("forever can be lifted too", async () => {
     await addToBlacklist(boss, "x", "r", null);
     expect(await activeBlacklist("x")).toMatchObject({ expiresAt: null });

@@ -227,6 +227,7 @@ model Blacklist {
   id        String    @id @default(cuid())
   number    Int       @unique @default(autoincrement()) // מספר קצר להצגה
   discordId String
+  staffRank String? // הדרגה שהייתה לו ברגע החסימה, אם היה בצוות
   reason    String
   by        String
   createdAt DateTime  @default(now())

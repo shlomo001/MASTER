@@ -96,7 +96,9 @@ async function buildEmbed(row: AuditLog, kind: LogKind, rankName: Record<string,
       break;
     case "blacklist.add":
       title = `⛔ נוסף לרשימה השחורה #${p.number ?? ""}`;
-      fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true }, { name: "סיבה", value: String(p.reason ?? "-") });
+      fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true });
+      if (p.rank) fields.push({ name: "היה בצוות", value: rank(p.rank), inline: true });
+      fields.push({ name: "סיבה", value: String(p.reason ?? "-") });
       break;
     case "blacklist.lift":
       title = `✅ הורד מהרשימה השחורה #${p.number ?? ""}`;

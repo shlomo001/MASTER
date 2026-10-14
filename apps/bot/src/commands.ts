@@ -5,7 +5,7 @@ import {
 import { prisma, type RankConfig } from "@ng/db";
 import {
   addLeave, addNote, addStaff, extractNiceName, endLeave, eligibleForPromotion, formatDate, getSettings, giveWarning,
-  NgError, parseLooseDate, removeStaff, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
+  NgError, parseLooseDate, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
   setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
   parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, leaveRange, requestLeave, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
   activeBlacklist, activeWhere, addToBlacklist, DURATIONS, untilText,
@@ -13,8 +13,6 @@ import {
 import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
-import { promptChannelDecision } from "./events.js";
-import { expelMember } from "./removal.js";
 import { reportError } from "./errors.js";
 import { postLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
@@ -22,6 +20,7 @@ import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
 import { setupCommand } from "./setup.js";
 import { expiryFrom, holdCommandBuilders, holdsAutocomplete, routeHolds } from "./holds.js";
 import { removeRankRoles } from "./removal.js";
+import { removalText, removeAndExpel } from "./staffRemoval.js";
 
 const ACTIVITY_CHOICES = [
   { name: "פעיל", value: "ACTIVE" },
@@ -242,21 +241,15 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       await addNote(actor, user!.id, i.options.getString("text")!);
       return "✅ ההערה נוספה.";
     case "staff.remove": {
-      // החסימה מחושבת לפני ההסרה, כדי שתאריך לא תקין לא ישאיר הסרה בלי חסימה
+      // חסימה קודם, כשהוא עוד בצוות (נשמרת הדרגה שלו). אחר כך הסרה ו-Kick
       const blockFor = i.options.getString("blacklist");
-      const expiry = blockFor ? expiryFrom(i) : undefined;
-      // כבר חסום: לא מוסיפים שוב (שגיאה כאן הייתה עוצרת את ה-Kick אחרי שההסרה כבר נעשתה)
       const already = blockFor ? await activeBlacklist(user!.id) : null;
-      await removeStaff(actor, user!.id);
       const blocked = already ?? (blockFor
-        ? await addToBlacklist(actor, user!.id, i.options.getString("reason") ?? "הוסר מהצוות", expiry!)
+        ? await addToBlacklist(actor, user!.id, i.options.getString("reason") ?? "הוסר מהצוות", expiryFrom(i))
         : null);
-      // הוצאה מלאה: כל הרולים יורדים ו-Kick מהשרת
-      const notes = await expelMember(i.guild!, user!.id, `staff bot: removed from staff by ${i.user.tag}`);
-      await promptChannelDecision(i.client, user!.id);
-      return `✅ <@${user!.id}> הוסר מהצוות${notes.length ? "" : ", כל הרולים ירדו והוא הועף מהשרת"}. נשלחה להנהלה שאלה מה לעשות עם החדר האישי.`
-        + (blocked ? `\n⛔ ${already ? "כבר היה ברשימה השחורה" : "נוסף לרשימה השחורה"} (#${blocked.number}) ${untilText(blocked.expiresAt)}.` : "")
-        + (notes.length ? "\n⚠️ " + notes.join("\n⚠️ ") : "");
+      const notes = await removeAndExpel(i, actor, user!.id);
+      return removalText(user!.id, notes)
+        + (blocked ? `\n⛔ ${already ? "כבר היה ברשימה השחורה" : "נוסף לרשימה השחורה"} (#${blocked.number}) ${untilText(blocked.expiresAt)}.` : "");
     }
     case "warn.give": {
       const until = i.options.getString("until");
@@ -633,7 +626,7 @@ export function helpCmd(): Reply {
         ["/promo track user", "מעקב דרגה: זמן בכל דרגה, מתי זכאי לקידום הבא ומה חוסם"],
       ]),
       section("⛔ רשימה שחורה ועיכוב דרגה", [
-        ["/blacklist add duration reason user|user_id", "חסימה מחזרה לצוות (לא מהשרת): שבוע, שבועיים, חודש, 3 חודשים, לתמיד, או `days`/`until`. מי שחסום ומקבל רול דרגה, הרול יורד"],
+        ["/blacklist add duration reason user|user_id", "חסימה מחזרה לצוות (לא מהשרת): שבוע, שבועיים, חודש, 3 חודשים, לתמיד, או `days`/`until`. חבר צוות: נחסם, ואז מוסר ומועף. מי שחסום ומקבל רול דרגה, הרול יורד"],
         ["/blacklist remove · list · check", "הורדה (גם לפני הזמן), טבלה עם זמנים, בדיקת משתמש"],
         ["/rankhold add user duration reason", "עיכוב קידום לאותם זמנים. הורדה בדרגה מותרת. נשלחת לו הודעה פרטית עם הסיבה"],
         ["/rankhold remove · list", "הסרה (גם לפני הזמן), טבלת המעוכבים עם זמנים"],

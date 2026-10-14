@@ -13,13 +13,18 @@ export function activeBlacklist(discordId: string, now = new Date()) {
   return prisma.blacklist.findFirst({ where: { discordId, ...activeWhere(now) }, orderBy: { createdAt: "desc" } });
 }
 
-/** חסימה מהצוות (לא מהשרת). expiresAt = null לתמיד. */
+/**
+ * חסימה מהצוות (לא מהשרת). expiresAt = null לתמיד.
+ * חבר צוות נחסם כשהוא עוד בצוות (נשמרת הדרגה שלו). ההסרה וההעפה באות אחר כך, בבוט.
+ */
 export async function addToBlacklist(actor: Actor, discordId: string, reason: string, expiresAt: Date | null) {
   await assertCanActOn(actor, discordId);
   const cur = await activeBlacklist(discordId);
   if (cur) throw new NgError(`<@${discordId}> כבר ברשימה השחורה (#${cur.number}) ${untilText(cur.expiresAt)}`, "CONFLICT");
-  const entry = await prisma.blacklist.create({ data: { discordId, reason, by: actor.id, expiresAt } });
-  await audit(actor, "blacklist.add", discordId, { number: entry.number, reason, expiresAt });
+  const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  const staffRank = staff && staff.status !== "REMOVED" ? staff.rankKey : null;
+  const entry = await prisma.blacklist.create({ data: { discordId, staffRank, reason, by: actor.id, expiresAt } });
+  await audit(actor, "blacklist.add", discordId, { number: entry.number, reason, expiresAt, ...(staffRank ? { rank: staffRank } : {}) });
   return entry;
 }
 
@@ -55,7 +60,7 @@ export async function listBlacklist(now = new Date()) {
   });
   const names = new Map(staff.map((s) => [s.discordId, s.niceName]));
   return rows.map((r) => ({
-    id: r.id, number: r.number, discordId: r.discordId, niceName: names.get(r.discordId) ?? null,
+    id: r.id, number: r.number, discordId: r.discordId, niceName: names.get(r.discordId) ?? null, staffRank: r.staffRank,
     reason: r.reason, by: r.by, createdAt: r.createdAt, expiresAt: r.expiresAt, daysLeft: daysLeft(r.expiresAt, now),
   }));
 }

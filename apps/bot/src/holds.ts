@@ -7,6 +7,7 @@ import {
   listRankHolds, NgError, parseRequestDate, rankTimeline, resolveExpiry, untilText,
   type Actor, type DiscordGateway, type Duration,
 } from "@ng/core";
+import { removalText, removeAndExpel } from "./staffRemoval.js";
 
 type Reply = string | { content?: string; embeds?: EmbedBuilder[] };
 
@@ -80,10 +81,11 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
   switch (key) {
     case "blacklist.add": {
       const id = targetId(i);
+      // קודם חסימה, כשהוא עוד בצוות (עם הדרגה שלו). אם הוא בצוות: אחר כך הסרה מלאה ו-Kick
       const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i));
-      const staff = await prisma.staffMember.findUnique({ where: { discordId: id } });
-      return `⛔ <@${id}> נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`
-        + (staff && staff.status !== "REMOVED" ? "\n⚠️ הוא עדיין בצוות. להסרה: `/staff remove`" : "");
+      const head = `⛔ <@${id}> נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`;
+      if (!e.staffRank) return head;
+      return `${head}\n${removalText(id, await removeAndExpel(i, actor, id))}`;
     }
     case "blacklist.remove": {
       const id = await entryId(i, "blacklist");
@@ -140,9 +142,10 @@ function table(title: string, empty: string, rows: string[]): Reply {
 }
 
 async function blacklistTable(): Promise<Reply> {
-  const rows = await listBlacklist();
+  const [rows, ranks] = await Promise.all([listBlacklist(), prisma.rankConfig.findMany()]);
+  const rankName = (k: string) => ranks.find((r) => r.key === k)?.displayName ?? k;
   return table(`⛔ רשימה שחורה (${rows.length})`, "הרשימה השחורה ריקה.", rows.map((r) =>
-    `**#${r.number}** <@${r.discordId}>${r.niceName ? ` ${r.niceName}` : ""}\n`
+    `**#${r.number}** <@${r.discordId}>${r.niceName ? ` ${r.niceName}` : ""}${r.staffRank ? ` · היה ${rankName(r.staffRank)}` : ""}\n`
     + `⏳ ${untilText(r.expiresAt)}${left(r.expiresAt)} · מאז ${formatDate(r.createdAt)} · על ידי <@${r.by}>\nסיבה: ${r.reason}`));
 }
 
