@@ -144,6 +144,8 @@ export async function handleChannelButton(i: ButtonInteraction) {
   if (!manager || !m?.roles.cache.has(manager)) {
     return i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ רק בעלי רול הניהול של הבוט יכולים להחליט על החדר.")], flags: MessageFlags.Ephemeral }));
   }
+  // אישור קבלה לדיסקורד לפני העבודה (מחיקה / העברת חדר לוקחות זמן)
+  await i.deferUpdate();
   const staff = await prisma.staffMember.findUnique({ where: { discordId: discordId! } });
   const ch = staff?.personalChannelId ? await i.guild!.channels.fetch(staff.personalChannelId).catch(() => null) : null;
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
@@ -158,7 +160,7 @@ export async function handleChannelButton(i: ButtonInteraction) {
     } else if (action === "archive") {
       const cat = (await getSettings()).archiveCategoryId;
       if (!cat) {
-        return i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral }));
+        return i.followUp(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral as const }));
       }
       if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
       result = "החדר הועבר לארכיון.";
@@ -168,11 +170,11 @@ export async function handleChannelButton(i: ButtonInteraction) {
     const base = i.message.embeds[0]
       ? EmbedBuilder.from(i.message.embeds[0])
       : brandEmbed({ tone: "neutral", title: "📁 חדר אישי", description: i.message.content || "-" });
-    await i.update({
+    await i.editReply({
       content: "", embeds: [base.setColor(0x57f287).addFields({ name: "✅ החלטה", value: `${result}\nעל ידי <@${i.user.id}>` })],
       components: [], files: filesIfMissing(i.message),
     });
   } catch (e) {
-    await i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", `❌ ${(e as Error).message}`)], flags: MessageFlags.Ephemeral }));
+    await i.followUp(withBrandFiles({ embeds: [replyEmbed("channel.decide", `❌ ${(e as Error).message}`)], flags: MessageFlags.Ephemeral as const }));
   }
 }

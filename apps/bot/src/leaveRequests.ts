@@ -84,18 +84,27 @@ export async function handleLeaveDenyModal(i: ModalSubmitInteraction, gw: Discor
 
 async function decide(i: ButtonInteraction | ModalSubmitInteraction, id: string, approve: boolean, reason: string | undefined, gw: DiscordGateway) {
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
+  // קודם מאשרים קבלה לדיסקורד: ההחלטה שולחת הודעות פרטיות (עם הלוגו), וזה לוקח יותר מ-3 השניות שיש לנו
+  const onMessage = i.isButton() || i.isFromMessage();
+  if (onMessage) await i.deferUpdate();
+  else await i.deferReply({ flags: MessageFlags.Ephemeral });
+
+  let error: string | null = null;
   try {
     await decideLeaveRequest(actor, id, approve, reason, gw);
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`החלטה על בקשת חופשה · על ידי <@${i.user.id}>`, e);
-    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}`)], flags: MessageFlags.Ephemeral }));
+    error = e instanceof NgError ? e.message : "שגיאה פנימית";
   }
+  if (!onMessage) {
+    return i.editReply(withBrandFiles({ embeds: [replyEmbed("leave.decide", error ? `❌ ${error}` : approve ? "✅ הבקשה אושרה." : "✅ הבקשה נדחתה.")] }));
+  }
+  // ההודעה בערוץ מתעדכנת למצב האמיתי, גם אם מישהו אחר כבר החליט (כך לא נשארים כפתורים על בקשה סגורה)
   const req = await prisma.leaveRequest.findUnique({ where: { id }, include: { staff: { include: { rank: true } } } });
-  // עריכת ההודעה הקיימת: הלוגו כבר מצורף אליה
-  const payload = { embeds: req ? [requestEmbed(req)] : [], components: [], files: i.message ? filesIfMissing(i.message) : [] };
-  if (i.isButton()) return i.update(payload);
-  if (i.isFromMessage()) return i.update(payload);
-  return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", approve ? "✅ הבקשה אושרה." : "✅ הבקשה נדחתה.")], flags: MessageFlags.Ephemeral }));
+  await i.editReply(req
+    ? { embeds: [requestEmbed(req)], components: req.status === "PENDING" ? [buttons(req.id)] : [], files: i.message ? filesIfMissing(i.message) : [] }
+    : { components: [] });
+  if (error) await i.followUp(withBrandFiles({ embeds: [replyEmbed("leave.decide", `❌ ${error}`)], flags: MessageFlags.Ephemeral as const }));
 }
 
 // ---------- הודעה קבועה עם כפתורים לחברי הצוות ----------
@@ -138,8 +147,8 @@ async function refreshRequestMessage(client: Client, req: FullRequest) {
   await msg?.edit({ embeds: [requestEmbed(req)], components: [], files: filesIfMissing(msg) }).catch((e) => reportError(`עדכון בקשת חופשה #${req.number}`, e));
 }
 
-/** תשובה שרק הלוחץ רואה, ככרטיס. */
-const ephemeral = (key: string, text: string) => withBrandFiles({ embeds: [replyEmbed(key, text)], flags: MessageFlags.Ephemeral as const });
+/** כרטיס לתשובה שכבר אושרה קבלתה (deferReply / deferUpdate). */
+const card = (key: string, text: string) => withBrandFiles({ embeds: [replyEmbed(key, text)] });
 const fail = (e: unknown) => `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}`;
 
 /** שלושת הכפתורים. פתוחים לכל חבר צוות, והבדיקה שהוא בצוות נעשית במערכת. */
@@ -157,6 +166,9 @@ export async function handleLeavePanelButton(i: ButtonInteraction) {
     ));
   }
 
+  // מכאן: קודם אישור קבלה לדיסקורד (3 שניות), ורק אחר כך העבודה
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+
   if (action === "mine") {
     try {
       const { pending, leaves } = await myLeaves(i.user.id);
@@ -164,25 +176,25 @@ export async function handleLeavePanelButton(i: ButtonInteraction) {
         ...pending.map((r) => `⏳ **#${r.number}** ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)} · ממתינה לאישור · ${r.reason}`),
         ...leaves.map((l) => `🏖️ ${formatDayIL(l.fromDate)} עד ${formatDayIL(l.toDate)}${l.fromDate <= new Date() ? " · **עכשיו**" : ""}${l.reason ? ` · ${l.reason}` : ""}`),
       ];
-      return i.reply(ephemeral("leave.mine", lines.length ? lines.join("\n") : "אין לך בקשות ממתינות או חופשות קרובות."));
+      return i.editReply(card("leave.mine", lines.length ? lines.join("\n") : "אין לך בקשות ממתינות או חופשות קרובות."));
     } catch (e) {
-      return i.reply(ephemeral("leave.mine", fail(e)));
+      return i.editReply(card("leave.mine", fail(e)));
     }
   }
 
   if (action === "cancel") {
     try {
       const { pending } = await myLeaves(i.user.id);
-      if (!pending.length) return i.reply(ephemeral("leave.cancel", "אין לך בקשות שממתינות לאישור."));
+      if (!pending.length) return i.editReply(card("leave.cancel", "אין לך בקשות שממתינות לאישור."));
       const menu = new StringSelectMenuBuilder().setCustomId("leavecancel").setPlaceholder("איזו בקשה לבטל?").addOptions(
         pending.slice(0, 25).map((r) => ({
           label: `#${r.number} · ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)}`.slice(0, 100),
           description: r.reason.slice(0, 100),
           value: r.id,
         })));
-      return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.cancel", "בחר את הבקשה שברצונך לבטל:")], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], flags: MessageFlags.Ephemeral }));
+      return i.editReply({ ...card("leave.cancel", "בחר את הבקשה שברצונך לבטל:"), components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)] });
     } catch (e) {
-      return i.reply(ephemeral("leave.cancel", fail(e)));
+      return i.editReply(card("leave.cancel", fail(e)));
     }
   }
 }
@@ -204,12 +216,14 @@ export async function handleLeaveRequestModal(i: ModalSubmitInteraction) {
 /** בחירת בקשה לביטול. */
 export async function handleLeaveCancelSelect(i: StringSelectMenuInteraction) {
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
+  // אישור קבלה לפני העבודה (כולל עדכון ההודעה בערוץ הבקשות)
+  await i.deferUpdate();
   try {
     const req = await cancelLeaveRequest(actor, i.values[0]!);
     await refreshRequestMessage(i.client, req);
-    await i.update({ embeds: [replyEmbed("leave.cancel", `✅ בקשה #${req.number} (${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}) בוטלה.`)], components: [], files: filesIfMissing(i.message) });
+    await i.editReply({ embeds: [replyEmbed("leave.cancel", `✅ בקשה #${req.number} (${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}) בוטלה.`)], components: [], files: filesIfMissing(i.message) });
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`ביטול בקשת חופשה · <@${i.user.id}>`, e);
-    await i.update({ embeds: [replyEmbed("leave.cancel", fail(e))], components: [], files: filesIfMissing(i.message) });
+    await i.editReply({ embeds: [replyEmbed("leave.cancel", fail(e))], components: [], files: filesIfMissing(i.message) });
   }
 }
