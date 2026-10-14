@@ -15,7 +15,7 @@ export function startScheduler(gw: DiscordGateway) {
     const n = (await expireWarnings(gw)).length;
     if (n) console.log(`[cron] expired ${n} warnings`);
   }), TZ);
-  // כל שעה: חופשות שהגיעו לתאריך הסיום (נרשמות לערוץ החופשות)
+  // כל שעה: היעדרויות שהגיעו לתאריך הסיום (נרשמות לערוץ ההיעדרויות)
   cron.schedule("15 * * * *", () => run("leaves", () => syncLeaveStatuses(gw)), TZ);
   // כל שעה: רשימה שחורה ועיכובי דרגה שהזמן שלהם נגמר (לוג + הודעה פרטית)
   cron.schedule("20 * * * *", () => run("holds", async () => {
@@ -70,7 +70,7 @@ export async function buildWeeklyReport(now = new Date()): Promise<Notice> {
       { name: `📉 לא עברו את המינימום${ev.error ? "" : ` (${below.length})`}`, value: ev.error ?? list(below.map((r) => `<@${r.discordId}> ${r.pct}%`)) },
       { name: `🆕 הצטרפו השבוע (${newMembers.length})`, value: list(newMembers.map((m) => `<@${m.discordId}>`)) },
       { name: `⌛ אזהרות שפגו (${expired.length})`, value: list(expired.map((w) => `<@${w.staff.discordId}>`)) },
-      { name: `🏖️ בחופשה כעת (${onLeave.length})`, value: list(onLeave.map((l) => `<@${l.staff.discordId}>`)) },
+      { name: `🗓️ בהיעדרות כעת (${onLeave.length})`, value: list(onLeave.map((l) => `<@${l.staff.discordId}>`)) },
       { name: `⬆️ זכאים לקידום (${promo.length})`, value: list(promo.map((p) => `<@${p.discordId}> (${p.daysInRank} ימים)`)) },
       { name: `⏸️ קידום מעוכב (${holds.length})`, value: list(holds.map((h) => `<@${h.discordId}> ${untilText(h.expiresAt)}`)) },
       { name: "⛔ רשימה שחורה", value: `${blacklist.length} רשומות פעילות · \`/blacklist list\`` },

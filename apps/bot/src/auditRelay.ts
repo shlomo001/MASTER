@@ -124,30 +124,30 @@ async function buildEmbed(row: AuditLog, kind: LogKind, rankName: Record<string,
       fields.push({ name: "העיכוב", value: String(p.reason ?? "-") });
       break;
     case "leave.add":
-      title = "🏖️ חופשה חדשה";
+      title = "🗓️ היעדרות חדשה";
       fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
       if (p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
       break;
-    case "leave.end": title = "🔙 חופשה הסתיימה מוקדם"; break;
+    case "leave.end": title = "🔙 היעדרות הסתיימה מוקדם"; break;
     case "leave.start":
-      title = "🏖️ חופשה התחילה";
+      title = "🗓️ היעדרות התחילה";
       fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true });
       break;
     case "leave.request":
-      title = `📝 בקשת חופשה #${p.number ?? ""}`;
+      title = `📝 בקשת היעדרות #${p.number ?? ""}`;
       fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
       if (p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
       break;
     case "leave.cancel":
-      title = `🚫 בקשת חופשה #${p.number ?? ""} בוטלה על ידי המבקש`;
+      title = `🚫 בקשת היעדרות #${p.number ?? ""} בוטלה על ידי המבקש`;
       fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
       break;
     case "leave.deny":
-      title = `❌ בקשת חופשה #${p.number ?? ""} נדחתה`;
+      title = `❌ בקשת היעדרות #${p.number ?? ""} נדחתה`;
       fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
       if (p.denyReason) fields.push({ name: "סיבת הדחייה", value: String(p.denyReason) });
       break;
-    case "leave.expire": title = "🔙 חופשה הסתיימה"; fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true }); break;
+    case "leave.expire": title = "🔙 היעדרות הסתיימה"; fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true }); break;
     default: {
       title = `⚙️ ${row.action.startsWith("cmd.") ? "/" + row.action.slice(4).replace(/\./g, " ") : row.action}`;
       const details = Object.entries(p).filter(([, v]) => v !== undefined && v !== null && v !== "");

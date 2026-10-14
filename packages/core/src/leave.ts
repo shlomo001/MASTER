@@ -26,12 +26,12 @@ export async function addLeave(
     data: { staffId: m.id, fromDate, toDate, reason, approvedBy: actor.id },
   });
   await audit(actor, "leave.add", discordId, { fromDate, toDate, reason });
-  // אם החופשה מתחילה כבר עכשיו: סטטוס 🏖️ והודעה פרטית מיד, בלי לחכות למתזמן
+  // אם ההיעדרות מתחילה כבר עכשיו: סטטוס 🗓️ והודעה פרטית מיד, בלי לחכות למתזמן
   await syncLeaveStatuses(gw);
   return leave;
 }
 
-/** סיום חופשה מוקדם: מקצר את החופשה לעכשיו ומחזיר לסטטוס פעיל. */
+/** סיום היעדרות מוקדם: מקצר את ההיעדרות לעכשיו ומחזיר לסטטוס פעיל. */
 export async function endLeave(actor: Actor, discordId: string, gw?: DiscordGateway) {
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
   if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
@@ -45,8 +45,8 @@ export async function endLeave(actor: Actor, discordId: string, gw?: DiscordGate
     if (m.status === "ON_LEAVE") await prisma.staffMember.update({ where: { id: m.id }, data: { status: "ACTIVE" } });
     await gw?.dm(discordId, {
       tone: "info",
-      title: "🔙 החופשה הסתיימה",
-      description: "החופשה שלך הסתיימה. שמחים לראות אותך שוב בצוות!",
+      title: "🔙 ההיעדרות הסתיימה",
+      description: "ההיעדרות שלך הסתיימה. שמחים לראות אותך שוב בצוות!",
     });
   }
   return res.count;
@@ -59,17 +59,17 @@ export async function isOnLeave(staffId: string, now = new Date()): Promise<bool
   return n > 0;
 }
 
-/** האם הייתה לו חופשה (ולו יום אחד) בטווח. חופשה שהסתיימה מוקדם נבדקת לפי הסיום בפועל. */
+/** האם הייתה לו היעדרות (ולו יום אחד) בטווח. היעדרות שהסתיימה מוקדם נבדקת לפי הסיום בפועל. */
 export async function leaveOverlapping(staffId: string, from: Date, to: Date): Promise<boolean> {
   const n = await prisma.leave.count({ where: { staffId, fromDate: { lte: to }, toDate: { gte: from } } });
   return n > 0;
 }
 
 /**
- * מעדכן סטטוסים לפי החופשות (נקרא כל שעה ואחרי רישום חופשה):
- * - חופשה שהתחילה: סטטוס 🏖️ (ON_LEAVE), הודעה פרטית ולוג, פעם אחת.
- * - חופשה שהגיעה לתאריך הסיום: הודעה פרטית ולוג, פעם אחת.
- * - מי שב-ON_LEAVE ואין לו חופשה פעילה: חוזר ל-ACTIVE.
+ * מעדכן סטטוסים לפי ההיעדרויות (נקרא כל שעה ואחרי רישום היעדרות):
+ * - היעדרות שהתחילה: סטטוס 🗓️ (ON_LEAVE), הודעה פרטית ולוג, פעם אחת.
+ * - היעדרות שהגיעה לתאריך הסיום: הודעה פרטית ולוג, פעם אחת.
+ * - מי שב-ON_LEAVE ואין לו היעדרות פעילה: חוזר ל-ACTIVE.
  */
 export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
   const active = await prisma.leave.findMany({
@@ -85,8 +85,8 @@ export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
       await audit(SYSTEM, "leave.start", l.staff.discordId, { fromDate: l.fromDate, toDate: l.toDate });
       await gw?.dm(l.staff.discordId, {
         tone: "info",
-        title: "🏖️ החופשה שלך התחילה",
-        description: "החופשה נכנסה לתוקף. במהלך החופשה הפעילות שלך נחשבת תקינה. חופשה נעימה!",
+        title: "🗓️ ההיעדרות שלך התחילה",
+        description: "ההיעדרות נכנסה לתוקף. במהלך ההיעדרות הפעילות שלך נחשבת תקינה.",
         fields: [{ name: "עד", value: day(l.toDate), inline: true }],
       });
       started++;
@@ -103,14 +103,14 @@ export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
       await audit(SYSTEM, "leave.expire", l.staff.discordId, { fromDate: l.fromDate, toDate: l.toDate });
       await gw?.dm(l.staff.discordId, {
       tone: "info",
-      title: "🔙 החופשה הסתיימה",
-      description: "החופשה שלך הסתיימה. שמחים לראות אותך שוב בצוות!",
+      title: "🔙 ההיעדרות הסתיימה",
+      description: "ההיעדרות שלך הסתיימה. שמחים לראות אותך שוב בצוות!",
     });
       finished++;
     }
   }
 
-  // חזרה מחופשה: ON_LEAVE בלי חופשה פעילה
+  // חזרה מהיעדרות: ON_LEAVE בלי היעדרות פעילה
   const activeIds = new Set(active.map((l) => l.staffId));
   const back = await prisma.staffMember.findMany({ where: { status: "ON_LEAVE" } });
   for (const m of back) {
@@ -119,7 +119,7 @@ export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
   return { started, finished };
 }
 
-// ---------- בקשות חופשה ----------
+// ---------- בקשות היעדרות ----------
 
 export interface LeaveRange { from: Date; to: Date; days: number; text: string }
 
@@ -129,16 +129,16 @@ export function leaveRange(fromDay: Date, toDay: Date, now = new Date()): LeaveR
   const to = endOfIsraelDay(toDay);
   if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה. דוגמה: from:14.10 to:18.10");
   if (+from < +startOfIsraelDay(now) - MAX_BACKDATE_DAYS * DAY) {
-    throw new NgError(`אפשר לבקש חופשה בדיעבד עד ${MAX_BACKDATE_DAYS} ימים אחורה`);
+    throw new NgError(`אפשר לבקש היעדרות בדיעבד עד ${MAX_BACKDATE_DAYS} ימים אחורה`);
   }
   const days = daysInclusive(from, to);
-  if (days > MAX_LEAVE_DAYS) throw new NgError(`חופשה ארוכה מדי (${days} ימים). המקסימום ${MAX_LEAVE_DAYS}`);
+  if (days > MAX_LEAVE_DAYS) throw new NgError(`היעדרות ארוכה מדי (${days} ימים). המקסימום ${MAX_LEAVE_DAYS}`);
   return { from, to, days, text: `${formatDayIL(from)} עד ${formatDayIL(to)} (${days} ${days === 1 ? "יום" : "ימים"})` };
 }
 
 export async function requestLeave(actor: Actor, discordId: string, range: LeaveRange, reason: string) {
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
-  if (!m || m.status === "REMOVED") throw new NgError("רק חבר צוות יכול לבקש חופשה", "FORBIDDEN");
+  if (!m || m.status === "REMOVED") throw new NgError("רק חבר צוות יכול לבקש היעדרות", "FORBIDDEN");
   const overlap = await prisma.leaveRequest.findFirst({
     where: { staffId: m.id, status: "PENDING", fromDate: { lte: range.to }, toDate: { gte: range.from } },
   });
@@ -153,7 +153,7 @@ export async function requestLeave(actor: Actor, discordId: string, range: Leave
 
 const STATUS_WORD = { PENDING: "ממתינה", APPROVED: "אושרה", DENIED: "נדחתה", CANCELLED: "בוטלה" } as const;
 
-/** אישור או דחייה של בקשה. אישור יוצר חופשה עם התאריכים מהבקשה. */
+/** אישור או דחייה של בקשה. אישור יוצר היעדרות עם התאריכים מהבקשה. */
 export async function decideLeaveRequest(
   actor: Actor,
   requestId: string,
@@ -182,16 +182,16 @@ export async function decideLeaveRequest(
     await addLeave(actor, req.staff.discordId, req.fromDate, req.toDate, req.reason, gw);
     await gw?.dm(req.staff.discordId, {
       tone: "success",
-      title: "✅ בקשת החופשה אושרה",
-      description: "בקשת החופשה שלך אושרה על ידי ההנהלה. הסטטוס שלך יתעדכן אוטומטית ביום תחילת החופשה.",
+      title: "✅ בקשת ההיעדרות אושרה",
+      description: "בקשת ההיעדרות שלך אושרה על ידי ההנהלה. הסטטוס שלך יתעדכן אוטומטית ביום תחילת ההיעדרות.",
       fields: dates,
     });
   } else {
     await audit(actor, "leave.deny", req.staff.discordId, { number: req.number, fromDate: req.fromDate, toDate: req.toDate, reason: req.reason, denyReason });
     await gw?.dm(req.staff.discordId, {
       tone: "danger",
-      title: "❌ בקשת החופשה נדחתה",
-      description: "בקשת החופשה שלך לא אושרה. לשאלות אפשר לפנות להנהלה.",
+      title: "❌ בקשת ההיעדרות נדחתה",
+      description: "בקשת ההיעדרות שלך לא אושרה. לשאלות אפשר לפנות להנהלה.",
       fields: [...dates, ...(denyReason ? [{ name: "סיבת הדחייה", value: denyReason }] : [])],
     });
   }
@@ -222,10 +222,10 @@ export async function cancelLeaveRequest(actor: Actor, requestId: string) {
   return updated;
 }
 
-/** החופשות של חבר צוות אחד: בקשות שממתינות וחופשות נוכחיות / עתידיות. רק שלו. */
+/** ההיעדרויות של חבר צוות אחד: בקשות שממתינות והיעדרויות נוכחיות / עתידיות. רק שלו. */
 export async function myLeaves(discordId: string, now = new Date()) {
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
-  if (!m || m.status === "REMOVED") throw new NgError("רק חבר צוות יכול לראות חופשות", "FORBIDDEN");
+  if (!m || m.status === "REMOVED") throw new NgError("רק חבר צוות יכול לראות היעדרויות", "FORBIDDEN");
   const [pending, leaves] = await Promise.all([
     prisma.leaveRequest.findMany({ where: { staffId: m.id, status: "PENDING" }, orderBy: { fromDate: "asc" } }),
     prisma.leave.findMany({ where: { staffId: m.id, endedEarly: false, toDate: { gte: now } }, orderBy: { fromDate: "asc" } }),

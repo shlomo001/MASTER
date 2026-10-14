@@ -45,7 +45,7 @@ describe("evaluateActivity", () => {
     await addStaff(boss, { discordId: "c1", niceName: "CMT", rankKey: "admin" });
     await setNotSlot(boss, "c1", true, "צוות ניהול פשע");
     await addStaff(boss, { discordId: "l1", niceName: "OnLeave", rankKey: "helper" });
-    // יום חופשה אחד בתוך שבוע הטבלאות (6.10-13.10)
+    // יום היעדרות אחד בתוך שבוע הטבלאות (6.10-13.10)
     await addLeave(boss, "l1", at("2026-10-10T00:00:00Z"), at("2026-10-10T20:00:00Z"));
 
     await saveSnapshot(boss, "REPORTS", [

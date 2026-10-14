@@ -64,7 +64,7 @@ export interface MemberActivity extends ActivityResult {
   discordId: string;
   niceName: string;
   rankName: string;
-  /** היה בחופשה בשבוע של הטבלאות: נחשב פעיל בלי חישוב */
+  /** היה בהיעדרות בשבוע של הטבלאות: נחשב פעיל בלי חישוב */
   onLeave?: boolean;
   reports: number;
   questions: number;
@@ -75,7 +75,7 @@ export interface Evaluation {
   /** null כשאי אפשר לחשב (חסרה טבלה / שבועות שונים) */
   error: string | null;
   results: MemberActivity[];
-  /** מוחרגים: לא סלוט / בחופשה */
+  /** מוחרגים: לא סלוט / בהיעדרות */
   skipped: { discordId: string; niceName: string; why: string }[];
   reportsAt?: Date;
   ticketsAt?: Date;
@@ -113,7 +113,7 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
     const tickets = t.get(m.discordId)?.tickets ?? 0;
     const base = { discordId: m.discordId, niceName: m.niceName, rankName: m.rank.displayName, reports, questions, tickets };
     if (await leaveOverlapping(m.id, weekStart, weekEnd)) {
-      // יום חופשה אחד בשבוע = כל השבוע פעיל, בלי חישוב (המספרים מוצגים לידיעה)
+      // יום היעדרות אחד בשבוע = כל השבוע פעיל, בלי חישוב (המספרים מוצגים לידיעה)
       out.results.push({ ...base, onLeave: true, pct: 100, status: "ACTIVE", parts: computeActivity(m.rank, { reports, tickets }, activityThresholds).parts });
       if (opts.update) {
         await prisma.staffMember.update({ where: { id: m.id }, data: { activity: "ACTIVE", activityPct: null, activityUpdatedAt: now } });

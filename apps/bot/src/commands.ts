@@ -82,22 +82,22 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
     .addSubcommand((s) => s.setName("list").setDescription("אזהרות פעילות (של אדם אחד או של כל הצוות)")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש (ריק = כל הצוות)"))),
 
-  new SlashCommandBuilder().setName("leave").setDescription("חופשות והיעדרויות")
-    .addSubcommand((s) => s.setName("add").setDescription("הוספת חופשה")
+  new SlashCommandBuilder().setName("leave").setDescription("היעדרויות")
+    .addSubcommand((s) => s.setName("add").setDescription("הוספת היעדרות")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
       .addIntegerOption((o) => o.setName("days").setDescription("כמה ימים (מהיום)").setMinValue(1))
       .addStringOption((o) => o.setName("to").setDescription("או: עד תאריך, למשל 20.10.2026"))
       .addStringOption((o) => o.setName("from").setDescription("מתאריך (ברירת מחדל: היום)"))
       .addStringOption((o) => o.setName("reason").setDescription("סיבה")))
-    .addSubcommand((s) => s.setName("end").setDescription("סיום חופשה מוקדם")
+    .addSubcommand((s) => s.setName("end").setDescription("סיום היעדרות מוקדם")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true)))
-    .addSubcommand((s) => s.setName("list").setDescription("מי בחופשה עכשיו"))
-    .addSubcommand((s) => s.setName("request").setDescription("בקשת חופשה (לכל חבר צוות). ההנהלה מאשרת")
+    .addSubcommand((s) => s.setName("list").setDescription("מי בהיעדרות עכשיו"))
+    .addSubcommand((s) => s.setName("request").setDescription("בקשת היעדרות (לכל חבר צוות). ההנהלה מאשרת")
       .addStringOption((o) => o.setName("from").setDescription("מתאריך, למשל 14.10 או 14.10.2026").setRequired(true))
       .addStringOption((o) => o.setName("to").setDescription("עד תאריך (כולל), למשל 18.10").setRequired(true))
       .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true).setMaxLength(300)))
-    .addSubcommand((s) => s.setName("requests").setDescription("בקשות חופשה שממתינות לאישור"))
-    .addSubcommand((s) => s.setName("panel").setDescription("פרסום הודעה עם כפתורי חופשה לצוות (בקשה, החופשות שלי, ביטול)")
+    .addSubcommand((s) => s.setName("requests").setDescription("בקשות היעדרות שממתינות לאישור"))
+    .addSubcommand((s) => s.setName("panel").setDescription("פרסום הודעה עם כפתורי היעדרות לצוות (בקשה, ההיעדרויות שלי, ביטול)")
       .addChannelOption((o) => o.setName("channel").setDescription("איפה לפרסם (ברירת מחדל: הערוץ הזה)").addChannelTypes(ChannelType.GuildText))),
 
   new SlashCommandBuilder().setName("promo").setDescription("קידומים")
@@ -294,9 +294,9 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const from = fromStr ? startOfIsraelDay(fromDay) : new Date(), to = endOfIsraelDay(toDay);
       if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה");
       await addLeave(actor, user!.id, from, to, i.options.getString("reason") ?? undefined, gw);
-      return `✅ החופשה של <@${user!.id}> נרשמה: ${formatDayIL(from)} עד ${formatDayIL(to)}.`;
+      return `✅ ההיעדרות של <@${user!.id}> נרשמה: ${formatDayIL(from)} עד ${formatDayIL(to)}.`;
     }
-    case "leave.end": return (await endLeave(actor, user!.id, gw)) ? "✅ החופשה הסתיימה, והסטטוס חזר לפעיל." : "לחבר הצוות אין כרגע חופשה פעילה.";
+    case "leave.end": return (await endLeave(actor, user!.id, gw)) ? "✅ ההיעדרות הסתיימה, והסטטוס חזר לפעיל." : "לחבר הצוות אין כרגע היעדרות פעילה.";
     case "leave.request":
       return submitLeaveRequest(i.client, actor, i.options.getString("from")!, i.options.getString("to")!, i.options.getString("reason")!);
     case "leave.panel": {
@@ -304,7 +304,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const target = ch ? await i.client.channels.fetch(ch.id).catch(() => null) : null;
       if (!target?.isTextBased() || !("send" in target)) throw new NgError("אין לי גישה לערוץ הזה");
       await target.send(leavePanelMessage()).catch(() => { throw new NgError("לא הצלחתי לפרסם בערוץ הזה. צריך לבוט הרשאות View Channel, Send Messages ו-Embed Links"); });
-      return `✅ הודעת החופשות פורסמה ב-<#${target.id}>. חברי הצוות יכולים לבקש, לראות ולבטל חופשות בלחיצה.`;
+      return `✅ הודעת ההיעדרויות פורסמה ב-<#${target.id}>. חברי הצוות יכולים לבקש, לראות ולבטל היעדרויות בלחיצה.`;
     }
     case "leave.requests": return leaveRequestsList();
     case "leave.list": return leaveList();
@@ -402,7 +402,7 @@ async function staffList(rank: string | null, activity: string | null): Promise<
   });
   if (!members.length) return "לא נמצאו חברי צוות שמתאימים לסינון.";
   const act: Record<string, string> = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" };
-  const lines = members.map((m) => `${act[m.activity]} <@${m.discordId}> ${m.niceName} · ${m.rank.displayName}${m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}${m.notSlot ? " · לא סלוט" : ""}${m.status === "ON_LEAVE" ? " · 🏖️ בחופשה" : ""}${m.rankHolds.length ? " · ⏸️ קידום מעוכב" : ""}`);
+  const lines = members.map((m) => `${act[m.activity]} <@${m.discordId}> ${m.niceName} · ${m.rank.displayName}${m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}${m.notSlot ? " · לא סלוט" : ""}${m.status === "ON_LEAVE" ? " · 🗓️ בהיעדרות" : ""}${m.rankHolds.length ? " · ⏸️ קידום מעוכב" : ""}`);
   return { embeds: [new EmbedBuilder().setTitle(`צוות (${members.length})`).setDescription(lines.join("\n").slice(0, 4000))] };
 }
 
@@ -419,8 +419,8 @@ async function staffView(discordId: string): Promise<Reply> {
     warningSummary(discordId), latestNumbers(discordId),
     prisma.leave.findFirst({ where: { staffId: m.id, toDate: { gte: new Date() } }, orderBy: { fromDate: "asc" } }),
   ]);
-  const statusText = { ACTIVE: "פעיל בצוות", ON_LEAVE: "🏖️ בחופשה", REMOVED: "הוסר מהצוות" }[m.status]
-    + (leave ? (leave.fromDate <= new Date() ? ` · עד ${formatDayIL(leave.toDate)}` : ` · חופשה מתוכננת ${formatDayIL(leave.fromDate)} עד ${formatDayIL(leave.toDate)}`) : "");
+  const statusText = { ACTIVE: "פעיל בצוות", ON_LEAVE: "🗓️ בהיעדרות", REMOVED: "הוסר מהצוות" }[m.status]
+    + (leave ? (leave.fromDate <= new Date() ? ` · עד ${formatDayIL(leave.toDate)}` : ` · היעדרות מתוכננת ${formatDayIL(leave.fromDate)} עד ${formatDayIL(leave.toDate)}`) : "");
   const activityText = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" }[m.activity]
     + (m.activityPct !== null ? ` · ${m.activityPct}%` : "");
   const numbersText = [
@@ -471,7 +471,7 @@ async function warnListAll(): Promise<Reply> {
 
 async function leaveRequestsList(): Promise<Reply> {
   const reqs = await pendingLeaveRequests();
-  if (!reqs.length) return "אין בקשות חופשה שממתינות לאישור.";
+  if (!reqs.length) return "אין בקשות היעדרות שממתינות לאישור.";
   return reqs.map((r) => `📝 **#${r.number}** <@${r.staff.discordId}> · ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)} · ${r.reason}`
     + (r.messageId && r.channelId ? ` · [לבקשה](https://discord.com/channels/${env.guildId()}/${r.channelId}/${r.messageId})` : "")).join("\n");
 }
@@ -479,7 +479,7 @@ async function leaveRequestsList(): Promise<Reply> {
 async function leaveList(): Promise<Reply> {
   const now = new Date();
   const ls = await prisma.leave.findMany({ where: { endedEarly: false, fromDate: { lte: now }, toDate: { gte: now } }, include: { staff: true } });
-  return ls.length ? ls.map((l) => `🏖️ <@${l.staff.discordId}> עד ${formatDate(l.toDate)}${l.reason ? ` · ${l.reason}` : ""}`).join("\n") : "אין כרגע חברי צוות בחופשה.";
+  return ls.length ? ls.map((l) => `🗓️ <@${l.staff.discordId}> עד ${formatDate(l.toDate)}${l.reason ? ` · ${l.reason}` : ""}`).join("\n") : "אין כרגע חברי צוות בהיעדרות.";
 }
 
 async function promoList(): Promise<Reply> {
@@ -622,17 +622,17 @@ export function helpCmd(): Reply {
         ["/warn list [user]", "בלי user: כל האזהרות הפעילות בצוות, מהגרוע לטוב. עם user: האזהרות שלו וציון 0-3"],
         ["/warn remove user warning [why]", "בוחרים משתמש, ואז בוחרים אזהרה מהרשימה שנפתחת לבד או מקלידים את המספר שלה (למשל 7)"],
       ]),
-      section("🏖️ חופשות וקידומים", [
-        ["/leave add user days|to [from] [reason]", "הנהלה: רישום חופשה ישיר, מהיום (או מ-from) למספר ימים או עד תאריך. שבוע שיש בו יום חופשה נחשב פעיל"],
-        ["/leave end user", "סיום חופשה מוקדם"],
-        ["/leave request from to reason", "לכל חבר צוות: בקשת חופשה עם תאריכים (למשל from:14.10 to:18.10). נשלחת לערוץ הבקשות לאישור"],
+      section("🗓️ היעדרויות וקידומים", [
+        ["/leave add user days|to [from] [reason]", "הנהלה: רישום היעדרות ישיר, מהיום (או מ-from) למספר ימים או עד תאריך. שבוע שיש בו יום היעדרות נחשב פעיל"],
+        ["/leave end user", "סיום היעדרות מוקדם"],
+        ["/leave request from to reason", "לכל חבר צוות: בקשת היעדרות עם תאריכים (למשל from:14.10 to:18.10). נשלחת לערוץ הבקשות לאישור"],
         ["/leave requests", "בקשות שממתינות לאישור"],
-        ["/leave panel [channel]", "הודעה קבועה עם כפתורים לצוות: בקשת חופשה, החופשות שלי, ביטול בקשה"],
-        ["/leave list", "מי בחופשה עכשיו"],
+        ["/leave panel [channel]", "הודעה קבועה עם כפתורים לצוות: בקשת היעדרות, ההיעדרויות שלי, ביטול בקשה"],
+        ["/leave list", "מי בהיעדרות עכשיו"],
         ["/activity missing", "מי לא עבר את המינימום השבועי (לפי הטבלאות האחרונות שהועברו)"],
         ["/activity status", "פעילות כל הצוות באחוזים, עם פירוט R וטיקטים"],
         ["/activity import message", "קליטת טבלה מקישור להודעה. בדרך כלל לא צריך: Forward לערוץ הפעילות נקלט לבד"],
-        ["/promo eligible", "זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בחופשה, לא \"לא סלוט\""],
+        ["/promo eligible", "זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בהיעדרות, לא \"לא סלוט\""],
         ["/promo history user", "היסטוריית דרגות"],
         ["/promo track user", "מעקב דרגה: זמן בכל דרגה, מתי זכאי לקידום הבא ומה חוסם"],
       ]),
@@ -647,7 +647,7 @@ export function helpCmd(): Reply {
         ["/config rank rank [role] [category] [nick_prefix] [channel_suffix] [display] [promo_days]", "שינוי הגדרות דרגה"],
         ["/config access role", "איזה רול רואה את כל החדרים האישיים (בנוסף לבעל החדר)"],
         ["/config minimum rank [reports] [tickets]", "מינימום שבועי לדרגה. הפעילות = ממוצע האחוזים (כל מדד עד 100%): 100% פעיל, 70% חלקית"],
-        ["/config logs [type] [channel] [category]", "בלי פרמטרים: יוצר את ערוצי הלוג החסרים (שגיאות, הכנסות, העלאות, הורדות והסרות, אזהרות, חופשות, הגדרות ותחזוקה). עם type ו-channel: מחבר ערוץ קיים"],
+        ["/config logs [type] [channel] [category]", "בלי פרמטרים: יוצר את ערוצי הלוג החסרים (שגיאות, הכנסות, העלאות, הורדות והסרות, אזהרות, היעדרויות, הגדרות ותחזוקה). עם type ו-channel: מחבר ערוץ קיים"],
         ["/config activity channel", "הערוץ שאליו מעבירים (Forward) את טבלאות הרפורטים והטיקטים"],
         ["/config staffrole role", "רול שכל חבר צוות מקבל בנוסף לרול הדרגה, ונשאר בהעלאת דרגה"],
         ["/sync [user]", "סנכרון כינוי, רול וחדר (לאחד או לכולם). בלי user: גם מייבא מי שכבר מחזיק רול דרגה ולא רשום, עם תאריכים מהחדר האישי ומיומן הביקורת"],

@@ -37,7 +37,7 @@ export interface Settings {
   logChannels: Record<LogKind, string | null>;
 }
 
-/** leaveRequests: ערוץ בקשות החופשה (עם כפתורי אישור), לא יעד של לוגים */
+/** leaveRequests: ערוץ בקשות ההיעדרות (עם כפתורי אישור), לא יעד של לוגים */
 export const LOG_KINDS = ["errors", "join", "promote", "demote", "warnings", "blacklist", "leaves", "maintenance", "leaveRequests"] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 

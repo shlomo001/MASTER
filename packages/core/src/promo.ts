@@ -15,7 +15,7 @@ export interface PromoCandidate {
   nextRank: string;
 }
 
-/** זכאי לקידום: פעיל, לא בחופשה, לא "לא סלוט", אין אזהרות פעילות, אין עיכוב דרגה, עבר זמן מינימום, ויש דרגה גבוהה יותר. */
+/** זכאי לקידום: פעיל, לא בהיעדרות, לא "לא סלוט", אין אזהרות פעילות, אין עיכוב דרגה, עבר זמן מינימום, ויש דרגה גבוהה יותר. */
 export async function eligibleForPromotion(now = new Date()): Promise<PromoCandidate[]> {
   const [members, ranks, settings] = await Promise.all([
     prisma.staffMember.findMany({
@@ -86,7 +86,7 @@ export async function rankTimeline(discordId: string, now = new Date()) {
   if (m.notSlot) blockers.push("לא סלוט");
   if (m.activity !== "ACTIVE") blockers.push(`פעילות: ${ACTIVITY_LABEL[m.activity]}`);
   if (warningWeight(m.warnings, settings, now) > 0) blockers.push(`אזהרות פעילות: ${m.warnings.length}`);
-  if (await isOnLeave(m.id, now)) blockers.push("בחופשה");
+  if (await isOnLeave(m.id, now)) blockers.push("בהיעדרות");
   if (hold) blockers.push(`הקידום מעוכב ${untilText(hold.expiresAt)} (${hold.reason})`);
 
   return {

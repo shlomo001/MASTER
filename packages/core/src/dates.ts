@@ -66,7 +66,7 @@ export function endOfIsraelDay(d: Date): Date {
 }
 
 /**
- * תאריך מבקשת חופשה: "14.10.2026" או בלי שנה "14.10".
+ * תאריך מבקשת היעדרות: "14.10.2026" או בלי שנה "14.10".
  * בלי שנה: השנה הנוכחית, ואם התאריך עבר לפני יותר משבוע, השנה הבאה (למשל בקשה בדצמבר ל-3.1).
  */
 export function parseRequestDate(input: string, now = new Date()): Date | null {

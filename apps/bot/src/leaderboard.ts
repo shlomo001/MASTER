@@ -76,7 +76,7 @@ export async function onActivityMessage(message: Message) {
 }
 
 function line(r: MemberActivity): string {
-  if (r.onLeave) return `🏖️ <@${r.discordId}> · ${r.rankName} · **בחופשה (נחשב פעיל)**`;
+  if (r.onLeave) return `🗓️ <@${r.discordId}> · ${r.rankName} · **בהיעדרות (נחשב פעיל)**`;
   const parts = r.parts.map((p) => `${p.label} ${p.value}/${p.min}`).join(" · ");
   return `${STATUS_ICON[r.status]} <@${r.discordId}> · ${r.rankName} · **${r.pct}%** · ${parts}${r.questions ? ` · Q ${r.questions}` : ""}`;
 }
@@ -103,7 +103,7 @@ export function activityEmbeds(ev: Evaluation, opts: { onlyMissing: boolean }): 
   const footer = [
     ev.reportsAt && `רפורטים: ${formatDateTime(ev.reportsAt)}`,
     ev.ticketsAt && `טיקטים: ${formatDateTime(ev.ticketsAt)}`,
-    ev.results.some((r) => r.onLeave) && `בחופשה: ${ev.results.filter((r) => r.onLeave).length}`,
+    ev.results.some((r) => r.onLeave) && `בהיעדרות: ${ev.results.filter((r) => r.onLeave).length}`,
     ev.skipped.length && `לא נספרו: ${ev.skipped.length} (לא סלוט / בלי מינימום)`,
   ].filter(Boolean).join(" · ");
   if (footer) last.setFooter({ text: footer });

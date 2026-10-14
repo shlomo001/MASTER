@@ -78,7 +78,7 @@ describe("leave dates (Israel time)", () => {
     expect(daysInclusive(new Date("2026-10-14T12:00:00Z"), new Date("2026-10-18T12:00:00Z"))).toBe(5);
   });
   it("formatDate shows the Israel date", () => {
-    // תחילת חופשה: 00:00 בישראל = 21:00 UTC של היום הקודם
+    // תחילת היעדרות: 00:00 בישראל = 21:00 UTC של היום הקודם
     expect(formatDate(new Date("2026-10-13T21:00:00Z"))).toBe("14.10.2026");
     expect(formatDate(new Date("2026-10-14T20:59:59Z"))).toBe("14.10.2026");
   });

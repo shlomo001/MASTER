@@ -18,7 +18,7 @@ const isManager = (m: GuildMember | null) => !!m && !!env.managerRoleId() && m.r
 export function requestEmbed(req: FullRequest): EmbedBuilder {
   const days = daysInclusive(req.fromDate, req.toDate);
   const e = new EmbedBuilder()
-    .setTitle(`📝 בקשת חופשה #${req.number}`)
+    .setTitle(`📝 בקשת היעדרות #${req.number}`)
     .setDescription(`<@${req.staff.discordId}> · ${req.staff.niceName} · ${req.staff.rank.displayName}`)
     .addFields(
       { name: "מתאריך", value: formatDayIL(req.fromDate), inline: true },
@@ -39,16 +39,16 @@ const buttons = (id: string) => new ActionRowBuilder<ButtonBuilder>().addCompone
   new ButtonBuilder().setCustomId(`leave:deny:${id}`).setLabel("דחה").setEmoji("❌").setStyle(ButtonStyle.Danger),
 );
 
-/** שולח את הבקשה לערוץ בקשות החופשה עם כפתורי אישור / דחייה. */
+/** שולח את הבקשה לערוץ בקשות ההיעדרות עם כפתורי אישור / דחייה. */
 export async function postLeaveRequest(client: Client, req: FullRequest): Promise<boolean> {
   const id = (await getSettings()).logChannels.leaveRequests;
   if (!id) {
-    await reportError(`בקשת חופשה #${req.number}`, "לא הוגדר ערוץ בקשות חופשה (/config logs)");
+    await reportError(`בקשת היעדרות #${req.number}`, "לא הוגדר ערוץ בקשות היעדרות (/config logs)");
     return false;
   }
   const ch = await client.channels.fetch(id).catch(() => null);
   if (!ch?.isTextBased() || !("send" in ch)) {
-    await reportError(`בקשת חופשה #${req.number}`, `אין גישה לערוץ בקשות החופשה ${id}`);
+    await reportError(`בקשת היעדרות #${req.number}`, `אין גישה לערוץ בקשות ההיעדרות ${id}`);
     return false;
   }
   const msg = await ch.send(withBrandFiles({ embeds: [requestEmbed(req)], components: [buttons(req.id)], allowedMentions: { parse: [] } }));
@@ -63,7 +63,7 @@ export async function handleLeaveButton(i: ButtonInteraction, gw: DiscordGateway
   }
   const [, action, id] = i.customId.split(":");
   if (action === "deny") {
-    const modal = new ModalBuilder().setCustomId(`leavedeny:${id}`).setTitle("דחיית בקשת חופשה").addComponents(
+    const modal = new ModalBuilder().setCustomId(`leavedeny:${id}`).setTitle("דחיית בקשת היעדרות").addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder().setCustomId("reason").setLabel("סיבה (לא חובה, תישלח למבקש)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500),
       ),
@@ -93,7 +93,7 @@ async function decide(i: ButtonInteraction | ModalSubmitInteraction, id: string,
   try {
     await decideLeaveRequest(actor, id, approve, reason, gw);
   } catch (e) {
-    if (!(e instanceof NgError)) await reportError(`החלטה על בקשת חופשה · על ידי <@${i.user.id}>`, e);
+    if (!(e instanceof NgError)) await reportError(`החלטה על בקשת היעדרות · על ידי <@${i.user.id}>`, e);
     error = e instanceof NgError ? e.message : "שגיאה פנימית";
   }
   if (!onMessage) {
@@ -111,23 +111,23 @@ async function decide(i: ButtonInteraction | ModalSubmitInteraction, id: string,
 
 /** ההודעה שההנהלה מפרסמת פעם אחת (/leave panel). הכפתורים עובדים גם אחרי הפעלה מחדש של הבוט. */
 export function leavePanelMessage() {
-  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("🏖️ חופשות צוות · בקשות וניהול")
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("🗓️ היעדרויות צוות · בקשות וניהול")
     .setDescription([
-      "**📝 בקשת חופשה** · ממלאים מתאריך, עד תאריך וסיבה. הבקשה נשלחת להנהלה לאישור, ותקבל הודעה פרטית על ההחלטה.",
-      "**📋 החופשות שלי** · הבקשות שלך שממתינות והחופשות הקרובות שלך.",
+      "**📝 בקשת היעדרות** · ממלאים מתאריך, עד תאריך וסיבה. הבקשה נשלחת להנהלה לאישור, ותקבל הודעה פרטית על ההחלטה.",
+      "**📋 ההיעדרויות שלי** · הבקשות שלך שממתינות וההיעדרויות הקרובות שלך.",
       "**❌ ביטול בקשה** · ביטול בקשה שעוד לא אושרה.",
       "",
       "רק אתה רואה את התשובות של הכפתורים.",
     ].join("\n"));
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId("leavepanel:request").setLabel("בקשת חופשה").setEmoji("📝").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("leavepanel:mine").setLabel("החופשות שלי").setEmoji("📋").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("leavepanel:request").setLabel("בקשת היעדרות").setEmoji("📝").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("leavepanel:mine").setLabel("ההיעדרויות שלי").setEmoji("📋").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("leavepanel:cancel").setLabel("ביטול בקשה").setEmoji("❌").setStyle(ButtonStyle.Danger),
   );
   return withBrandFiles({ embeds: [decorate(embed)], components: [row] });
 }
 
-/** בקשת חופשה, מהפקודה או מהחלון של הכפתור. מחזיר את התשובה למבקש. */
+/** בקשת היעדרות, מהפקודה או מהחלון של הכפתור. מחזיר את התשובה למבקש. */
 export async function submitLeaveRequest(client: Client, actor: Actor, fromStr: string, toStr: string, reason: string): Promise<string> {
   const fromDay = parseRequestDate(fromStr), toDay = parseRequestDate(toStr);
   if (!fromDay || !toDay) throw new NgError("תאריך לא תקין. כותבים יום.חודש, למשל 14.10 עד 18.10");
@@ -135,7 +135,7 @@ export async function submitLeaveRequest(client: Client, actor: Actor, fromStr: 
   const req = await requestLeave(actor, actor.id, range, reason);
   const posted = await postLeaveRequest(client, req);
   return posted
-    ? `✅ בקשת חופשה #${req.number} נשלחה להנהלה: ${range.text}.\nתקבל הודעה פרטית כשהיא תאושר או תידחה.`
+    ? `✅ בקשת היעדרות #${req.number} נשלחה להנהלה: ${range.text}.\nתקבל הודעה פרטית כשהיא תאושר או תידחה.`
     : `⚠️ הבקשה #${req.number} נשמרה (${range.text}), אבל לא הצלחתי לשלוח אותה לערוץ הבקשות. ההנהלה יכולה לראות אותה ב-/leave requests.`;
 }
 
@@ -144,7 +144,7 @@ async function refreshRequestMessage(client: Client, req: FullRequest) {
   if (!req.channelId || !req.messageId) return;
   const ch = await client.channels.fetch(req.channelId).catch(() => null);
   const msg = ch?.isTextBased() ? await ch.messages.fetch(req.messageId).catch(() => null) : null;
-  await msg?.edit({ embeds: [requestEmbed(req)], components: [], files: filesIfMissing(msg) }).catch((e) => reportError(`עדכון בקשת חופשה #${req.number}`, e));
+  await msg?.edit({ embeds: [requestEmbed(req)], components: [], files: filesIfMissing(msg) }).catch((e) => reportError(`עדכון בקשת היעדרות #${req.number}`, e));
 }
 
 /** כרטיס לתשובה שכבר אושרה קבלתה (deferReply / deferUpdate). */
@@ -159,7 +159,7 @@ export async function handleLeavePanelButton(i: ButtonInteraction) {
     const input = (id: string, label: string, placeholder: string, style = TextInputStyle.Short, max = 20) =>
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setRequired(true).setMaxLength(max));
-    return i.showModal(new ModalBuilder().setCustomId("leavereq").setTitle("בקשת חופשה").addComponents(
+    return i.showModal(new ModalBuilder().setCustomId("leavereq").setTitle("בקשת היעדרות").addComponents(
       input("from", "מתאריך", "למשל 14.10"),
       input("to", "עד תאריך (כולל)", "למשל 18.10"),
       input("reason", "סיבה", "למשל מילואים / טיול / מבחנים", TextInputStyle.Paragraph, 300),
@@ -174,9 +174,9 @@ export async function handleLeavePanelButton(i: ButtonInteraction) {
       const { pending, leaves } = await myLeaves(i.user.id);
       const lines = [
         ...pending.map((r) => `⏳ **#${r.number}** ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)} · ממתינה לאישור · ${r.reason}`),
-        ...leaves.map((l) => `🏖️ ${formatDayIL(l.fromDate)} עד ${formatDayIL(l.toDate)}${l.fromDate <= new Date() ? " · **עכשיו**" : ""}${l.reason ? ` · ${l.reason}` : ""}`),
+        ...leaves.map((l) => `🗓️ ${formatDayIL(l.fromDate)} עד ${formatDayIL(l.toDate)}${l.fromDate <= new Date() ? " · **עכשיו**" : ""}${l.reason ? ` · ${l.reason}` : ""}`),
       ];
-      return i.editReply(card("leave.mine", lines.length ? lines.join("\n") : "אין לך בקשות ממתינות או חופשות קרובות."));
+      return i.editReply(card("leave.mine", lines.length ? lines.join("\n") : "אין לך בקשות ממתינות או היעדרויות קרובות."));
     } catch (e) {
       return i.editReply(card("leave.mine", fail(e)));
     }
@@ -199,7 +199,7 @@ export async function handleLeavePanelButton(i: ButtonInteraction) {
   }
 }
 
-/** החלון של "בקשת חופשה". */
+/** החלון של "בקשת היעדרות". */
 export async function handleLeaveRequestModal(i: ModalSubmitInteraction) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
@@ -208,7 +208,7 @@ export async function handleLeaveRequestModal(i: ModalSubmitInteraction) {
       i.fields.getTextInputValue("from"), i.fields.getTextInputValue("to"), i.fields.getTextInputValue("reason").trim());
     await i.editReply(withBrandFiles({ embeds: [replyEmbed("leave.request", text)] }));
   } catch (e) {
-    if (!(e instanceof NgError)) await reportError(`בקשת חופשה מכפתור · <@${i.user.id}>`, e);
+    if (!(e instanceof NgError)) await reportError(`בקשת היעדרות מכפתור · <@${i.user.id}>`, e);
     await i.editReply(withBrandFiles({ embeds: [replyEmbed("leave.request", fail(e))] }));
   }
 }
@@ -223,7 +223,7 @@ export async function handleLeaveCancelSelect(i: StringSelectMenuInteraction) {
     await refreshRequestMessage(i.client, req);
     await i.editReply({ embeds: [replyEmbed("leave.cancel", `✅ בקשה #${req.number} (${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}) בוטלה.`)], components: [], files: filesIfMissing(i.message) });
   } catch (e) {
-    if (!(e instanceof NgError)) await reportError(`ביטול בקשת חופשה · <@${i.user.id}>`, e);
+    if (!(e instanceof NgError)) await reportError(`ביטול בקשת היעדרות · <@${i.user.id}>`, e);
     await i.editReply({ embeds: [replyEmbed("leave.cancel", fail(e))], components: [], files: filesIfMissing(i.message) });
   }
 }

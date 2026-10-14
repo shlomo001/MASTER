@@ -10,10 +10,10 @@ beforeEach(() => setBrandImage(LOGO));
 describe("brand card", () => {
   it("notice → card: tone color, title, fields, logo, signature and time", () => {
     const e = brandEmbed({
-      tone: "success", title: "✅ בקשת החופשה אושרה", description: "פרטים",
+      tone: "success", title: "✅ בקשת ההיעדרות אושרה", description: "פרטים",
       fields: [{ name: "מתאריך", value: "<t:1:D>", inline: true }],
     }).toJSON();
-    expect(e).toMatchObject({ color: TONE_COLORS.success, title: "✅ בקשת החופשה אושרה", description: "פרטים" });
+    expect(e).toMatchObject({ color: TONE_COLORS.success, title: "✅ בקשת ההיעדרות אושרה", description: "פרטים" });
     expect(e.fields).toEqual([{ name: "מתאריך", value: "<t:1:D>", inline: true }]);
     expect(e.thumbnail?.url).toBe(LOGO);
     expect(e.footer).toEqual({ text: FOOTER_TEXT, icon_url: LOGO });

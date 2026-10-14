@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 afterAll(async () => { await reset(); await prisma.$disconnect(); });
 
-describe("my leaves (button: החופשות שלי)", () => {
+describe("my leaves (button: ההיעדרויות שלי)", () => {
   it("returns only my pending requests and my current/upcoming leaves", async () => {
     await requestLeave(me, "u1", range(1, 2), "שלי");
     await requestLeave({ id: "u2", source: "DISCORD" }, "u2", range(1, 2), "של אחר");
