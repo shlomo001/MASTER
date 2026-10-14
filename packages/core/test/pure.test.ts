@@ -82,6 +82,17 @@ describe("leave dates (Israel time)", () => {
     expect(formatDate(new Date("2026-10-13T21:00:00Z"))).toBe("14.10.2026");
     expect(formatDate(new Date("2026-10-14T20:59:59Z"))).toBe("14.10.2026");
   });
+  it("start/end of day around the daylight-saving change (25.10.2026 and 27.3.2026)", () => {
+    // סוף שעון קיץ: הלילה שבין 24 ל-25 באוקטובר
+    expect(endOfIsraelDay(new Date("2026-10-24T09:00:00Z")).toISOString()).toBe("2026-10-24T20:59:59.000Z");
+    expect(startOfIsraelDay(new Date("2026-10-25T09:00:00Z")).toISOString()).toBe("2026-10-24T21:00:00.000Z");
+    expect(endOfIsraelDay(new Date("2026-10-25T09:00:00Z")).toISOString()).toBe("2026-10-25T21:59:59.000Z");
+    expect(startOfIsraelDay(new Date("2026-10-26T09:00:00Z")).toISOString()).toBe("2026-10-25T22:00:00.000Z");
+    // תחילת שעון קיץ: 27 במרץ
+    expect(endOfIsraelDay(new Date("2026-03-26T09:00:00Z")).toISOString()).toBe("2026-03-26T21:59:59.000Z");
+    expect(startOfIsraelDay(new Date("2026-03-27T09:00:00Z")).toISOString()).toBe("2026-03-26T22:00:00.000Z");
+    expect(endOfIsraelDay(new Date("2026-03-27T09:00:00Z")).toISOString()).toBe("2026-03-27T20:59:59.000Z");
+  });
   it("weekday and hour in Israel, not server time", () => {
     // ראשון 20:30 שעון קיץ (UTC+3)
     expect(israelWeekdayHour(new Date("2026-10-18T17:30:00Z"))).toEqual({ weekday: 0, hour: 20 });
