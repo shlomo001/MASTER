@@ -47,7 +47,9 @@ INSTANCE_NAME=server
 - **הדפים:** ב-Netlify, `https://ng-staff-manager.netlify.app`. נבנים מהמאגר לפי `netlify.toml`: `main` הוא האתר הראשי ו-`dev` כתובת בדיקה (`dev--ng-staff-manager.netlify.app`).
   - האתר מחובר לגיטהאב דרך האפליקציה של Netlify, וכל דחיפה ל-`main` או ל-`dev` בונה ומעלה לבד. אין מה להריץ.
   - ב-Netlify הנעילה ל"צוות Netlify" כבויה לאתר הזה. הגישה לנתונים נבדקת ב-API לפי התחברות דיסקורד.
-- **ה-API:** השירות `api` כאן, מאותו אימג' של הבוט. נגיש רק דרך ה-Caddy של family-bot בכתובת `https://ng.2-28-15-125.sslip.io` (רשת `newgamers-edge`), בלי פורט פתוח בשרת.
+- **ה-API:** השירות `api` כאן, מאותו אימג' של הבוט. נגיש רק דרך ה-Caddy של family-bot בכתובת `https://ng.2-28-15-125.sslip.io`, בלי פורט פתוח בשרת.
+  - ה-api מצטרף לרשת `family-bot_web` של Caddy. לכן family-bot צריך לרוץ לפני `docker compose up` כאן.
+  - ב-`~/family-bot/deploy/Caddyfile` יש בלוק `ng.2-28-15-125.sslip.io` שמעביר ל-`newgamers-api:3001`. אם family-bot מועלה מחדש והקובץ מוחלף, צריך להחזיר את הבלוק (גיבוי: `Caddyfile.bak-*`).
 - **פעולות בדיסקורד מהאתר** (סנכרון, הודעות פרטיות, הסרה וכו') נרשמות בתור, והבוט מבצע אותן תוך כמה שניות.
 - **הגדרות ב-.env:**
   ```

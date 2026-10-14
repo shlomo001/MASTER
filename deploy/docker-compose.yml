@@ -82,9 +82,12 @@ networks:
   internal:
     internal: true
   egress: {}
-  # משותפת עם ה-Caddy של family-bot (מצטרף אליה כרשת חיצונית)
+  # הרשת הפנימית של ה-Caddy של family-bot (בלי יציאה לאינטרנט). מצטרפים אליה מכאן,
+  # כך שב-family-bot לא משנים את ה-compose, רק מוסיפים בלוק ב-Caddyfile.
+  # רק ה-api מחובר אליה: שם שירות כמו bot היה מתנגש עם הבוט של family-bot.
   edge:
-    name: newgamers-edge
+    name: family-bot_web
+    external: true
 
 volumes:
   pgdata:
