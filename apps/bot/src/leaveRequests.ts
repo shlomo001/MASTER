@@ -9,7 +9,7 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
-import { decorate, replyEmbed } from "./brand.js";
+import { decorate, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 
 type FullRequest = LeaveRequest & { staff: StaffMember & { rank: RankConfig } };
 
@@ -51,7 +51,7 @@ export async function postLeaveRequest(client: Client, req: FullRequest): Promis
     await reportError(`בקשת חופשה #${req.number}`, `אין גישה לערוץ בקשות החופשה ${id}`);
     return false;
   }
-  const msg = await ch.send({ embeds: [requestEmbed(req)], components: [buttons(req.id)], allowedMentions: { parse: [] } });
+  const msg = await ch.send(withBrandFiles({ embeds: [requestEmbed(req)], components: [buttons(req.id)], allowedMentions: { parse: [] } }));
   await prisma.leaveRequest.update({ where: { id: req.id }, data: { messageId: msg.id, channelId: msg.channelId } });
   return true;
 }
@@ -59,7 +59,7 @@ export async function postLeaveRequest(client: Client, req: FullRequest): Promis
 /** כפתורי אישור / דחייה. דחייה פותחת חלון לסיבה. */
 export async function handleLeaveButton(i: ButtonInteraction, gw: DiscordGateway) {
   if (!isManager(i.member as GuildMember | null)) {
-    return i.reply({ embeds: [replyEmbed("leave.decide", "❌ רק בעלי רול הניהול של הבוט יכולים לאשר או לדחות בקשות.")], flags: MessageFlags.Ephemeral });
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", "❌ רק בעלי רול הניהול של הבוט יכולים לאשר או לדחות בקשות.")], flags: MessageFlags.Ephemeral }));
   }
   const [, action, id] = i.customId.split(":");
   if (action === "deny") {
@@ -75,7 +75,7 @@ export async function handleLeaveButton(i: ButtonInteraction, gw: DiscordGateway
 
 export async function handleLeaveDenyModal(i: ModalSubmitInteraction, gw: DiscordGateway) {
   if (!isManager(i.member as GuildMember | null)) {
-    return i.reply({ embeds: [replyEmbed("leave.decide", "❌ רק בעלי רול הניהול של הבוט יכולים לדחות בקשות.")], flags: MessageFlags.Ephemeral });
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", "❌ רק בעלי רול הניהול של הבוט יכולים לדחות בקשות.")], flags: MessageFlags.Ephemeral }));
   }
   const id = i.customId.split(":")[1]!;
   const reason = i.fields.getTextInputValue("reason").trim() || undefined;
@@ -88,13 +88,14 @@ async function decide(i: ButtonInteraction | ModalSubmitInteraction, id: string,
     await decideLeaveRequest(actor, id, approve, reason, gw);
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`החלטה על בקשת חופשה · על ידי <@${i.user.id}>`, e);
-    return i.reply({ embeds: [replyEmbed("leave.decide", `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}`)], flags: MessageFlags.Ephemeral });
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}`)], flags: MessageFlags.Ephemeral }));
   }
   const req = await prisma.leaveRequest.findUnique({ where: { id }, include: { staff: { include: { rank: true } } } });
-  const payload = { embeds: req ? [requestEmbed(req)] : [], components: [] };
+  // עריכת ההודעה הקיימת: הלוגו כבר מצורף אליה
+  const payload = { embeds: req ? [requestEmbed(req)] : [], components: [], files: i.message ? filesIfMissing(i.message) : [] };
   if (i.isButton()) return i.update(payload);
   if (i.isFromMessage()) return i.update(payload);
-  return i.reply({ embeds: [replyEmbed("leave.decide", approve ? "✅ הבקשה אושרה." : "✅ הבקשה נדחתה.")], flags: MessageFlags.Ephemeral });
+  return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", approve ? "✅ הבקשה אושרה." : "✅ הבקשה נדחתה.")], flags: MessageFlags.Ephemeral }));
 }
 
 // ---------- הודעה קבועה עם כפתורים לחברי הצוות ----------
@@ -114,7 +115,7 @@ export function leavePanelMessage() {
     new ButtonBuilder().setCustomId("leavepanel:mine").setLabel("החופשות שלי").setEmoji("📋").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("leavepanel:cancel").setLabel("ביטול בקשה").setEmoji("❌").setStyle(ButtonStyle.Danger),
   );
-  return { embeds: [decorate(embed)], components: [row] };
+  return withBrandFiles({ embeds: [decorate(embed)], components: [row] });
 }
 
 /** בקשת חופשה, מהפקודה או מהחלון של הכפתור. מחזיר את התשובה למבקש. */
@@ -134,11 +135,11 @@ async function refreshRequestMessage(client: Client, req: FullRequest) {
   if (!req.channelId || !req.messageId) return;
   const ch = await client.channels.fetch(req.channelId).catch(() => null);
   const msg = ch?.isTextBased() ? await ch.messages.fetch(req.messageId).catch(() => null) : null;
-  await msg?.edit({ embeds: [requestEmbed(req)], components: [] }).catch((e) => reportError(`עדכון בקשת חופשה #${req.number}`, e));
+  await msg?.edit({ embeds: [requestEmbed(req)], components: [], files: filesIfMissing(msg) }).catch((e) => reportError(`עדכון בקשת חופשה #${req.number}`, e));
 }
 
 /** תשובה שרק הלוחץ רואה, ככרטיס. */
-const ephemeral = (key: string, text: string) => ({ embeds: [replyEmbed(key, text)], flags: MessageFlags.Ephemeral as const });
+const ephemeral = (key: string, text: string) => withBrandFiles({ embeds: [replyEmbed(key, text)], flags: MessageFlags.Ephemeral as const });
 const fail = (e: unknown) => `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}`;
 
 /** שלושת הכפתורים. פתוחים לכל חבר צוות, והבדיקה שהוא בצוות נעשית במערכת. */
@@ -179,7 +180,7 @@ export async function handleLeavePanelButton(i: ButtonInteraction) {
           description: r.reason.slice(0, 100),
           value: r.id,
         })));
-      return i.reply({ embeds: [replyEmbed("leave.cancel", "בחר את הבקשה שברצונך לבטל:")], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], flags: MessageFlags.Ephemeral });
+      return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.cancel", "בחר את הבקשה שברצונך לבטל:")], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)], flags: MessageFlags.Ephemeral }));
     } catch (e) {
       return i.reply(ephemeral("leave.cancel", fail(e)));
     }
@@ -193,10 +194,10 @@ export async function handleLeaveRequestModal(i: ModalSubmitInteraction) {
   try {
     const text = await submitLeaveRequest(i.client, actor,
       i.fields.getTextInputValue("from"), i.fields.getTextInputValue("to"), i.fields.getTextInputValue("reason").trim());
-    await i.editReply({ embeds: [replyEmbed("leave.request", text)] });
+    await i.editReply(withBrandFiles({ embeds: [replyEmbed("leave.request", text)] }));
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`בקשת חופשה מכפתור · <@${i.user.id}>`, e);
-    await i.editReply({ embeds: [replyEmbed("leave.request", fail(e))] });
+    await i.editReply(withBrandFiles({ embeds: [replyEmbed("leave.request", fail(e))] }));
   }
 }
 
@@ -206,9 +207,9 @@ export async function handleLeaveCancelSelect(i: StringSelectMenuInteraction) {
   try {
     const req = await cancelLeaveRequest(actor, i.values[0]!);
     await refreshRequestMessage(i.client, req);
-    await i.update({ embeds: [replyEmbed("leave.cancel", `✅ בקשה #${req.number} (${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}) בוטלה.`)], components: [] });
+    await i.update({ embeds: [replyEmbed("leave.cancel", `✅ בקשה #${req.number} (${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}) בוטלה.`)], components: [], files: filesIfMissing(i.message) });
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`ביטול בקשת חופשה · <@${i.user.id}>`, e);
-    await i.update({ embeds: [replyEmbed("leave.cancel", fail(e))], components: [] });
+    await i.update({ embeds: [replyEmbed("leave.cancel", fail(e))], components: [], files: filesIfMissing(i.message) });
   }
 }

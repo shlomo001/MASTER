@@ -4,7 +4,7 @@ import {
 } from "discord.js";
 import { audit, getSettings, updateSettings } from "@ng/core";
 import { env, setOverrides } from "./env.js";
-import { brandEmbed, replyEmbed } from "./brand.js";
+import { brandEmbed, replyEmbed, withBrandFiles } from "./brand.js";
 
 export const setupCommand = new SlashCommandBuilder()
   .setName("setup")
@@ -30,7 +30,7 @@ export async function handleSetup(i: ChatInputCommandInteraction) {
   const g = i.guild!;
   const member = i.member as GuildMember;
   if (g.ownerId !== i.user.id && !member.permissions.has(PermissionFlagsBits.Administrator)) {
-    return i.reply({ embeds: [replyEmbed("setup", "❌ רק בעל השרת או אדמיניסטרטור יכולים להריץ /setup.")], flags: MessageFlags.Ephemeral });
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("setup", "❌ רק בעל השרת או אדמיניסטרטור יכולים להריץ /setup.")], flags: MessageFlags.Ephemeral }));
   }
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   const lines: string[] = [];
@@ -81,8 +81,8 @@ export async function handleSetup(i: ChatInputCommandInteraction) {
     await loadOverrides();
     await audit({ id: i.user.id, source: "DISCORD" }, "setup", undefined, { roleId: role.id, channelId: channel.id });
     lines.push("", `ההגדרות נשמרו. הרצה הבאה: \`/status\`${env.dryRun() ? "\n⚠️ הבוט במצב Dry-Run" : ""}`);
-    await i.editReply({ embeds: [brandEmbed({ tone: "success", title: "הגדרה ראשונה", description: lines.join("\n") })] });
+    await i.editReply(withBrandFiles({ embeds: [brandEmbed({ tone: "success", title: "הגדרה ראשונה", description: lines.join("\n") })] }));
   } catch (e) {
-    await i.editReply({ embeds: [brandEmbed({ tone: "danger", title: "הגדרה ראשונה", description: `${lines.join("\n")}\n❌ ${(e as Error).message}` })] });
+    await i.editReply(withBrandFiles({ embeds: [brandEmbed({ tone: "danger", title: "הגדרה ראשונה", description: `${lines.join("\n")}\n❌ ${(e as Error).message}` })] }));
   }
 }

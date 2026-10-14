@@ -1,6 +1,8 @@
 import { EmbedBuilder } from "discord.js";
 import { beforeEach, describe, expect, it } from "vitest";
-import { brandEmbed, decorate, FOOTER_TEXT, replyPayload, setBrandImage, TONE_COLORS } from "../src/brand.js";
+import {
+  brandEmbed, decorate, filesIfMissing, FOOTER_TEXT, replyPayload, setBrandImage, toPayload, TONE_COLORS, useBrandFile,
+} from "../src/brand.js";
 
 const LOGO = "https://cdn.discordapp.com/icons/1/logo.gif";
 beforeEach(() => setBrandImage(LOGO));
@@ -31,6 +33,35 @@ describe("brand card", () => {
     const e = brandEmbed({ tone: "info", title: "x" }).toJSON();
     expect(e.thumbnail).toBeUndefined();
     expect(e.footer).toEqual({ text: FOOTER_TEXT });
+  });
+});
+
+describe("logo as a file attached to the message (GIF in the project)", () => {
+  const GIF = Buffer.from("GIF89a-test");
+  beforeEach(() => useBrandFile(GIF));
+
+  it("card points to the attached file, and every new message carries it", () => {
+    const e = brandEmbed({ tone: "info", title: "x" }).toJSON();
+    expect(e.thumbnail?.url).toBe("attachment://brand.gif");
+    expect(e.footer?.icon_url).toBe("attachment://brand.gif");
+    const p = toPayload({ tone: "info", title: "x" });
+    expect(p.files?.map((f) => f.name)).toEqual(["brand.gif"]);
+    expect(replyPayload("warn.give", "✅ ok").files.map((f) => f.name)).toEqual(["brand.gif"]);
+    // טקסט רגיל בלי כרטיס: בלי קובץ
+    expect(toPayload("טקסט")).toEqual({ content: "טקסט" });
+  });
+
+  it("editing a message that already has the logo doesn't attach it again", () => {
+    const withLogo = { attachments: new Map([["1", { name: "brand.gif" }]]) };
+    const without = { attachments: new Map() };
+    expect(filesIfMissing(withLogo as never)).toEqual([]);
+    expect(filesIfMissing(without as never).map((f) => f.name)).toEqual(["brand.gif"]);
+  });
+
+  it("a hosted image URL replaces the file", () => {
+    setBrandImage(LOGO);
+    expect(toPayload({ tone: "info", title: "x" })).not.toHaveProperty("files");
+    expect(brandEmbed({ tone: "info", title: "x" }).toJSON().thumbnail?.url).toBe(LOGO);
   });
 });
 

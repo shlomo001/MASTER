@@ -1,6 +1,6 @@
 import { EmbedBuilder, type Client } from "discord.js";
 import { getSettings } from "@ng/core";
-import { decorate } from "./brand.js";
+import { decorate, withBrandFiles } from "./brand.js";
 
 let client: Client | null = null;
 const lastSent = new Map<string, number>();
@@ -33,7 +33,7 @@ export async function reportError(context: string, err: unknown): Promise<void> 
       .setTimestamp(new Date());
     const stack = err instanceof Error && err.stack ? err.stack.split("\n").slice(1, 4).join("\n") : "";
     if (stack) embed.addFields({ name: "מקור", value: `\`\`\`${stack.slice(0, 1000)}\`\`\`` });
-    await ch.send({ embeds: [decorate(embed)], allowedMentions: { parse: [] } });
+    await ch.send(withBrandFiles({ embeds: [decorate(embed)], allowedMentions: { parse: [] } }));
   } catch (e) {
     console.error("[error] could not post to errors channel:", e);
   }

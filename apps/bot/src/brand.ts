@@ -1,4 +1,7 @@
-import { EmbedBuilder, type Client } from "discord.js";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { AttachmentBuilder, EmbedBuilder, type Client, type Message } from "discord.js";
 import type { Notice, NoticeTone } from "@ng/core";
 import { env } from "./env.js";
 
@@ -9,18 +12,54 @@ export const TONE_COLORS: Record<NoticeTone, number> = {
   info: 0x5865f2, success: 0x57f287, warning: 0xfee75c, danger: 0xed4245, neutral: 0x99aab5,
 };
 
-let image: string | null = null;
+/** הלוגו המונפש של הפרויקט. מצורף לכל הודעה, והכרטיס מפנה אליו. */
+const BRAND_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../assets/brand.gif");
+const BRAND_NAME = "brand.gif";
 
-/** התמונה בצד הכרטיס ובחתימה. */
+let image: string | null = null;
+let file: Buffer | null = null;
+
+/** תמונה מכתובת קבועה (בלי קובץ מצורף). */
 export function setBrandImage(url: string | null) {
   image = url;
+  file = null;
 }
 
-/** BRAND_IMAGE_URL (למשל GIF) גובר. אחרת: הלוגו של השרת (מונפש אם הלוגו מונפש). */
+/** תמונה מקובץ: מצורפת לכל הודעה. */
+export function useBrandFile(buf: Buffer) {
+  file = buf;
+  image = `attachment://${BRAND_NAME}`;
+}
+
+/** BRAND_IMAGE_URL גובר. אחרת הקובץ assets/brand.gif. אחרת הלוגו של השרת. */
 export async function initBrand(client: Client) {
-  if (process.env.BRAND_IMAGE_URL) return setBrandImage(process.env.BRAND_IMAGE_URL);
+  if (process.env.BRAND_IMAGE_URL) {
+    setBrandImage(process.env.BRAND_IMAGE_URL);
+    return console.log("[brand] image: BRAND_IMAGE_URL");
+  }
+  if (existsSync(BRAND_FILE)) {
+    useBrandFile(readFileSync(BRAND_FILE));
+    return console.log(`[brand] image: assets/${BRAND_NAME} (${Math.round(file!.length / 1024)} KB, attached to each message)`);
+  }
   const guild = await client.guilds.fetch(env.guildId()).catch(() => null);
   setBrandImage(guild?.iconURL({ size: 256 }) ?? null);
+  console.log(`[brand] image: ${image ? "server icon" : "none"}`);
+}
+
+/** הקבצים שצריך לצרף להודעה חדשה כדי שהלוגו יופיע. */
+export function brandFiles(): AttachmentBuilder[] {
+  return file ? [new AttachmentBuilder(file, { name: BRAND_NAME })] : [];
+}
+
+/** בעריכת הודעה קיימת: מצרפים רק אם אין לה כבר את הלוגו (אחרת הוא יופיע פעמיים). */
+export function filesIfMissing(message: Pick<Message, "attachments">): AttachmentBuilder[] {
+  return [...message.attachments.values()].some((a) => a.name === BRAND_NAME) ? [] : brandFiles();
+}
+
+/** מוסיף להודעה חדשה את קובץ הלוגו, אם צריך. */
+export function withBrandFiles<T extends object>(payload: T): T & { files?: AttachmentBuilder[] } {
+  const files = brandFiles();
+  return files.length ? { ...payload, files } : payload;
 }
 
 /** מוסיף לכרטיס קיים את הלוגו, החתימה והשעה, בלי לדרוס כותרת, צבע או שעה שכבר יש לו. */
@@ -46,8 +85,8 @@ export function brandEmbed(n: Notice): EmbedBuilder {
 }
 
 /** הודעה לשליחה (טקסט רגיל נשאר טקסט). */
-export function toPayload(m: string | Notice) {
-  return typeof m === "string" ? { content: m } : { embeds: [brandEmbed(m)] };
+export function toPayload(m: string | Notice): { content?: string; embeds?: EmbedBuilder[]; files?: AttachmentBuilder[] } {
+  return typeof m === "string" ? { content: m } : withBrandFiles({ embeds: [brandEmbed(m)] });
 }
 
 /** כותרת הכרטיס לכל פקודה. */
@@ -85,8 +124,9 @@ export function replyEmbed(key: string, text: string): EmbedBuilder {
 type Reply = string | { content?: string; embeds?: EmbedBuilder[] };
 
 /** כל תשובה לפקודה (טקסט / כרטיסים / שניהם) → כרטיסים מעוצבים. */
-export function replyPayload(key: string, out: Reply): { content: string; embeds: EmbedBuilder[] } {
-  if (typeof out === "string") return { content: "", embeds: [replyEmbed(key, out)] };
-  const embeds = [...(out.content ? [replyEmbed(key, out.content)] : []), ...(out.embeds ?? []).map((e) => decorate(e))];
-  return { content: "", embeds: embeds.slice(0, 10) };
+export function replyPayload(key: string, out: Reply): { content: string; embeds: EmbedBuilder[]; files: AttachmentBuilder[] } {
+  const embeds = typeof out === "string"
+    ? [replyEmbed(key, out)]
+    : [...(out.content ? [replyEmbed(key, out.content)] : []), ...(out.embeds ?? []).map((e) => decorate(e))];
+  return { content: "", embeds: embeds.slice(0, 10), files: brandFiles() };
 }

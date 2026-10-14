@@ -9,7 +9,7 @@ import {
 import { detectDates } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
 import { expelMember, removeRankRoles } from "./removal.js";
-import { brandEmbed, replyEmbed } from "./brand.js";
+import { brandEmbed, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 import { EmbedBuilder } from "discord.js";
 
 /** כמה לחכות לפני שמחליטים שמי שאיבד רול דרגה באמת הוסר (ולא באמצע החלפת רול ידנית). */
@@ -127,14 +127,14 @@ export async function promptChannelDecision(client: Client, discordId: string) {
     new ButtonBuilder().setCustomId(`chan:delete:${discordId}`).setLabel("מחיקה").setStyle(ButtonStyle.Danger).setDisabled(!hasCh),
     new ButtonBuilder().setCustomId(`chan:keep:${discordId}`).setLabel("להשאיר").setStyle(ButtonStyle.Secondary),
   );
-  await alert.send({
+  await alert.send(withBrandFiles({
     embeds: [brandEmbed({
       tone: "neutral",
       title: "📁 חדר אישי של חבר צוות שהוסר",
       description: `<@${discordId}> (**${staff.niceName}**) הוסר מהצוות.\n${hasCh ? `מה לעשות עם החדר האישי <#${staff.personalChannelId}>?` : "לחבר הצוות לא היה חדר אישי."}`,
     })],
     components: [row], allowedMentions: { parse: [] },
-  });
+  }));
 }
 
 export async function handleChannelButton(i: ButtonInteraction) {
@@ -142,7 +142,7 @@ export async function handleChannelButton(i: ButtonInteraction) {
   const manager = env.managerRoleId();
   const m = i.member as GuildMember | null;
   if (!manager || !m?.roles.cache.has(manager)) {
-    return i.reply({ embeds: [replyEmbed("channel.decide", "❌ רק בעלי רול הניהול של הבוט יכולים להחליט על החדר.")], flags: MessageFlags.Ephemeral });
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ רק בעלי רול הניהול של הבוט יכולים להחליט על החדר.")], flags: MessageFlags.Ephemeral }));
   }
   const staff = await prisma.staffMember.findUnique({ where: { discordId: discordId! } });
   const ch = staff?.personalChannelId ? await i.guild!.channels.fetch(staff.personalChannelId).catch(() => null) : null;
@@ -158,7 +158,7 @@ export async function handleChannelButton(i: ButtonInteraction) {
     } else if (action === "archive") {
       const cat = (await getSettings()).archiveCategoryId;
       if (!cat) {
-        return i.reply({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral });
+        return i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral }));
       }
       if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
       result = "החדר הועבר לארכיון.";
@@ -168,8 +168,11 @@ export async function handleChannelButton(i: ButtonInteraction) {
     const base = i.message.embeds[0]
       ? EmbedBuilder.from(i.message.embeds[0])
       : brandEmbed({ tone: "neutral", title: "📁 חדר אישי", description: i.message.content || "-" });
-    await i.update({ content: "", embeds: [base.setColor(0x57f287).addFields({ name: "✅ החלטה", value: `${result}\nעל ידי <@${i.user.id}>` })], components: [] });
+    await i.update({
+      content: "", embeds: [base.setColor(0x57f287).addFields({ name: "✅ החלטה", value: `${result}\nעל ידי <@${i.user.id}>` })],
+      components: [], files: filesIfMissing(i.message),
+    });
   } catch (e) {
-    await i.reply({ embeds: [replyEmbed("channel.decide", `❌ ${(e as Error).message}`)], flags: MessageFlags.Ephemeral });
+    await i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", `❌ ${(e as Error).message}`)], flags: MessageFlags.Ephemeral }));
   }
 }

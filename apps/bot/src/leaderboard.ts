@@ -6,7 +6,7 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
-import { replyEmbed, replyPayload } from "./brand.js";
+import { replyEmbed, replyPayload, withBrandFiles } from "./brand.js";
 
 const STATUS_ICON = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" } as const;
 
@@ -59,7 +59,7 @@ export async function onActivityMessage(message: Message) {
   if (!activityChannelId || message.channelId !== activityChannelId) return;
   if (!messageEmbeds(message).length) return; // הודעת טקסט רגילה בערוץ
   if (!isManager(message.member)) {
-    await message.reply({ embeds: [replyEmbed("activity.import", "❌ רק בעלי רול הניהול של הבוט יכולים להעביר טבלאות פעילות.")], allowedMentions: { repliedUser: false } });
+    await message.reply(withBrandFiles({ embeds: [replyEmbed("activity.import", "❌ רק בעלי רול הניהול של הבוט יכולים להעביר טבלאות פעילות.")], allowedMentions: { repliedUser: false } }));
     return;
   }
   try {
@@ -71,7 +71,7 @@ export async function onActivityMessage(message: Message) {
   } catch (e) {
     const msg = e instanceof NgError ? e.message : "שגיאה פנימית";
     await reportError(`קליטת טבלה · הודעה ${message.url} · על ידי <@${message.author.id}>`, e);
-    await message.reply({ embeds: [replyEmbed("activity.import", `❌ הטבלה לא נקלטה: ${msg}`)], allowedMentions: { repliedUser: false } });
+    await message.reply(withBrandFiles({ embeds: [replyEmbed("activity.import", `❌ הטבלה לא נקלטה: ${msg}`)], allowedMentions: { repliedUser: false } }));
   }
 }
 

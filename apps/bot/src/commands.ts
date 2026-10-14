@@ -21,7 +21,7 @@ import { setupCommand } from "./setup.js";
 import { expiryFrom, holdCommandBuilders, holdsAutocomplete, routeHolds } from "./holds.js";
 import { removeRankRoles } from "./removal.js";
 import { removalText, removeAndExpel } from "./staffRemoval.js";
-import { brandEmbed, replyEmbed, replyPayload } from "./brand.js";
+import { brandEmbed, replyEmbed, replyPayload, withBrandFiles } from "./brand.js";
 
 const ACTIVITY_CHOICES = [
   { name: "פעיל", value: "ACTIVE" },
@@ -166,7 +166,7 @@ export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordG
   const member = i.member as GuildMember | null;
   const openToStaff = i.commandName === "leave" && i.options.getSubcommand(false) === "request";
   if (!openToStaff && !isManager(member)) {
-    return i.reply({ embeds: [replyEmbed("permission", "❌ הפקודות האלה זמינות רק לבעלי רול הניהול של הבוט.")], flags: MessageFlags.Ephemeral });
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("permission", "❌ הפקודות האלה זמינות רק לבעלי רול הניהול של הבוט.")], flags: MessageFlags.Ephemeral }));
   }
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   await i.deferReply({ flags: MessageFlags.Ephemeral });

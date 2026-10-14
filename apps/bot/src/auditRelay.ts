@@ -2,7 +2,7 @@ import { EmbedBuilder, type Client } from "discord.js";
 import { prisma, type AuditLog } from "@ng/db";
 import { formatDate, getSettings, routeAudit, typeLabel, type LogKind } from "@ng/core";
 import { reportError } from "./errors.js";
-import { decorate } from "./brand.js";
+import { decorate, withBrandFiles } from "./brand.js";
 
 const INTERVAL_MS = 5_000;
 const BATCH = 20;
@@ -47,7 +47,7 @@ export async function relayOnce(client: Client) {
     try {
       const ch = await client.channels.fetch(channelId);
       if (!ch?.isTextBased() || !("send" in ch)) throw new Error(`ערוץ הלוג ${channelId} לא נמצא או שאין גישה`);
-      await ch.send({ embeds: [await buildEmbed(row, kind, rankName)], allowedMentions: { parse: [] } });
+      await ch.send(withBrandFiles({ embeds: [await buildEmbed(row, kind, rankName)], allowedMentions: { parse: [] } }));
       await prisma.auditLog.update({ where: { id: row.id }, data: { postedAt: new Date() } });
     } catch (e) {
       const tries = row.postTries + 1;
