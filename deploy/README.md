@@ -42,3 +42,18 @@ INSTANCE_NAME=server
 
 ## גיבויים
 `deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 14 ימים ב-`~/backups/newgamers-*.dump`.
+
+## האתר (ניהול צוות)
+- **הדפים:** ב-Netlify, `https://ng-staff-manager.netlify.app`. נבנים מהמאגר לפי `netlify.toml`: `main` הוא האתר הראשי ו-`dev` כתובת בדיקה (`dev--ng-staff-manager.netlify.app`).
+- **ה-API:** השירות `api` כאן, מאותו אימג' של הבוט. נגיש רק דרך ה-Caddy של family-bot בכתובת `https://ng.2-28-15-125.sslip.io` (רשת `newgamers-edge`), בלי פורט פתוח בשרת.
+- **פעולות בדיסקורד מהאתר** (סנכרון, הודעות פרטיות, הסרה וכו') נרשמות בתור, והבוט מבצע אותן תוך כמה שניות.
+- **הגדרות ב-.env:**
+  ```
+  DISCORD_CLIENT_SECRET=...        # Developer Portal ← OAuth2
+  WEB_ORIGINS=https://ng-staff-manager.netlify.app,https://dev--ng-staff-manager.netlify.app
+  BRAND_IMAGE_URL=https://ng-staff-manager.netlify.app/brand.gif   # הלוגו מהאתר במקום קובץ מצורף לכל הודעה
+  ```
+- **פיתוח במחשב:**
+  - `pnpm --filter @ng/api dev-seed` (נתוני דוגמה במסד המקומי).
+  - `DEV_DISCORD_STUB=1 DEV_MANAGER_IDS=100000000000000010 COOKIE_SECURE=false pnpm api` ו-`pnpm --filter @ng/web dev`.
+  - כניסה: `pnpm --filter @ng/api dev-session <discordId>` ולהדביק את העוגייה בדפדפן.

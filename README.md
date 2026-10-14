@@ -5,7 +5,9 @@
 
 ## מבנה
 ```
-apps/bot        בוט discord.js: פקודות, אירועי רולים, מתזמן
+apps/bot        בוט discord.js: פקודות, אירועי רולים, מתזמן, ביצוע פעולות מהאתר
+apps/api        ה-API של האתר (התחברות עם דיסקורד, הרשאות)
+apps/web        האתר: React, נבנה ב-Netlify
 packages/core   לוגיקה עסקית + בדיקות
 packages/db     סכמת Prisma (Postgres)
 ```
