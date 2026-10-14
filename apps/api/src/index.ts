@@ -4,10 +4,15 @@ import { purgeSessions } from "@ng/core";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { restDiscord } from "./discord.js";
+import { devDiscord } from "./devDiscord.js";
 
 // ה-API של האתר. רץ ליד הבוט, ומדבר עם דיסקורד רק ב-REST (פעולות בשרת עוברות לבוט דרך התור).
 const config = loadConfig();
-const app = createApp({ config, discord: restDiscord(config) });
+// דיסקורד מדומה רק בפיתוח מקומי: דגל מפורש + מסד במחשב הזה. בשרת זה לא יכול לפעול
+const localDb = ["localhost", "127.0.0.1"].includes(new URL(process.env.DATABASE_URL ?? "http://x").hostname);
+const stub = process.env.DEV_DISCORD_STUB === "1" && localDb;
+if (stub) console.warn("[api] DEV: fake Discord (local database only)");
+const app = createApp({ config, discord: stub ? devDiscord() : restDiscord(config) });
 const port = Number(process.env.API_PORT ?? 3001);
 
 serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {

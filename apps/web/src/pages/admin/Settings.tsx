@@ -1,0 +1,163 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api, patch } from "../../lib/api";
+import type { Rank } from "../../lib/types";
+import { Card, PageHead, useAction } from "../../ui";
+
+interface Settings {
+  activityChannelId: string | null; archiveCategoryId: string | null;
+  staffBaseRoleIds: string[]; channelAccessRoleIds: string[];
+  logChannels: Record<string, string | null>;
+  dm: Record<"warnGiven" | "warnRemoved" | "warnExpired" | "rankChanged" | "rankHold", boolean>;
+  weeklyReport: { enabled: boolean; day: number; hour: number };
+  warnExpiryDays: Record<"SINGLE" | "DOUBLE" | "PRE_REMOVAL", number | null>;
+  warnWeight: Record<"SINGLE" | "DOUBLE" | "PRE_REMOVAL", number>;
+  alertWeightThreshold: number; expiryReminderDays: number;
+  activityThresholds: { active: number; partial: number };
+}
+interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
+interface Role { id: string; name: string; position: number; managed: boolean }
+interface Channel { id: string; name: string; type: number; parentId: string | null }
+
+const LOG_LABEL: Record<string, string> = {
+  errors: "שגיאות", join: "הכנסות לצוות", promote: "העלאות בדרגה", demote: "הורדות והסרות", warnings: "אזהרות",
+  blacklist: "רשימה שחורה", leaves: "היעדרויות", maintenance: "הגדרות ותחזוקה", leaveRequests: "בקשות היעדרות",
+};
+const DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+const WARN = { SINGLE: "רגילה", DOUBLE: "כפולה", PRE_REMOVAL: "לפני העפה" } as const;
+const DM = { warnGiven: "מתן אזהרה", warnRemoved: "הסרת אזהרה", warnExpired: "תפוגת אזהרה", rankChanged: "שינוי דרגה", rankHold: "עיכוב דרגה" } as const;
+
+export function SettingsPage() {
+  const cfg = useQuery({ queryKey: ["config"], queryFn: () => api<Config>("/admin/config") });
+  const roles = useQuery({ queryKey: ["discord-roles"], queryFn: () => api<Role[]>("/admin/discord/roles"), staleTime: 300_000 });
+  const channels = useQuery({ queryKey: ["discord-channels"], queryFn: () => api<Channel[]>("/admin/discord/channels"), staleTime: 300_000 });
+  if (!cfg.data) return <PageHead title="הגדרות" sub="טוען..." />;
+  const roleList = (roles.data ?? []).filter((r) => !r.managed && r.name !== "@everyone").sort((a, b) => b.position - a.position);
+  const text = (channels.data ?? []).filter((c) => c.type === 0 || c.type === 5);
+  const cats = (channels.data ?? []).filter((c) => c.type === 4);
+  return (
+    <>
+      <PageHead title="הגדרות" sub="רול הניהול וערוץ ההתראות נקבעים ב-/setup בדיסקורד." />
+      <h2 className="card-title" style={{ margin: "8px 0 12px" }}>דרגות</h2>
+      <div className="grid-2">{cfg.data.ranks.map((r) => <RankCard key={r.key} rank={r} roles={roleList} cats={cats} />)}</div>
+      <SettingsForm s={cfg.data.settings} logKinds={cfg.data.logKinds} roles={roleList} text={text} cats={cats} />
+    </>
+  );
+}
+
+const Pick = ({ value, onChange, items, empty = "לא מוגדר" }: { value: string | null; onChange: (v: string | null) => void; items: { id: string; name: string }[]; empty?: string }) => (
+  <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <option value="">{empty}</option>
+    {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+    {value && !items.some((i) => i.id === value) && <option value={value}>{value} (לא נמצא בשרת)</option>}
+  </select>
+);
+
+function RankCard({ rank, roles, cats }: { rank: Rank; roles: Role[]; cats: Channel[] }) {
+  const act = useAction();
+  const [r, setR] = useState(rank);
+  useEffect(() => setR(rank), [rank]);
+  const num = (k: keyof Rank) => (e: React.ChangeEvent<HTMLInputElement>) => setR({ ...r, [k]: Number(e.target.value) });
+  return (
+    <Card tone="gold" title={rank.displayName} actions={<span className="meta">רמה {rank.level}</span>}>
+      <form className="form" onSubmit={(e) => {
+        e.preventDefault();
+        const { key: _k, level: _l, ...body } = r;
+        void act(() => patch(`/admin/config/ranks/${rank.key}`, body), `הדרגה ${r.displayName} עודכנה. להחלה על הצוות הקיים: סנכרון בעמוד מצב המערכת.`);
+      }}>
+        <div className="inline">
+          <label className="lbl">שם תצוגה<input required maxLength={40} value={r.displayName} onChange={(e) => setR({ ...r, displayName: e.target.value })} /></label>
+          <label className="lbl">קידומת כינוי<input maxLength={10} value={r.nickPrefix} onChange={(e) => setR({ ...r, nickPrefix: e.target.value })} /></label>
+          <label className="lbl">סיומת חדר<input maxLength={30} value={r.channelSuffix} onChange={(e) => setR({ ...r, channelSuffix: e.target.value })} /></label>
+        </div>
+        <div className="inline">
+          <label className="lbl">רול הדרגה<Pick value={r.roleId} onChange={(roleId) => setR({ ...r, roleId })} items={roles} /></label>
+          <label className="lbl">קטגוריית חדרים<Pick value={r.categoryId} onChange={(categoryId) => setR({ ...r, categoryId })} items={cats} /></label>
+        </div>
+        <div className="inline">
+          <label className="lbl">ימים מינימום לקידום<input type="number" min={0} value={r.minDaysForPromo} onChange={num("minDaysForPromo")} /></label>
+          <label className="lbl">מינימום רפורטים בשבוע<input type="number" min={0} value={r.minReports} onChange={num("minReports")} /></label>
+          <label className="lbl">מינימום טיקטים בשבוע<input type="number" min={0} value={r.minTickets} onChange={num("minTickets")} /></label>
+        </div>
+        <div className="btns"><button className="btn primary">שמירה</button></div>
+      </form>
+    </Card>
+  );
+}
+
+function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; text: Channel[]; cats: Channel[] }) {
+  const act = useAction();
+  const [s, setS] = useState(props.s);
+  useEffect(() => setS(props.s), [props.s]);
+  const save = (part: Partial<Settings>, ok: string) => void act(() => patch("/admin/config/settings", part), ok);
+  const textItems = props.text.map((c) => ({ id: c.id, name: `#${c.name}` }));
+  return (
+    <div className="grid-2 mt">
+      <Card tone="info" title="ערוצים ורולים">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityChannelId: s.activityChannelId, archiveCategoryId: s.archiveCategoryId, staffBaseRoleIds: s.staffBaseRoleIds, channelAccessRoleIds: s.channelAccessRoleIds }, "ההגדרות נשמרו."); }}>
+          <label className="lbl">ערוץ טבלאות הפעילות<Pick value={s.activityChannelId} onChange={(v) => setS({ ...s, activityChannelId: v })} items={textItems} /></label>
+          <label className="lbl">קטגוריית ארכיון לחדרים<Pick value={s.archiveCategoryId} onChange={(v) => setS({ ...s, archiveCategoryId: v })} items={props.cats} /></label>
+          <label className="lbl">רול שכל חבר צוות מקבל<Pick value={s.staffBaseRoleIds[0] ?? null} onChange={(v) => setS({ ...s, staffBaseRoleIds: v ? [v] : [] })} items={props.roles} /></label>
+          <label className="lbl">רול שרואה את כל החדרים האישיים<Pick value={s.channelAccessRoleIds[0] ?? null} onChange={(v) => setS({ ...s, channelAccessRoleIds: v ? [v] : [] })} items={props.roles} empty="רול הניהול של הבוט" /></label>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+
+      <Card tone="info" title="ערוצי לוג" desc="יצירת ערוצים חסרים: /config logs בדיסקורד.">
+        <form className="form mt" onSubmit={(e) => { e.preventDefault(); save({ logChannels: s.logChannels }, "ערוצי הלוג נשמרו."); }}>
+          {props.logKinds.map((k) => (
+            <label className="lbl" key={k}>{LOG_LABEL[k] ?? k}<Pick value={s.logChannels[k] ?? null} onChange={(v) => setS({ ...s, logChannels: { ...s.logChannels, [k]: v } })} items={textItems} /></label>
+          ))}
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+
+      <Card tone="neutral" title="הודעות פרטיות לצוות">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ dm: s.dm }, "ההגדרות נשמרו."); }}>
+          {(Object.keys(DM) as (keyof typeof DM)[]).map((k) => (
+            <label className="check" key={k}><input type="checkbox" checked={s.dm[k]} onChange={(e) => setS({ ...s, dm: { ...s.dm, [k]: e.target.checked } })} /> {DM[k]}</label>
+          ))}
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+
+      <Card tone="neutral" title="דוח שבועי">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ weeklyReport: s.weeklyReport }, "ההגדרות נשמרו."); }}>
+          <label className="check"><input type="checkbox" checked={s.weeklyReport.enabled} onChange={(e) => setS({ ...s, weeklyReport: { ...s.weeklyReport, enabled: e.target.checked } })} /> לשלוח דוח שבועי לערוץ הדוחות</label>
+          <div className="inline">
+            <label className="lbl">יום<select value={s.weeklyReport.day} onChange={(e) => setS({ ...s, weeklyReport: { ...s.weeklyReport, day: Number(e.target.value) } })}>{DAYS.map((d, i) => <option key={i} value={i}>{d}</option>)}</select></label>
+            <label className="lbl">שעה<input type="number" min={0} max={23} value={s.weeklyReport.hour} onChange={(e) => setS({ ...s, weeklyReport: { ...s.weeklyReport, hour: Number(e.target.value) } })} /></label>
+          </div>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+
+      <Card tone="warning" title="אזהרות">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ warnExpiryDays: s.warnExpiryDays, warnWeight: s.warnWeight, alertWeightThreshold: s.alertWeightThreshold, expiryReminderDays: s.expiryReminderDays }, "ההגדרות נשמרו."); }}>
+          {(Object.keys(WARN) as (keyof typeof WARN)[]).map((k) => (
+            <div className="inline" key={k}>
+              <label className="lbl">{WARN[k]}: ימים עד שתרד (ריק = ללא תפוגה)<input type="number" min={1} value={s.warnExpiryDays[k] ?? ""} onChange={(e) => setS({ ...s, warnExpiryDays: { ...s.warnExpiryDays, [k]: e.target.value ? Number(e.target.value) : null } })} /></label>
+              <label className="lbl">משקל<input type="number" min={0} value={s.warnWeight[k]} onChange={(e) => setS({ ...s, warnWeight: { ...s.warnWeight, [k]: Number(e.target.value) } })} /></label>
+            </div>
+          ))}
+          <div className="inline">
+            <label className="lbl">סף משקל להתראה להנהלה<input type="number" min={1} value={s.alertWeightThreshold} onChange={(e) => setS({ ...s, alertWeightThreshold: Number(e.target.value) })} /></label>
+            <label className="lbl">תזכורת לפני תפוגה (ימים)<input type="number" min={0} value={s.expiryReminderDays} onChange={(e) => setS({ ...s, expiryReminderDays: Number(e.target.value) })} /></label>
+          </div>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+
+      <Card tone="success" title="ספי פעילות">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityThresholds: s.activityThresholds }, "ההגדרות נשמרו."); }}>
+          <div className="inline">
+            <label className="lbl">פעיל מ-(%)<input type="number" min={1} max={100} value={s.activityThresholds.active} onChange={(e) => setS({ ...s, activityThresholds: { ...s.activityThresholds, active: Number(e.target.value) } })} /></label>
+            <label className="lbl">פעיל חלקית מ-(%)<input type="number" min={0} max={100} value={s.activityThresholds.partial} onChange={(e) => setS({ ...s, activityThresholds: { ...s.activityThresholds, partial: Number(e.target.value) } })} /></label>
+          </div>
+          <p className="hint">האחוז הוא ממוצע המדדים מול המינימום של הדרגה, וכל מדד עד 100%.</p>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+    </div>
+  );
+}
