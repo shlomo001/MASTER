@@ -9,6 +9,9 @@ export interface RankPatch {
   channelSuffix?: string;
   categoryId?: string | null;
   minDaysForPromo?: number;
+  /** מינימום שבועי */
+  minReports?: number;
+  minTickets?: number;
 }
 
 export async function updateRank(actor: Actor, key: string, patch: RankPatch) {

@@ -8,7 +8,7 @@ import {
   NgError, parseLooseDate, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
   setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
   parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
-  activeBlacklist, activeWhere, addToBlacklist, DURATIONS, untilText,
+  activeBlacklist, activeWhere, addToBlacklist, DURATIONS, notifyRankChange, untilText,
 } from "@ng/core";
 import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
@@ -229,7 +229,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
     }
     case "staff.setrank": {
       const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw);
-      await notifyRank(gw, user!.id, r.from.displayName, r.rank.displayName);
+      await notifyRankChange(gw, user!.id, r.from.displayName, r.rank.displayName);
       return `✅ הדרגה של <@${user!.id}> עודכנה ל-**${r.rank.displayName}**.\n${syncText(r.sync)}`;
     }
     case "staff.name": {
@@ -385,15 +385,6 @@ function syncText(s?: { nickname?: string; role?: string; channel?: string; note
   return `\`${parts.join(" | ")}\`${s.notes.length ? "\n" + s.notes.map((n) => `• ${n}`).join("\n") : ""}`;
 }
 
-async function notifyRank(gw: DiscordGateway, id: string, from: string, to: string) {
-  if (!(await getSettings()).dm.rankChanged) return;
-  await gw.dm(id, {
-    tone: "info",
-    title: "📈 הדרגה שלך בצוות עודכנה",
-    description: "הדרגה שלך עודכנה. הכינוי, הרולים והחדר האישי שלך מתעדכנים בהתאם.",
-    fields: [{ name: "דרגה קודמת", value: from, inline: true }, { name: "דרגה חדשה", value: to, inline: true }],
-  });
-}
 
 async function staffList(rank: string | null, activity: string | null): Promise<Reply> {
   const members = await prisma.staffMember.findMany({

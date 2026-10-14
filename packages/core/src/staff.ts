@@ -4,6 +4,7 @@ import { assertCanActOn } from "./permissions.js";
 import { assertNotBlacklisted } from "./blacklist.js";
 import { activeRankHold } from "./rankHold.js";
 import { untilText } from "./duration.js";
+import { getSettings } from "./settings.js";
 import { NgError, type Actor, type DiscordGateway, type SyncResult } from "./types.js";
 
 export interface AddStaffInput {
@@ -138,3 +139,14 @@ export async function removeStaff(actor: Actor, discordId: string): Promise<Staf
 }
 
 export type { SyncResult };
+
+/** הודעה פרטית על שינוי דרגה (אם לא כובתה בהגדרות). משמש את הבוט ואת האתר. */
+export async function notifyRankChange(gw: DiscordGateway, discordId: string, from: string, to: string) {
+  if (!(await getSettings()).dm.rankChanged) return;
+  await gw.dm(discordId, {
+    tone: "info",
+    title: "📈 הדרגה שלך בצוות עודכנה",
+    description: "הדרגה שלך עודכנה. הכינוי, הרולים והחדר האישי שלך מתעדכנים בהתאם.",
+    fields: [{ name: "דרגה קודמת", value: from, inline: true }, { name: "דרגה חדשה", value: to, inline: true }],
+  });
+}

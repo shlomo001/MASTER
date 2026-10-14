@@ -1,0 +1,179 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@ng/db";
+import { addStaff, createSession, leaveRange, requestLeave, seedRanks, type Actor } from "@ng/core";
+import { createApp } from "../src/app.js";
+import type { DiscordApi } from "../src/discord.js";
+
+const ORIGIN = "https://ng-staff-manager.netlify.app";
+const MGR = "999999999999999999";
+const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005" };
+/** מי בשרת ועם אילו רולים */
+const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.me]: [], [id.other]: [], [id.outsider]: [] };
+
+const discord: DiscordApi = {
+  login: vi.fn(async () => ({ id: id.me, name: "Me", avatar: null })),
+  member: vi.fn(async (u: string) => (u in inGuild ? { roles: inGuild[u]!, displayName: `• HP | Name${u.slice(-1)} •` } : null)),
+  user: vi.fn(async (u: string) => (u === id.stranger || u in inGuild ? { id: u, name: `user${u.slice(-1)}` } : null)),
+  roles: vi.fn(async () => []),
+  channels: vi.fn(async () => []),
+};
+const app = createApp({
+  config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN, "http://localhost:5173"], cookieSecure: true },
+  discord,
+});
+process.env.MANAGER_ROLE_ID = MGR;
+
+const as = async (who: string) => `ng_session=${await createSession({ discordId: who, name: "x", avatar: null })}`;
+const get = (path: string, cookie?: string) => app.request(`/api${path}`, { headers: cookie ? { cookie } : {} });
+const post = (path: string, data: unknown, cookie?: string, headers: Record<string, string> = {}) =>
+  app.request(`/api${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, ...(cookie ? { cookie } : {}), ...headers },
+    body: JSON.stringify(data),
+  });
+const queued = (kind: string) => prisma.pendingAction.findMany({ where: { kind } });
+
+async function reset() {
+  for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "blacklist", "staffMember", "setting"] as const) {
+    await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
+  }
+  await seedRanks();
+}
+beforeEach(async () => {
+  await reset();
+  const sys: Actor = { id: "system", source: "SYSTEM" };
+  await addStaff(sys, { discordId: id.me, niceName: "Me", rankKey: "helper", activity: "ACTIVE" });
+  await addStaff(sys, { discordId: id.other, niceName: "Other", rankKey: "helper" });
+});
+afterAll(async () => { await reset(); await prisma.$disconnect(); });
+
+describe("login and roles", () => {
+  it("health", async () => expect((await get("/health")).status).toBe(200));
+
+  it("not logged in → 401; logged in → role", async () => {
+    expect((await get("/me")).status).toBe(401);
+    expect(await (await get("/me", await as(id.me))).json()).toMatchObject({ role: "staff" });
+    expect(await (await get("/me", await as(id.boss))).json()).toMatchObject({ role: "manager" });
+    expect(await (await get("/me", await as(id.outsider))).json()).toMatchObject({ role: "none" });
+  });
+
+  it("someone in the server but not staff can't see anything", async () => {
+    const res = await get("/me/profile", await as(id.outsider));
+    expect(res.status).toBe(403);
+  });
+
+  it("staff can't reach management; management can", async () => {
+    expect((await get("/admin/staff", await as(id.me))).status).toBe(403);
+    const res = await get("/admin/staff", await as(id.boss));
+    expect(res.status).toBe(200);
+    expect((await res.json() as { discordId: string }[]).map((m) => m.discordId)).toEqual([id.me, id.other]);
+  });
+
+  it("Discord login: state check, session cookie, back to the site", async () => {
+    const login = await app.request("/api/auth/login?back=/me", { headers: { host: "localhost:5173" } });
+    expect(login.status).toBe(302);
+    const to = new URL(login.headers.get("location")!);
+    expect(to.origin + to.pathname).toBe("https://discord.com/oauth2/authorize");
+    expect(to.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/auth/callback");
+    const state = to.searchParams.get("state")!;
+    const oauthCookie = login.headers.get("set-cookie")!.split(";")[0]!;
+
+    expect((await app.request(`/api/auth/callback?code=c&state=WRONG`, { headers: { cookie: oauthCookie } })).headers.get("location")).toContain("login=failed");
+
+    const cb = await app.request(`/api/auth/callback?code=c&state=${state}`, { headers: { cookie: oauthCookie } });
+    expect(cb.status).toBe(302);
+    expect(cb.headers.get("location")).toBe("/me");
+    const session = cb.headers.get("set-cookie")!;
+    expect(session).toMatch(/ng_session=.+HttpOnly/i);
+    expect(session).toMatch(/Secure/);
+    expect(await prisma.webSession.count({ where: { discordId: id.me } })).toBe(1);
+  });
+
+  it("redirect address only from the allowed sites", async () => {
+    const res = await app.request("/api/auth/login", { headers: { host: "evil.example.com" } });
+    expect(new URL(res.headers.get("location")!).searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/auth/callback`);
+  });
+
+  it("logout ends the session", async () => {
+    const cookie = await as(id.me);
+    await post("/auth/logout", {}, cookie);
+    expect((await get("/me", cookie)).status).toBe(401);
+  });
+});
+
+describe("protection from requests made by other sites (CSRF)", () => {
+  it("a change without the site's header, or from another origin, is refused", async () => {
+    const cookie = await as(id.me);
+    const data = { from: "2099-01-01", to: "2099-01-02", reason: "x" };
+    expect((await post("/me/absences", data, cookie, { "x-ng-csrf": "" })).status).toBe(403);
+    expect((await post("/me/absences", data, cookie, { origin: "https://evil.example.com" })).status).toBe(403);
+    expect(await prisma.leaveRequest.count()).toBe(0);
+  });
+});
+
+describe("personal area: only your own data", () => {
+  it("asking for someone else's id still returns only yours", async () => {
+    const res = await get(`/me/profile?discordId=${id.other}`, await as(id.me));
+    const json = await res.text();
+    expect(JSON.parse(json).discordId).toBe(id.me);
+    expect(json).not.toContain(id.other);
+    expect(json).not.toContain("Other");
+  });
+
+  it("absence request goes to the Discord requests channel; cancel updates it", async () => {
+    const cookie = await as(id.me);
+    const d = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const res = await post("/me/absences", { from: d(1), to: d(3), reason: "מבחנים" }, cookie);
+    expect(res.status).toBe(201);
+    const req = await prisma.leaveRequest.findFirstOrThrow();
+    expect((await queued("post_leave_request"))[0]!.payload).toEqual({ requestId: req.id });
+
+    expect((await post(`/me/absences/${req.id}/cancel`, {}, cookie)).status).toBe(200);
+    expect((await queued("refresh_leave_request"))[0]!.payload).toEqual({ requestId: req.id });
+  });
+
+  it("can't cancel someone else's request", async () => {
+    const r = await requestLeave({ id: id.other, source: "DISCORD" }, id.other, leaveRange(new Date(Date.now() + 86_400_000), new Date(Date.now() + 2 * 86_400_000)), "x");
+    expect((await post(`/me/absences/${r.id}/cancel`, {}, await as(id.me))).status).toBe(403);
+  });
+});
+
+describe("management actions go through the same rules and reach Discord via the queue", () => {
+  it("warning: logged as website, DM queued", async () => {
+    const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור", days: 10 }, await as(id.boss));
+    expect(res.status).toBe(201);
+    expect(await prisma.auditLog.findFirst({ where: { action: "warn.give" } })).toMatchObject({ source: "WEB", actor: id.boss });
+    expect((await queued("dm"))[0]!.payload).toMatchObject({ discordId: id.me, message: { tone: "warning" } });
+  });
+
+  it("blacklist by Discord ID: unknown id refused; a staff member is blocked, then removed and kicked", async () => {
+    const cookie = await as(id.boss);
+    const bad = await post("/admin/blacklist", { discordId: "100000000000000099", duration: "week", reason: "x" }, cookie);
+    expect(bad.status).toBe(400);
+    expect((await bad.json() as { error: string }).error).toContain("אין בדיסקורד משתמש");
+
+    const res = await post("/admin/blacklist", { discordId: id.other, duration: "forever", reason: "בגידה" }, cookie);
+    expect(await res.json()).toMatchObject({ removedFromStaff: true });
+    expect(await prisma.blacklist.findFirst({ where: { discordId: id.other } })).toMatchObject({ staffRank: "helper", name: "user3" });
+    expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.status).toBe("REMOVED");
+    expect((await queued("expel_member"))[0]!.payload).toMatchObject({ discordId: id.other });
+
+    const outside = await post("/admin/blacklist", { discordId: id.stranger, duration: "custom", days: 14, reason: "ספאם" }, cookie);
+    expect(await outside.json()).toMatchObject({ removedFromStaff: false });
+  });
+
+  it("deciding a request updates the Discord card and DMs the member", async () => {
+    const r = await requestLeave({ id: id.me, source: "DISCORD" }, id.me, leaveRange(new Date(Date.now() + 86_400_000), new Date(Date.now() + 2 * 86_400_000)), "x");
+    expect((await post(`/admin/absence-requests/${r.id}/decide`, { approve: true }, await as(id.boss))).status).toBe(200);
+    expect((await queued("refresh_leave_request")).map((q) => q.payload)).toEqual([{ requestId: r.id }]);
+    expect((await queued("dm")).some((q) => JSON.stringify(q.payload).includes("אושרה"))).toBe(true);
+  });
+
+  it("errors from the rules come back clearly (same-or-higher rank)", async () => {
+    // מנהל שהוא גם חבר צוות בדרגה נמוכה לא יכול לפעול על דרגה גבוהה יותר
+    await addStaff({ id: "system", source: "SYSTEM" }, { discordId: id.boss, niceName: "Boss", rankKey: "helper" });
+    const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.boss));
+    expect(res.status).toBe(403);
+    expect((await res.json() as { error: string }).error).toContain("הרשאה");
+  });
+});

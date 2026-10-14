@@ -1,0 +1,19 @@
+{
+  "name": "@ng/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p . --noEmit",
+    "dev-session": "tsx src/scripts/dev-session.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.17",
+    "@ng/core": "workspace:*",
+    "@ng/db": "workspace:*",
+    "hono": "^4.13.13",
+    "zod": "^3.23.0"
+  }
+}

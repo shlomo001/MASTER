@@ -1,0 +1,161 @@
+import { randomBytes } from "node:crypto";
+import { Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z, ZodError } from "zod";
+import { prisma } from "@ng/db";
+import {
+  cancelLeaveRequest, createSession, deleteSession, enqueue, getSession, leaveRange, managerRoleId, myProfile, NgError,
+  queueGateway, requestLeave, resolveWebRole, SESSION_TTL_MS, type DiscordGateway, type WebRole,
+} from "@ng/core";
+import { registerAdmin } from "./admin.js";
+import type { Config } from "./config.js";
+import type { DiscordApi } from "./discord.js";
+import { body, parseDay, STATUS, text, type Env } from "./http.js";
+
+export interface Deps {
+  config: Config;
+  discord: DiscordApi;
+  /** פעולות בדיסקורד. ברירת מחדל: התור שהבוט מבצע */
+  gw?: DiscordGateway;
+}
+
+const SESSION_COOKIE = "ng_session";
+const OAUTH_COOKIE = "ng_oauth";
+const ROLE_CACHE_MS = 60_000;
+
+/** כתובת בתוך האתר בלבד (לא קישור החוצה). */
+const safePath = (p: string | undefined) => (p && p.startsWith("/") && !p.startsWith("//") ? p : "/");
+
+export function createApp(deps: Deps) {
+  const cfg = deps.config;
+  const gw = deps.gw ?? queueGateway();
+  const app = new Hono<Env>().basePath("/api");
+  const cookie = { httpOnly: true, secure: cfg.cookieSecure, sameSite: "Lax", path: "/" } as const;
+
+  app.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "הבקשה גדולה מדי" }, 413) }));
+
+  app.onError((err, c) => {
+    if (err instanceof NgError) return c.json({ error: err.message }, STATUS[err.code] ?? 400);
+    if (err instanceof ZodError) return c.json({ error: err.issues.map((i) => i.message).join(" · ") || "קלט לא תקין" }, 400);
+    console.error("[api]", err);
+    return c.json({ error: "שגיאה פנימית" }, 500);
+  });
+
+  // הגנה מזיוף בקשות מאתר אחר: כל פעולה שמשנה משהו חייבת כותרת שרק האתר שלנו שולח, ו-Origin מותר
+  app.use("*", async (c, next) => {
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      const origin = c.req.header("origin")?.replace(/\/$/, "");
+      if (c.req.header("x-ng-csrf") !== "1" || (origin && !cfg.webOrigins.includes(origin))) {
+        return c.json({ error: "בקשה לא מורשית" }, 403);
+      }
+    }
+    await next();
+  });
+
+  app.get("/health", (c) => c.json({ ok: true }));
+
+  // ---------- התחברות עם דיסקורד ----------
+
+  /** הכתובת של האתר שממנו הגיעה הבקשה (אתר ראשי / dev / מקומי), מתוך הרשימה המותרת בלבד. */
+  const siteOrigin = (c: { req: { header(name: string): string | undefined } }) => {
+    for (const host of [c.req.header("x-forwarded-host"), c.req.header("host")]) {
+      const o = host && cfg.webOrigins.find((w) => new URL(w).host === host);
+      if (o) return o;
+    }
+    return cfg.webOrigins[0]!;
+  };
+
+  app.get("/auth/login", (c) => {
+    if (!cfg.clientSecret) return c.json({ error: "ההתחברות עם דיסקורד עוד לא הוגדרה (DISCORD_CLIENT_SECRET)" }, 503);
+    const state = randomBytes(16).toString("base64url");
+    setCookie(c, OAUTH_COOKIE, `${state}|${safePath(c.req.query("back"))}`, { ...cookie, maxAge: 600 });
+    const url = new URL("https://discord.com/oauth2/authorize");
+    url.search = new URLSearchParams({
+      client_id: cfg.appId, response_type: "code", scope: "identify", state,
+      redirect_uri: `${siteOrigin(c)}/api/auth/callback`,
+    }).toString();
+    return c.redirect(url.toString());
+  });
+
+  app.get("/auth/callback", async (c) => {
+    const [state, back] = (getCookie(c, OAUTH_COOKIE) ?? "").split("|");
+    deleteCookie(c, OAUTH_COOKIE, { path: "/" });
+    const code = c.req.query("code");
+    if (!state || state !== c.req.query("state") || !code) return c.redirect("/?login=failed");
+    const u = await deps.discord.login(code, `${siteOrigin(c)}/api/auth/callback`);
+    const token = await createSession({ discordId: u.id, name: u.name, avatar: u.avatar });
+    setCookie(c, SESSION_COOKIE, token, { ...cookie, maxAge: Math.floor(SESSION_TTL_MS / 1000) });
+    return c.redirect(safePath(back));
+  });
+
+  app.post("/auth/logout", async (c) => {
+    const token = getCookie(c, SESSION_COOKIE);
+    if (token) await deleteSession(token);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  // ---------- מי מחובר ומה מותר לו ----------
+
+  const roleCache = new Map<string, { role: WebRole; until: number }>();
+  async function roleOf(discordId: string): Promise<WebRole> {
+    const hit = roleCache.get(discordId);
+    if (hit && hit.until > Date.now()) return hit.role;
+    const [member, staff, managerRole] = await Promise.all([
+      deps.discord.member(discordId),
+      prisma.staffMember.findUnique({ where: { discordId }, select: { status: true } }),
+      managerRoleId(),
+    ]);
+    const role = resolveWebRole(member?.roles ?? null, managerRole, staff?.status ?? null);
+    roleCache.set(discordId, { role, until: Date.now() + ROLE_CACHE_MS });
+    return role;
+  }
+
+  const auth: MiddlewareHandler<Env> = async (c, next) => {
+    const token = getCookie(c, SESSION_COOKIE);
+    const user = token ? await getSession(token) : null;
+    if (!user) return c.json({ error: "צריך להתחבר" }, 401);
+    c.set("user", user);
+    c.set("role", await roleOf(user.discordId));
+    c.set("actor", { id: user.discordId, source: "WEB" });
+    await next();
+  };
+  const staffOnly: MiddlewareHandler<Env> = async (c, next) => {
+    if (c.get("role") === "none") return c.json({ error: "האתר זמין רק לחברי הצוות" }, 403);
+    await next();
+  };
+  const managerOnly: MiddlewareHandler<Env> = async (c, next) => {
+    if (c.get("role") !== "manager") return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
+    await next();
+  };
+
+  // "/me/*" תופס גם את "/me" עצמו. "/me" פתוח לכל מחובר, כדי שהאתר יוכל להציג "אין לך גישה"
+  app.use("/me/*", auth, async (c, next) => (c.req.path === "/api/me" ? next() : staffOnly(c, next)));
+  app.use("/admin/*", auth, managerOnly);
+
+  app.get("/me", (c) => c.json({ user: c.get("user"), role: c.get("role") }));
+
+  // ---------- האזור האישי: רק הנתונים של המחובר ----------
+  // אף נתיב כאן לא מקבל מזהה משתמש. הזהות נלקחת רק מההתחברות.
+
+  app.get("/me/profile", async (c) => c.json(await myProfile(c.get("user").discordId)));
+
+  app.post("/me/absences", async (c) => {
+    const b = await body(c, z.object({ from: z.string().max(20), to: z.string().max(20), reason: text(300) }));
+    const range = leaveRange(parseDay(b.from), parseDay(b.to));
+    const req = await requestLeave(c.get("actor"), c.get("user").discordId, range, b.reason);
+    // הבקשה מגיעה לערוץ הבקשות בדיסקורד, עם כפתורי אישור ודחייה
+    await enqueue("post_leave_request", { requestId: req.id });
+    return c.json({ number: req.number, text: range.text }, 201);
+  });
+
+  app.post("/me/absences/:id/cancel", async (c) => {
+    const req = await cancelLeaveRequest(c.get("actor"), c.req.param("id"));
+    await enqueue("refresh_leave_request", { requestId: req.id });
+    return c.json({ number: req.number });
+  });
+
+  registerAdmin(app, deps, gw);
+  return app;
+}
