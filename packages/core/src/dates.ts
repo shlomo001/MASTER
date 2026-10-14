@@ -47,10 +47,16 @@ export function israelWeekdayHour(d: Date): { weekday: number; hour: number } {
 
 /** שעה מקומית בישראל ← UTC (מתחשב בשעון קיץ). */
 export function israelTimeToUtc(y: number, mo: number, d: number, h = 0, mi = 0, s = 0): Date {
-  const guess = Date.UTC(y, mo - 1, d, h, mi, s);
-  const p = israelParts(new Date(guess));
-  const asIsrael = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  return new Date(guess - (asIsrael - guess));
+  const wanted = Date.UTC(y, mo - 1, d, h, mi, s);
+  /** ההפרש בין שעון ישראל ל-UTC ברגע מסוים */
+  const offset = (t: number) => {
+    const p = israelParts(new Date(t));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - t;
+  };
+  // ניחוש ראשון לפי ההפרש ב"רגע" הרצוי, ואז תיקון לפי ההפרש ברגע שיצא.
+  // בלי התיקון, ליד מעבר שעון (למשל 24.10 בלילה) יוצאת שעה לא נכונה.
+  const first = wanted - offset(wanted);
+  return new Date(wanted - offset(first));
 }
 
 /** תחילת היום (00:00:00) בישראל של התאריך הנתון. */
