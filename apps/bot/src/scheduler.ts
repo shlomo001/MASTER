@@ -3,7 +3,7 @@ import { reportError } from "./errors.js";
 import { prisma } from "@ng/db";
 import {
   eligibleForPromotion, evaluateActivity, expireBlacklist, expireRankHolds, expireWarnings, listBlacklist, listRankHolds, untilText, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, type DiscordGateway,
+  day, israelWeekdayHour, notifyOnce, type DiscordGateway, type Notice,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -39,9 +39,13 @@ async function run(name: string, fn: () => Promise<unknown>) {
   try { await fn(); } catch (e) { await reportError(`משימה מתוזמנת: ${name}`, e); }
 }
 
-const list = (xs: string[]) => (xs.length ? xs.join(", ") : "אין");
+/** רשימה לשדה בכרטיס (עד 1024 תווים). */
+const list = (xs: string[]) => {
+  const s = xs.length ? xs.join(", ") : "אין";
+  return s.length > 1024 ? `${s.slice(0, 1000)}… (ועוד)` : s;
+};
 
-export async function buildWeeklyReport(now = new Date()): Promise<string> {
+export async function buildWeeklyReport(now = new Date()): Promise<Notice> {
   const weekAgo = new Date(+now - 7 * 86_400_000);
   const [inactive, newMembers, expired, onLeave, promo, holds, blacklist] = await Promise.all([
     prisma.staffMember.findMany({
@@ -56,20 +60,22 @@ export async function buildWeeklyReport(now = new Date()): Promise<string> {
     listBlacklist(now),
   ]);
   const ev = await evaluateActivity({ id: "system", source: "SYSTEM" }, { update: false });
-  const missing = ev.error
-    ? `📉 מינימום שבועי: ${ev.error}`
-    : `📉 לא עברו מינימום (${ev.results.filter((r) => r.pct < 100).length}): ${list(ev.results.filter((r) => r.pct < 100).map((r) => `<@${r.discordId}> ${r.pct}%`))}`;
-  return [
-    "📊 **דוח שבועי - צוות**",
-    `🔴 לא פעילים (${inactive.length}): ${list(inactive.map((m) => `<@${m.discordId}>`))}`,
-    missing,
-    `🆕 כניסות חדשות: ${list(newMembers.map((m) => `<@${m.discordId}>`))}`,
-    `✅ אזהרות שפגו: ${list(expired.map((w) => `<@${w.staff.discordId}>`))}`,
-    `🏖️ בחופשה: ${list(onLeave.map((l) => `<@${l.staff.discordId}>`))}`,
-    `⬆️ זכאים לקידום: ${list(promo.map((p) => `<@${p.discordId}> (${p.daysInRank} ימים)`))}`,
-    `⏸️ קידום מעוכב (${holds.length}): ${list(holds.map((h) => `<@${h.discordId}> ${untilText(h.expiresAt)}`))}`,
-    `⛔ ברשימה השחורה: ${blacklist.length} (\`/blacklist list\`)`,
-  ].join("\n");
+  const below = ev.results.filter((r) => r.pct < 100);
+  return {
+    tone: "info",
+    title: "📊 דוח שבועי · צוות",
+    description: `סיכום מצב הצוות נכון ל-${day(now)}.`,
+    fields: [
+      { name: `🔴 לא פעילים (${inactive.length})`, value: list(inactive.map((m) => `<@${m.discordId}>`)) },
+      { name: `📉 לא עברו את המינימום${ev.error ? "" : ` (${below.length})`}`, value: ev.error ?? list(below.map((r) => `<@${r.discordId}> ${r.pct}%`)) },
+      { name: `🆕 הצטרפו השבוע (${newMembers.length})`, value: list(newMembers.map((m) => `<@${m.discordId}>`)) },
+      { name: `⌛ אזהרות שפגו (${expired.length})`, value: list(expired.map((w) => `<@${w.staff.discordId}>`)) },
+      { name: `🏖️ בחופשה כעת (${onLeave.length})`, value: list(onLeave.map((l) => `<@${l.staff.discordId}>`)) },
+      { name: `⬆️ זכאים לקידום (${promo.length})`, value: list(promo.map((p) => `<@${p.discordId}> (${p.daysInRank} ימים)`)) },
+      { name: `⏸️ קידום מעוכב (${holds.length})`, value: list(holds.map((h) => `<@${h.discordId}> ${untilText(h.expiresAt)}`)) },
+      { name: "⛔ רשימה שחורה", value: `${blacklist.length} רשומות פעילות · \`/blacklist list\`` },
+    ],
+  };
 }
 
 export { SCORE_LABELS, warningSummary };

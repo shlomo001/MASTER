@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./notice.js";
 export * from "./settings.js";
 export * from "./naming.js";
 export * from "./score.js";

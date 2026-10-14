@@ -21,6 +21,7 @@ import { setupCommand } from "./setup.js";
 import { expiryFrom, holdCommandBuilders, holdsAutocomplete, routeHolds } from "./holds.js";
 import { removeRankRoles } from "./removal.js";
 import { removalText, removeAndExpel } from "./staffRemoval.js";
+import { brandEmbed, replyEmbed, replyPayload } from "./brand.js";
 
 const ACTIVITY_CHOICES = [
   { name: "פעיל", value: "ACTIVE" },
@@ -165,20 +166,22 @@ export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordG
   const member = i.member as GuildMember | null;
   const openToStaff = i.commandName === "leave" && i.options.getSubcommand(false) === "request";
   if (!openToStaff && !isManager(member)) {
-    return i.reply({ content: "אין לך הרשאה להשתמש בפקודות האלה.", flags: MessageFlags.Ephemeral });
+    return i.reply({ embeds: [replyEmbed("permission", "❌ הפקודות האלה זמינות רק לבעלי רול הניהול של הבוט.")], flags: MessageFlags.Ephemeral });
   }
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const out = await route(i, actor, gw);
-    await i.editReply(out);
+    await i.editReply(replyPayload(replyKey(i), out));
     await logMaintenanceCommand(i, actor);
   } catch (e) {
     const msg = e instanceof NgError ? e.message : "שגיאה פנימית (נשלחה לערוץ השגיאות)";
     if (!(e instanceof NgError)) await reportError(commandContext(i), e);
-    await i.editReply(`❌ ${msg}`);
+    await i.editReply(replyPayload(replyKey(i), `❌ ${msg}`));
   }
 }
+
+const replyKey = (i: ChatInputCommandInteraction) => `${i.commandName}.${i.options.getSubcommand(false)}`;
 
 /** "/staff add · user:@x rank:admin · על ידי @y" */
 function commandContext(i: ChatInputCommandInteraction): string {
@@ -222,26 +225,26 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
         discordId: user!.id, niceName: name, rankKey: rank.key,
         joinedAt: dates.joinedAt, personalChannelId: dates.personalChannelId,
       }, gw);
-      return `✅ <@${user!.id}> נוסף לצוות כ-${rank.displayName}. כניסה: ${formatDate(member.joinedAt)}${dates.notes.length ? ` (${dates.notes.join(", ")})` : ""}\n${syncText(sync)}`;
+      return `✅ <@${user!.id}> צורף לצוות בדרגת **${rank.displayName}**. תאריך כניסה: ${formatDate(member.joinedAt)}${dates.notes.length ? ` (${dates.notes.join(", ")})` : ""}\n${syncText(sync)}`;
     }
     case "staff.setrank": {
       const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw);
       await notifyRank(gw, user!.id, r.from.displayName, r.rank.displayName);
-      return `✅ הדרגה של <@${user!.id}> שונתה ל-${r.rank.displayName}.\n${syncText(r.sync)}`;
+      return `✅ הדרגה של <@${user!.id}> עודכנה ל-**${r.rank.displayName}**.\n${syncText(r.sync)}`;
     }
     case "staff.name": {
       const r = await setNiceName(actor, user!.id, i.options.getString("name")!, gw);
-      return `✅ השם עודכן.\n${syncText(r.sync)}`;
+      return `✅ השם של <@${user!.id}> עודכן.\n${syncText(r.sync)}`;
     }
     case "staff.activity":
       await setActivity(actor, user!.id, i.options.getString("value") as never);
-      return "✅ הפעילות עודכנה.";
+      return `✅ סטטוס הפעילות של <@${user!.id}> עודכן.`;
     case "staff.notslot":
       await setNotSlot(actor, user!.id, i.options.getBoolean("value")!, i.options.getString("reason") ?? undefined);
-      return "✅ עודכן.";
+      return `✅ סימון "לא סלוט" של <@${user!.id}> עודכן.`;
     case "staff.note":
       await addNote(actor, user!.id, i.options.getString("text")!);
-      return "✅ ההערה נוספה.";
+      return `✅ ההערה נשמרה בתיק של <@${user!.id}>.`;
     case "staff.remove": {
       // חסימה קודם, כשהוא עוד בצוות (נשמרת הדרגה שלו). אחר כך הסרה ו-Kick
       const blockFor = i.options.getString("blacklist");
@@ -267,8 +270,8 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
         discordId: user!.id, reason: i.options.getString("reason")!,
         type: (i.options.getString("type") as never) ?? undefined, expiresAt,
       }, gw);
-      return `✅ אזהרה \`#${warning.number}\` (${typeLabel(warning.type)}) ניתנה ל-<@${user!.id}>. ציון: ${SCORE_LABELS[summary.score]}`
-        + (warning.expiresAt ? `\nתרד ב-${formatDate(warning.expiresAt)}` : "");
+      return `✅ אזהרה \`#${warning.number}\` (${typeLabel(warning.type)}) נרשמה ל-<@${user!.id}>.\nציון נוכחי: ${SCORE_LABELS[summary.score]}`
+        + (warning.expiresAt ? `\nבתוקף עד: ${formatDate(warning.expiresAt)}` : "");
     }
     case "warn.remove": {
       // מהרשימה מגיע המזהה הפנימי. אפשר גם להקליד מספר: 7 או #7
@@ -291,9 +294,9 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const from = fromStr ? startOfIsraelDay(fromDay) : new Date(), to = endOfIsraelDay(toDay);
       if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה");
       await addLeave(actor, user!.id, from, to, i.options.getString("reason") ?? undefined, gw);
-      return `✅ החופשה נרשמה: ${formatDayIL(from)} עד ${formatDayIL(to)}.`;
+      return `✅ החופשה של <@${user!.id}> נרשמה: ${formatDayIL(from)} עד ${formatDayIL(to)}.`;
     }
-    case "leave.end": return (await endLeave(actor, user!.id, gw)) ? "✅ החופשה הסתיימה." : "אין חופשה פעילה.";
+    case "leave.end": return (await endLeave(actor, user!.id, gw)) ? "✅ החופשה הסתיימה, והסטטוס חזר לפעיל." : "לחבר הצוות אין כרגע חופשה פעילה.";
     case "leave.request":
       return submitLeaveRequest(i.client, actor, i.options.getString("from")!, i.options.getString("to")!, i.options.getString("reason")!);
     case "leave.panel": {
@@ -367,7 +370,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       return `✅ חדרים אישיים: גישה רק לבעל החדר ול-${role}.\nלהחלה על החדרים הקיימים: \`/sync\``;
     }
     case "sync.null": return syncCmd(i, gw);
-    case "report.null": return buildWeeklyReport();
+    case "report.null": return { embeds: [brandEmbed(await buildWeeklyReport())] };
     case "status.null": return statusCmd(i);
     case "help.null": return helpCmd();
   }
@@ -383,7 +386,13 @@ function syncText(s?: { nickname?: string; role?: string; channel?: string; note
 }
 
 async function notifyRank(gw: DiscordGateway, id: string, from: string, to: string) {
-  if ((await getSettings()).dm.rankChanged) await gw.dm(id, `הדרגה שלך שונתה: ${from} ← ${to}`);
+  if (!(await getSettings()).dm.rankChanged) return;
+  await gw.dm(id, {
+    tone: "info",
+    title: "📈 הדרגה שלך בצוות עודכנה",
+    description: "הדרגה שלך עודכנה. הכינוי, הרולים והחדר האישי שלך מתעדכנים בהתאם.",
+    fields: [{ name: "דרגה קודמת", value: from, inline: true }, { name: "דרגה חדשה", value: to, inline: true }],
+  });
 }
 
 async function staffList(rank: string | null, activity: string | null): Promise<Reply> {
@@ -391,7 +400,7 @@ async function staffList(rank: string | null, activity: string | null): Promise<
     where: { status: { not: "REMOVED" }, ...(rank ? { rankKey: rank } : {}), ...(activity ? { activity: activity as never } : {}) },
     include: { rank: true, rankHolds: { where: activeWhere() } }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }],
   });
-  if (!members.length) return "אין תוצאות.";
+  if (!members.length) return "לא נמצאו חברי צוות שמתאימים לסינון.";
   const act: Record<string, string> = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" };
   const lines = members.map((m) => `${act[m.activity]} <@${m.discordId}> ${m.niceName} · ${m.rank.displayName}${m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}${m.notSlot ? " · לא סלוט" : ""}${m.status === "ON_LEAVE" ? " · 🏖️ בחופשה" : ""}${m.rankHolds.length ? " · ⏸️ קידום מעוכב" : ""}`);
   return { embeds: [new EmbedBuilder().setTitle(`צוות (${members.length})`).setDescription(lines.join("\n").slice(0, 4000))] };
@@ -462,7 +471,7 @@ async function warnListAll(): Promise<Reply> {
 
 async function leaveRequestsList(): Promise<Reply> {
   const reqs = await pendingLeaveRequests();
-  if (!reqs.length) return "אין בקשות חופשה שממתינות.";
+  if (!reqs.length) return "אין בקשות חופשה שממתינות לאישור.";
   return reqs.map((r) => `📝 **#${r.number}** <@${r.staff.discordId}> · ${formatDayIL(r.fromDate)} עד ${formatDayIL(r.toDate)} · ${r.reason}`
     + (r.messageId && r.channelId ? ` · [לבקשה](https://discord.com/channels/${env.guildId()}/${r.channelId}/${r.messageId})` : "")).join("\n");
 }
@@ -470,12 +479,12 @@ async function leaveRequestsList(): Promise<Reply> {
 async function leaveList(): Promise<Reply> {
   const now = new Date();
   const ls = await prisma.leave.findMany({ where: { endedEarly: false, fromDate: { lte: now }, toDate: { gte: now } }, include: { staff: true } });
-  return ls.length ? ls.map((l) => `🏖️ <@${l.staff.discordId}> עד ${formatDate(l.toDate)}${l.reason ? ` · ${l.reason}` : ""}`).join("\n") : "אף אחד לא בחופשה.";
+  return ls.length ? ls.map((l) => `🏖️ <@${l.staff.discordId}> עד ${formatDate(l.toDate)}${l.reason ? ` · ${l.reason}` : ""}`).join("\n") : "אין כרגע חברי צוות בחופשה.";
 }
 
 async function promoList(): Promise<Reply> {
   const c = await eligibleForPromotion();
-  return c.length ? c.map((x) => `⬆️ <@${x.discordId}> ${x.niceName}: ${x.rankKey} ← ${x.nextRank} (${x.daysInRank} ימים)`).join("\n") : "אין זכאים כרגע.";
+  return c.length ? c.map((x) => `⬆️ <@${x.discordId}> ${x.niceName}: ${x.rankKey} ← ${x.nextRank} (${x.daysInRank} ימים)`).join("\n") : "אין כרגע חברי צוות שזכאים לקידום.";
 }
 
 async function promoHistory(discordId: string): Promise<Reply> {

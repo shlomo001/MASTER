@@ -1,9 +1,9 @@
 import { prisma, type WarningType } from "@ng/db";
 import { audit } from "./audit.js";
-import { formatDate } from "./dates.js";
+import { when } from "./notice.js";
 import { notifyOnce } from "./notifications.js";
 import { assertCanActOn } from "./permissions.js";
-import { computeScore, warningWeight } from "./score.js";
+import { computeScore, SCORE_LABELS, warningWeight } from "./score.js";
 import { getSettings } from "./settings.js";
 import { NgError, type Actor, type DiscordGateway } from "./types.js";
 
@@ -32,18 +32,36 @@ export async function giveWarning(actor: Actor, input: GiveWarningInput, gw?: Di
   await audit(actor, "warn.give", input.discordId, { number: warning.number, type, reason: input.reason, expiresAt });
 
   if (gw && settings.dm.warnGiven) {
-    const ok = await gw.dm(
-      input.discordId,
-      `קיבלת אזהרה (${typeLabel(type)}): ${input.reason}` +
-        (expiresAt ? `\nהאזהרה תרד ב-${formatDate(expiresAt)}` : ""),
-    );
-    if (!ok) await gw.alert(`לא הצלחתי לשלוח DM על אזהרה אל <@${input.discordId}>`);
+    const ok = await gw.dm(input.discordId, {
+      tone: "warning",
+      title: "⚠️ נרשמה לך אזהרה",
+      description: "נרשמה לך אזהרה בצוות. אם יש לך שאלה לגביה, אפשר לפנות להנהלה.",
+      fields: [
+        { name: "סוג", value: typeLabel(type), inline: true },
+        { name: "בתוקף עד", value: expiresAt ? when(expiresAt) : "ללא תפוגה", inline: true },
+        { name: "סיבה", value: input.reason },
+      ],
+    });
+    if (!ok) {
+      await gw.alert({
+        tone: "warning",
+        title: "📭 לא ניתן לשלוח הודעה פרטית",
+        description: `ההודעה על האזהרה לא נמסרה ל-<@${input.discordId}>, כנראה כי ההודעות הפרטיות שלו חסומות. מומלץ לעדכן אותו ישירות.`,
+      });
+    }
   }
   const summary = await warningSummary(input.discordId);
   if (gw && summary.weight >= settings.alertWeightThreshold) {
-    await gw.alert(
-      `⚠️ <@${input.discordId}> הגיע לסף אזהרות (משקל ${summary.weight}, ציון ${summary.score}). נדרשת החלטת הנהלה.`,
-    );
+    await gw.alert({
+      tone: "danger",
+      title: "🚨 הגעה לסף האזהרות",
+      description: `<@${input.discordId}> הגיע לסף האזהרות שנקבע. נדרשת החלטת הנהלה.`,
+      fields: [
+        { name: "משקל אזהרות", value: String(summary.weight), inline: true },
+        { name: "ציון", value: SCORE_LABELS[summary.score] ?? String(summary.score), inline: true },
+        { name: "אזהרות פעילות", value: String(summary.active.length), inline: true },
+      ],
+    });
   }
   return { warning, summary };
 }
@@ -58,7 +76,14 @@ export async function removeWarning(actor: Actor, warningId: string, why?: strin
   });
   await audit(actor, "warn.remove", w.staff.discordId, { number: w.number, type: w.type, reason: w.reason, why });
   const settings = await getSettings();
-  if (gw && settings.dm.warnRemoved) await gw.dm(w.staff.discordId, `אזהרה (${typeLabel(w.type)}) הוסרה ממך.`);
+  if (gw && settings.dm.warnRemoved) {
+    await gw.dm(w.staff.discordId, {
+      tone: "success",
+      title: "✅ אזהרה הוסרה",
+      description: "אחת האזהרות שלך הוסרה מהרישום.",
+      fields: [{ name: "סוג", value: typeLabel(w.type), inline: true }, { name: "האזהרה", value: w.reason }],
+    });
+  }
   return updated;
 }
 
@@ -88,7 +113,12 @@ export async function expireWarnings(gw?: DiscordGateway, now = new Date()) {
     });
     await audit({ id: "system", source: "SYSTEM" }, "warn.expire", w.staff.discordId, { number: w.number, type: w.type, reason: w.reason });
     if (gw && settings.dm.warnExpired) {
-      await gw.dm(w.staff.discordId, `האזהרה (${typeLabel(w.type)}) שלך ירדה אוטומטית.`);
+      await gw.dm(w.staff.discordId, {
+        tone: "success",
+        title: "⌛ תוקף אזהרה הסתיים",
+        description: "תוקף האזהרה הסתיים, והיא הוסרה מהרישום שלך אוטומטית.",
+        fields: [{ name: "סוג", value: typeLabel(w.type), inline: true }, { name: "האזהרה", value: w.reason }],
+      });
     }
   }
   return due;
@@ -105,7 +135,16 @@ export async function remindExpiring(gw: DiscordGateway, now = new Date()) {
   let sent = 0;
   for (const w of soon) {
     if (!(await notifyOnce(`warn-expiring:${w.id}`))) continue;
-    await gw.alert(`⏳ אזהרה של <@${w.staff.discordId}> (${typeLabel(w.type)}) יורדת ב-${formatDate(w.expiresAt!)}`);
+    await gw.alert({
+      tone: "info",
+      title: "⏳ אזהרה עומדת לפוג",
+      description: `האזהרה של <@${w.staff.discordId}> תפוג בקרוב ותוסר אוטומטית.`,
+      fields: [
+        { name: "סוג", value: typeLabel(w.type), inline: true },
+        { name: "פוקעת", value: when(w.expiresAt!), inline: true },
+        { name: "האזהרה", value: w.reason },
+      ],
+    });
     sent++;
   }
   return sent;

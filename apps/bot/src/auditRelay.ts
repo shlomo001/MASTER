@@ -2,6 +2,7 @@ import { EmbedBuilder, type Client } from "discord.js";
 import { prisma, type AuditLog } from "@ng/db";
 import { formatDate, getSettings, routeAudit, typeLabel, type LogKind } from "@ng/core";
 import { reportError } from "./errors.js";
+import { decorate } from "./brand.js";
 
 const INTERVAL_MS = 5_000;
 const BATCH = 20;
@@ -157,10 +158,10 @@ async function buildEmbed(row: AuditLog, kind: LogKind, rankName: Record<string,
   }
 
   const embed = new EmbedBuilder().setColor(COLORS[kind]).setTitle(title.replace(/\s+/g, " ").trim()).setTimestamp(row.createdAt);
-  if (target) embed.setDescription(`<@${target}>${staff ? ` · ${staff.niceName}` : ""}`);
+  if (target) embed.setDescription(`**חבר צוות:** <@${target}>${staff ? ` · ${staff.niceName}` : ""}`);
   else if (row.target) embed.setDescription(/^\d{17,20}$/.test(row.target) ? `<#${row.target}>` : row.target);
   embed.addFields(...fields.map((f) => ({ ...f, value: f.value.slice(0, 1024) || "-" })));
   const actor = row.actor === "system" || row.actor === "cli" ? "אוטומטי" : `<@${row.actor}>`;
   embed.addFields({ name: "בוצע על ידי", value: `${actor} · ${SOURCE[row.source] ?? row.source}`, inline: false });
-  return embed;
+  return decorate(embed);
 }

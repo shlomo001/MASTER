@@ -2,7 +2,8 @@ import {
   ChannelType, OverwriteType, PermissionFlagsBits, type Client, type Guild, type GuildMember, type TextChannel,
 } from "discord.js";
 import { prisma } from "@ng/db";
-import { buildChannelName, buildNickname, getSettings, type DiscordGateway, type SyncResult } from "@ng/core";
+import { buildChannelName, buildNickname, getSettings, noticeText, type DiscordGateway, type Notice, type SyncResult } from "@ng/core";
+import { toPayload } from "./brand.js";
 import { env } from "./env.js";
 import { findPersonalChannel } from "./detect.js";
 import { memberLock, selfRoleChanges } from "./lock.js";
@@ -11,28 +12,28 @@ import { reportError } from "./errors.js";
 export function createGateway(client: Client): DiscordGateway & { guild(): Promise<Guild> } {
   const guild = () => client.guilds.fetch(env.guildId());
 
-  async function sendTo(channelId: string, text: string) {
-    if (!channelId) return console.warn("[gateway] channel id not configured, message dropped:", text);
+  async function sendTo(channelId: string, m: string | Notice) {
+    if (!channelId) return console.warn("[gateway] channel id not configured, message dropped:", noticeText(m));
     const ch = await client.channels.fetch(channelId).catch(() => null);
-    if (ch?.isTextBased() && "send" in ch) await ch.send({ content: text, allowedMentions: { parse: [] } });
+    if (ch?.isTextBased() && "send" in ch) await ch.send({ ...toPayload(m), allowedMentions: { parse: [] } });
   }
 
   return {
     guild,
 
-    async dm(discordId, text) {
-      if (env.dryRun()) return console.log(`[dry-run] DM ${discordId}: ${text}`), true;
+    async dm(discordId, m) {
+      if (env.dryRun()) return console.log(`[dry-run] DM ${discordId}: ${noticeText(m)}`), true;
       try {
         const user = await client.users.fetch(discordId);
-        await user.send(text);
+        await user.send(toPayload(m));
         return true;
       } catch {
         return false;
       }
     },
 
-    alert: (text) => (env.dryRun() ? Promise.resolve(console.log("[dry-run] alert:", text)) : sendTo(env.alertChannelId(), text)),
-    report: (text) => (env.dryRun() ? Promise.resolve(console.log("[dry-run] report:", text)) : sendTo(env.reportChannelId(), text)),
+    alert: (m) => (env.dryRun() ? Promise.resolve(console.log("[dry-run] alert:", noticeText(m))) : sendTo(env.alertChannelId(), m)),
+    report: (m) => (env.dryRun() ? Promise.resolve(console.log("[dry-run] report:", noticeText(m))) : sendTo(env.reportChannelId(), m)),
 
     // נעול לפי אדם: קריאה שנייה מחכה לראשונה וקוראת את המצב המעודכן (למשל החדר שכבר נפתח)
     syncMember: (discordId) => memberLock.run(discordId, async () => {

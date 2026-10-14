@@ -2,6 +2,7 @@ import { prisma } from "@ng/db";
 import { audit } from "./audit.js";
 import { notifyOnce } from "./notifications.js";
 import { daysInclusive, endOfIsraelDay, formatDayIL, startOfIsraelDay } from "./dates.js";
+import { day } from "./notice.js";
 import { NgError, type Actor, type DiscordGateway } from "./types.js";
 
 const DAY = 86_400_000;
@@ -42,7 +43,11 @@ export async function endLeave(actor: Actor, discordId: string, gw?: DiscordGate
   if (res.count) {
     await audit(actor, "leave.end", discordId);
     if (m.status === "ON_LEAVE") await prisma.staffMember.update({ where: { id: m.id }, data: { status: "ACTIVE" } });
-    await gw?.dm(discordId, "🔙 החופשה שלך הסתיימה. ברוך שובך!");
+    await gw?.dm(discordId, {
+      tone: "info",
+      title: "🔙 החופשה הסתיימה",
+      description: "החופשה שלך הסתיימה. שמחים לראות אותך שוב בצוות!",
+    });
   }
   return res.count;
 }
@@ -78,7 +83,12 @@ export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
     }
     if (await notifyOnce(`leave-start:${l.id}`)) {
       await audit(SYSTEM, "leave.start", l.staff.discordId, { fromDate: l.fromDate, toDate: l.toDate });
-      await gw?.dm(l.staff.discordId, `🏖️ החופשה שלך התחילה, עד ${formatDayIL(l.toDate)}. בזמן החופשה אתה נחשב פעיל.`);
+      await gw?.dm(l.staff.discordId, {
+        tone: "info",
+        title: "🏖️ החופשה שלך התחילה",
+        description: "החופשה נכנסה לתוקף. במהלך החופשה הפעילות שלך נחשבת תקינה. חופשה נעימה!",
+        fields: [{ name: "עד", value: day(l.toDate), inline: true }],
+      });
       started++;
     }
   }
@@ -91,7 +101,11 @@ export async function syncLeaveStatuses(gw?: DiscordGateway, now = new Date()) {
   for (const l of ended) {
     if (await notifyOnce(`leave-ended:${l.id}`)) {
       await audit(SYSTEM, "leave.expire", l.staff.discordId, { fromDate: l.fromDate, toDate: l.toDate });
-      await gw?.dm(l.staff.discordId, "🔙 החופשה שלך הסתיימה. ברוך שובך!");
+      await gw?.dm(l.staff.discordId, {
+      tone: "info",
+      title: "🔙 החופשה הסתיימה",
+      description: "החופשה שלך הסתיימה. שמחים לראות אותך שוב בצוות!",
+    });
       finished++;
     }
   }
@@ -159,13 +173,27 @@ export async function decideLeaveRequest(
   });
   const updated = await prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
   if (!count) throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[updated.status]}`, "CONFLICT");
-  const when = `${formatDayIL(req.fromDate)} עד ${formatDayIL(req.toDate)}`;
+  const dates = [
+    { name: "מספר בקשה", value: `#${req.number}`, inline: true },
+    { name: "מתאריך", value: day(req.fromDate), inline: true },
+    { name: "עד", value: day(req.toDate), inline: true },
+  ];
   if (approve) {
     await addLeave(actor, req.staff.discordId, req.fromDate, req.toDate, req.reason, gw);
-    await gw?.dm(req.staff.discordId, `✅ בקשת החופשה #${req.number} (${when}) אושרה.`);
+    await gw?.dm(req.staff.discordId, {
+      tone: "success",
+      title: "✅ בקשת החופשה אושרה",
+      description: "בקשת החופשה שלך אושרה על ידי ההנהלה. הסטטוס שלך יתעדכן אוטומטית ביום תחילת החופשה.",
+      fields: dates,
+    });
   } else {
     await audit(actor, "leave.deny", req.staff.discordId, { number: req.number, fromDate: req.fromDate, toDate: req.toDate, reason: req.reason, denyReason });
-    await gw?.dm(req.staff.discordId, `❌ בקשת החופשה #${req.number} (${when}) נדחתה.${denyReason ? `\nסיבה: ${denyReason}` : ""}`);
+    await gw?.dm(req.staff.discordId, {
+      tone: "danger",
+      title: "❌ בקשת החופשה נדחתה",
+      description: "בקשת החופשה שלך לא אושרה. לשאלות אפשר לפנות להנהלה.",
+      fields: [...dates, ...(denyReason ? [{ name: "סיבת הדחייה", value: denyReason }] : [])],
+    });
   }
   return updated;
 }

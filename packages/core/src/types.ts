@@ -1,4 +1,5 @@
 import type { Source } from "@ng/db";
+import type { Notice } from "./notice.js";
 
 export interface Actor {
   id: string; // discord id של המבצע
@@ -9,12 +10,12 @@ export interface Actor {
 export interface DiscordGateway {
   /** מחיל כינוי + רול דרגה + חדר אישי לפי מצב ה-DB. */
   syncMember(discordId: string): Promise<SyncResult>;
-  /** שולח הודעה פרטית. מחזיר false אם חסומה. */
-  dm(discordId: string, text: string): Promise<boolean>;
+  /** שולח הודעה פרטית (כרטיס מעוצב). מחזיר false אם חסומה. */
+  dm(discordId: string, message: string | Notice): Promise<boolean>;
   /** שולח הודעה לערוץ התראות הנהלה. */
-  alert(text: string): Promise<void>;
+  alert(message: string | Notice): Promise<void>;
   /** שולח לערוץ הדוחות. */
-  report(text: string): Promise<void>;
+  report(message: string | Notice): Promise<void>;
 }
 
 export interface SyncResult {

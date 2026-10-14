@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCommandData, helpCmd } from "../src/commands.js";
 import { leavePanelMessage } from "../src/leaveRequests.js";
+import { decorate } from "../src/brand.js";
 
 type Opt = { name: string; options?: Opt[]; choices?: { name: string; value: string }[] };
 
@@ -43,7 +44,8 @@ describe("command data", () => {
 
   it("help fits in one Discord message (6000 chars across embeds, 4096 per description)", () => {
     const { embeds } = helpCmd() as { embeds: { toJSON(): { title?: string; description?: string; footer?: { text: string } } }[] };
-    const parts = embeds.map((e) => e.toJSON());
+    // כמו שנשלח בפועל: עם הלוגו, החתימה והשעה
+    const parts = embeds.map((e) => decorate(e as never).toJSON());
     for (const p of parts) expect(p.description!.length).toBeLessThanOrEqual(4096);
     const total = parts.reduce((n, p) => n + (p.title?.length ?? 0) + (p.description?.length ?? 0) + (p.footer?.text.length ?? 0), 0);
     expect(total).toBeLessThanOrEqual(6000);

@@ -4,7 +4,7 @@ import {
   addStaff, expireWarnings, giveWarning, removeWarning, seedRanks, setRank, warningSummary,
   eligibleForPromotion, updateSettings, setActivity, addLeave, removeStaff, remindExpiring, syncLeaveStatuses,
   endLeave, leaveRange, requestLeave, decideLeaveRequest, setNiceName, setNotSlot, addNote,
-  type Actor, type DiscordGateway,
+  noticeText, type Actor, type DiscordGateway, type Notice,
 } from "../src/index.js";
 
 const boss: Actor = { id: "boss", source: "WEB" };
@@ -14,8 +14,8 @@ const gw = (): DiscordGateway & { alerts: string[]; dms: string[] } => {
   return {
     alerts, dms,
     syncMember: vi.fn(async () => ({ notes: [] })),
-    dm: vi.fn(async (_id: string, t: string) => { dms.push(t); return true; }),
-    alert: vi.fn(async (t: string) => { alerts.push(t); }),
+    dm: vi.fn(async (_id: string, t: string | Notice) => { dms.push(noticeText(t)); return true; }),
+    alert: vi.fn(async (t: string | Notice) => { alerts.push(noticeText(t)); }),
     report: vi.fn(async () => {}),
   };
 };

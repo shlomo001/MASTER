@@ -3,7 +3,7 @@ import { prisma } from "@ng/db";
 import {
   activeBlacklist, addRankHold, addStaff, addToBlacklist, eligibleForPromotion, endOfIsraelDay, expireBlacklist,
   expireRankHolds, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, rankTimeline, resolveExpiry,
-  seedRanks, setActivity, setRank, type Actor, type DiscordGateway,
+  noticeText, seedRanks, setActivity, setRank, type Actor, type DiscordGateway, type Notice,
 } from "../src/index.js";
 
 const boss: Actor = { id: "boss", source: "DISCORD" };
@@ -13,7 +13,7 @@ const gw = (): DiscordGateway & { dms: string[] } => {
   return {
     dms,
     syncMember: vi.fn(async () => ({ notes: [] })),
-    dm: vi.fn(async (_id: string, t: string) => { dms.push(t); return true; }),
+    dm: vi.fn(async (_id: string, t: string | Notice) => { dms.push(noticeText(t)); return true; }),
     alert: vi.fn(async () => {}),
     report: vi.fn(async () => {}),
   };

@@ -4,11 +4,13 @@ import {
 } from "discord.js";
 import { prisma } from "@ng/db";
 import {
-  activeBlacklist, addStaff, audit, extractNiceName, formatDate, getSettings, NgError, setRank, untilText, type Actor, type DiscordGateway,
+  activeBlacklist, addStaff, audit, day, extractNiceName, getSettings, NgError, setRank, untilText, type Actor, type DiscordGateway,
 } from "@ng/core";
 import { detectDates } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
 import { expelMember, removeRankRoles } from "./removal.js";
+import { brandEmbed, replyEmbed } from "./brand.js";
+import { EmbedBuilder } from "discord.js";
 
 /** כמה לחכות לפני שמחליטים שמי שאיבד רול דרגה באמת הוסר (ולא באמצע החלפת רול ידנית). */
 const REMOVAL_GRACE_MS = 15_000;
@@ -42,8 +44,17 @@ export async function onMemberUpdate(
       const bl = await activeBlacklist(newM.id);
       if (bl) {
         const ok = await removeRankRoles(newM, ranks.map((r) => r.roleId!), "staff bot: blacklisted");
-        await gw.alert(`⛔ <@${newM.id}> קיבל את הרול ${target.displayName}, אבל הוא ברשימה השחורה (#${bl.number}) ${untilText(bl.expiresAt)}. סיבה: ${bl.reason}\n`
-          + (ok ? "הרול הורד והוא לא נוסף לצוות." : "⚠️ לא הצלחתי להוריד את הרול (ראו ערוץ השגיאות)."));
+        await gw.alert({
+          tone: "danger",
+          title: "⛔ ניסיון צירוף של משתמש חסום",
+          description: `<@${newM.id}> קיבל את הרול **${target.displayName}**, אך הוא רשום ברשימה השחורה.`,
+          fields: [
+            { name: "רשומה", value: `#${bl.number}`, inline: true },
+            { name: "בתוקף", value: untilText(bl.expiresAt), inline: true },
+            { name: "סיבה", value: bl.reason },
+            { name: "טיפול", value: ok ? "הרול הוסר, והמשתמש לא צורף לצוות." : "⚠️ לא ניתן היה להסיר את הרול. הפרטים בערוץ השגיאות." },
+          ],
+        });
         return;
       }
       // הרול ניתן עכשיו: תאריך הדרגה = עכשיו. תאריך הכניסה = פתיחת החדר האישי אם כבר קיים.
@@ -53,7 +64,12 @@ export async function onMemberUpdate(
         discordId: newM.id, niceName, rankKey: target.key,
         joinedAt: dates.joinedAt, personalChannelId: dates.personalChannelId,
       }, gw);
-      await gw.alert(`🆕 <@${newM.id}> נוסף לצוות כ-${target.displayName} (זוהה לפי רול). כניסה: ${formatDate(member.joinedAt)}`);
+      await gw.alert({
+        tone: "success",
+        title: "🆕 צירוף לצוות",
+        description: `<@${newM.id}> צורף לצוות בדרגת **${target.displayName}**, לאחר שקיבל את רול הדרגה.`,
+        fields: [{ name: "תאריך כניסה", value: day(member.joinedAt), inline: true }],
+      });
     } else if (staff.rankKey !== target.key) {
       try {
         await setRank(SYSTEM, newM.id, target.key, gw, { skipPermission: true });
@@ -61,7 +77,12 @@ export async function onMemberUpdate(
         if (!(e instanceof NgError) || e.code !== "FORBIDDEN") throw e;
         // עיכוב דרגה: הסנכרון מחזיר את רול הדרגה שבמערכת
         await gw.syncMember(newM.id);
-        await gw.alert(`⏸️ <@${newM.id}> קיבל את הרול ${target.displayName}, אבל ${e.message}\nהרול הוחזר לדרגה הקודמת.`);
+        await gw.alert({
+          tone: "warning",
+          title: "⏸️ קידום נחסם",
+          description: `<@${newM.id}> קיבל את הרול **${target.displayName}**, אך הקידום שלו מעוכב.`,
+          fields: [{ name: "פרטי העיכוב", value: e.message }, { name: "טיפול", value: "הרול הוחזר לדרגה הקודמת." }],
+        });
         return;
       }
       await audit(SYSTEM, "role.detected", newM.id, { rank: target.key });
@@ -83,7 +104,12 @@ export async function onMemberUpdate(
     await audit(SYSTEM, "staff.remove", newM.id, { via: "role-removed" });
     // הוצאה מלאה גם כשהרול הורד ידנית: כל הרולים יורדים ו-Kick
     const notes = await expelMember(newM.guild, newM.id, "staff bot: rank role removed");
-    await gw.alert(`📤 <@${newM.id}> איבד את רול הדרגה${notes.length ? `. ⚠️ ${notes.join(" · ")}` : ", כל הרולים ירדו והוא הועף מהשרת."}`);
+    await gw.alert({
+      tone: "danger",
+      title: "📤 הסרה מהצוות",
+      description: `רול הדרגה של <@${newM.id}> הוסר, ולכן הוא הוסר מהצוות.`,
+      fields: [{ name: "טיפול", value: notes.length ? `⚠️ ${notes.join("\n")}` : "כל הרולים הוסרו, והמשתמש הוצא מהשרת." }],
+    });
     await promptChannelDecision(newM.client, newM.id);
   }
 }
@@ -102,7 +128,11 @@ export async function promptChannelDecision(client: Client, discordId: string) {
     new ButtonBuilder().setCustomId(`chan:keep:${discordId}`).setLabel("להשאיר").setStyle(ButtonStyle.Secondary),
   );
   await alert.send({
-    content: `📤 <@${discordId}> (${staff.niceName}) הוסר מהצוות.${hasCh ? `\nמה לעשות עם החדר האישי <#${staff.personalChannelId}>?` : "\nלא היה לו חדר אישי."}`,
+    embeds: [brandEmbed({
+      tone: "neutral",
+      title: "📁 חדר אישי של חבר צוות שהוסר",
+      description: `<@${discordId}> (**${staff.niceName}**) הוסר מהצוות.\n${hasCh ? `מה לעשות עם החדר האישי <#${staff.personalChannelId}>?` : "לחבר הצוות לא היה חדר אישי."}`,
+    })],
     components: [row], allowedMentions: { parse: [] },
   });
 }
@@ -112,7 +142,7 @@ export async function handleChannelButton(i: ButtonInteraction) {
   const manager = env.managerRoleId();
   const m = i.member as GuildMember | null;
   if (!manager || !m?.roles.cache.has(manager)) {
-    return i.reply({ content: "אין הרשאה.", flags: MessageFlags.Ephemeral });
+    return i.reply({ embeds: [replyEmbed("channel.decide", "❌ רק בעלי רול הניהול של הבוט יכולים להחליט על החדר.")], flags: MessageFlags.Ephemeral });
   }
   const staff = await prisma.staffMember.findUnique({ where: { discordId: discordId! } });
   const ch = staff?.personalChannelId ? await i.guild!.channels.fetch(staff.personalChannelId).catch(() => null) : null;
@@ -128,14 +158,18 @@ export async function handleChannelButton(i: ButtonInteraction) {
     } else if (action === "archive") {
       const cat = (await getSettings()).archiveCategoryId;
       if (!cat) {
-        return i.reply({ content: "לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).", flags: MessageFlags.Ephemeral });
+        return i.reply({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral });
       }
       if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
       result = "החדר הועבר לארכיון.";
     }
     await audit(actor, `channel.${action}`, discordId);
-    await i.update({ content: `${i.message.content}\n\n✅ ${result} (על ידי <@${i.user.id}>)`, components: [] });
+    // ההודעה נשארת, ומתווספת לה ההחלטה
+    const base = i.message.embeds[0]
+      ? EmbedBuilder.from(i.message.embeds[0])
+      : brandEmbed({ tone: "neutral", title: "📁 חדר אישי", description: i.message.content || "-" });
+    await i.update({ content: "", embeds: [base.setColor(0x57f287).addFields({ name: "✅ החלטה", value: `${result}\nעל ידי <@${i.user.id}>` })], components: [] });
   } catch (e) {
-    await i.reply({ content: `❌ ${(e as Error).message}`, flags: MessageFlags.Ephemeral });
+    await i.reply({ embeds: [replyEmbed("channel.decide", `❌ ${(e as Error).message}`)], flags: MessageFlags.Ephemeral });
   }
 }
