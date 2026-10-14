@@ -1,4 +1,4 @@
-import type { Guild } from "discord.js";
+import type { Guild, GuildMember } from "discord.js";
 import { env } from "./env.js";
 import { selfRoleChanges } from "./lock.js";
 import { reportError } from "./errors.js";
@@ -41,4 +41,22 @@ async function expelNow(guild: Guild, memberId: string, reason: string): Promise
     notes.push(`Kick: ${(e as Error).message}`);
   }
   return notes;
+}
+
+/** מוריד רולי דרגה, למשל ממי שברשימה השחורה וקיבל רול ידנית. */
+export async function removeRankRoles(member: GuildMember, roleIds: string[], reason: string): Promise<boolean> {
+  const have = roleIds.filter((id) => member.roles.cache.has(id));
+  if (!have.length) return true;
+  if (env.dryRun()) {
+    console.log(`[dry-run] would remove rank roles from ${member.id}`);
+    return true;
+  }
+  selfRoleChanges.mark(member.id);
+  try {
+    await member.roles.remove(have, reason);
+    return true;
+  } catch (e) {
+    await reportError(`הורדת רול דרגה · <@${member.id}>`, e);
+    return false;
+  }
 }

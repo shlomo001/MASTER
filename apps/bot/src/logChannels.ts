@@ -8,6 +8,7 @@ export const LOG_CHANNEL_NAMES: Record<LogKind, string> = {
   promote: "〔⬆️〕העלאות-בדרגה",
   demote: "〔⬇️〕הורדות-והסרות",
   warnings: "〔⚠️〕אזהרות",
+  blacklist: "〔⛔〕רשימה-שחורה",
   leaves: "〔🏖️〕חופשות",
   maintenance: "〔⚙️〕הגדרות-ותחזוקה",
   leaveRequests: "〔📝〕בקשות-חופשה",
@@ -15,7 +16,7 @@ export const LOG_CHANNEL_NAMES: Record<LogKind, string> = {
 
 export const LOG_KIND_LABELS: Record<LogKind, string> = {
   errors: "שגיאות", join: "הכנסות לצוות", promote: "העלאות בדרגה", demote: "הורדות והסרות",
-  warnings: "אזהרות", leaves: "חופשות", maintenance: "הגדרות ותחזוקה", leaveRequests: "בקשות חופשה",
+  warnings: "אזהרות", blacklist: "רשימה שחורה", leaves: "חופשות", maintenance: "הגדרות ותחזוקה", leaveRequests: "בקשות חופשה",
 };
 
 /**

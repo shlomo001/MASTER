@@ -1,6 +1,9 @@
 import { prisma, type Activity, type StaffMember } from "@ng/db";
 import { audit } from "./audit.js";
 import { assertCanActOn } from "./permissions.js";
+import { assertNotBlacklisted } from "./blacklist.js";
+import { activeRankHold } from "./rankHold.js";
+import { untilText } from "./duration.js";
 import { NgError, type Actor, type DiscordGateway, type SyncResult } from "./types.js";
 
 export interface AddStaffInput {
@@ -32,6 +35,8 @@ async function requireStaff(discordId: string) {
 
 export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordGateway) {
   await requireRank(input.rankKey);
+  // כל דרך כניסה לצוות (פקודה, ייבוא, רול, אתר) עוברת כאן
+  await assertNotBlacklisted(input.discordId);
   const existing = await prisma.staffMember.findUnique({ where: { discordId: input.discordId } });
   if (existing && existing.status !== "REMOVED") throw new NgError("האדם כבר בצוות", "CONFLICT");
   const now = new Date();
@@ -67,6 +72,11 @@ export async function setRank(
   const at = opts.at ?? new Date();
   const [member, rank] = await Promise.all([requireStaff(discordId), requireRank(rankKey)]);
   if (member.rankKey === rankKey) throw new NgError("האדם כבר בדרגה הזו", "CONFLICT");
+  // עיכוב דרגה חוסם רק העלאה. הורדה מותרת
+  if (rank.level > member.rank.level) {
+    const hold = await activeRankHold(member.id);
+    if (hold) throw new NgError(`הקידום של <@${discordId}> מעוכב (#${hold.number}) ${untilText(hold.expiresAt)}. סיבה: ${hold.reason}`, "FORBIDDEN");
+  }
   if (!opts.skipPermission) {
     await assertCanActOn(actor, discordId);
   }

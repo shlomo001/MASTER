@@ -1,0 +1,75 @@
+import { prisma } from "@ng/db";
+import { audit } from "./audit.js";
+import { activeWhere, daysLeft, untilText } from "./duration.js";
+import { notifyOnce } from "./notifications.js";
+import { assertCanActOn } from "./permissions.js";
+import { NgError, type Actor } from "./types.js";
+
+const DAY = 86_400_000;
+const SYSTEM: Actor = { id: "system", source: "SYSTEM" };
+
+/** הרשומה הפעילה של האדם ברשימה השחורה, או null. */
+export function activeBlacklist(discordId: string, now = new Date()) {
+  return prisma.blacklist.findFirst({ where: { discordId, ...activeWhere(now) }, orderBy: { createdAt: "desc" } });
+}
+
+/** חסימה מהצוות (לא מהשרת). expiresAt = null לתמיד. */
+export async function addToBlacklist(actor: Actor, discordId: string, reason: string, expiresAt: Date | null) {
+  await assertCanActOn(actor, discordId);
+  const cur = await activeBlacklist(discordId);
+  if (cur) throw new NgError(`<@${discordId}> כבר ברשימה השחורה (#${cur.number}) ${untilText(cur.expiresAt)}`, "CONFLICT");
+  const entry = await prisma.blacklist.create({ data: { discordId, reason, by: actor.id, expiresAt } });
+  await audit(actor, "blacklist.add", discordId, { number: entry.number, reason, expiresAt });
+  return entry;
+}
+
+/** הורדה מוקדמת (גם מחסימה לתמיד). הרשומה נשמרת עם מי הוריד ולמה. */
+export async function liftBlacklist(actor: Actor, discordId: string, why?: string) {
+  const cur = await activeBlacklist(discordId);
+  if (!cur) throw new NgError(`<@${discordId}> לא ברשימה השחורה`, "NOT_FOUND");
+  const updated = await prisma.blacklist.update({
+    where: { id: cur.id },
+    data: { liftedAt: new Date(), liftedBy: actor.id, liftWhy: why },
+  });
+  await audit(actor, "blacklist.lift", discordId, { number: cur.number, reason: cur.reason, why });
+  return updated;
+}
+
+/** נקרא לפני כל כניסה לצוות. */
+export async function assertNotBlacklisted(discordId: string) {
+  const cur = await activeBlacklist(discordId);
+  if (cur) {
+    throw new NgError(`<@${discordId}> ברשימה השחורה (#${cur.number}) ${untilText(cur.expiresAt)}. סיבה: ${cur.reason}`, "FORBIDDEN");
+  }
+}
+
+/** טבלת הרשימה השחורה: פעילים בלבד, מי שנגמר לו ראשון למעלה, לתמיד בסוף. */
+export async function listBlacklist(now = new Date()) {
+  const rows = await prisma.blacklist.findMany({
+    where: activeWhere(now),
+    orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+  });
+  const staff = await prisma.staffMember.findMany({
+    where: { discordId: { in: rows.map((r) => r.discordId) } },
+    select: { discordId: true, niceName: true },
+  });
+  const names = new Map(staff.map((s) => [s.discordId, s.niceName]));
+  return rows.map((r) => ({
+    id: r.id, number: r.number, discordId: r.discordId, niceName: names.get(r.discordId) ?? null,
+    reason: r.reason, by: r.by, createdAt: r.createdAt, expiresAt: r.expiresAt, daysLeft: daysLeft(r.expiresAt, now),
+  }));
+}
+
+/** חסימות שהזמן שלהן נגמר: נרשמות ללוג פעם אחת. נקרא מהמתזמן. */
+export async function expireBlacklist(now = new Date()) {
+  const ended = await prisma.blacklist.findMany({
+    where: { liftedAt: null, expiresAt: { lte: now, gte: new Date(+now - 7 * DAY) } },
+  });
+  let n = 0;
+  for (const e of ended) {
+    if (!(await notifyOnce(`blacklist-expire:${e.id}`))) continue;
+    await audit(SYSTEM, "blacklist.expire", e.discordId, { number: e.number, reason: e.reason });
+    n++;
+  }
+  return n;
+}

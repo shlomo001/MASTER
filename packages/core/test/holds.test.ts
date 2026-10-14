@@ -1,0 +1,178 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@ng/db";
+import {
+  activeBlacklist, addRankHold, addStaff, addToBlacklist, eligibleForPromotion, endOfIsraelDay, expireBlacklist,
+  expireRankHolds, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, rankTimeline, resolveExpiry,
+  seedRanks, setActivity, setRank, type Actor, type DiscordGateway,
+} from "../src/index.js";
+
+const boss: Actor = { id: "boss", source: "DISCORD" };
+const DAY = 86_400_000;
+const gw = (): DiscordGateway & { dms: string[] } => {
+  const dms: string[] = [];
+  return {
+    dms,
+    syncMember: vi.fn(async () => ({ notes: [] })),
+    dm: vi.fn(async (_id: string, t: string) => { dms.push(t); return true; }),
+    alert: vi.fn(async () => {}),
+    report: vi.fn(async () => {}),
+  };
+};
+
+async function reset() {
+  await prisma.blacklist.deleteMany();
+  await prisma.auditLog.deleteMany();
+  await prisma.notificationLog.deleteMany();
+  await prisma.staffMember.deleteMany();
+  await prisma.setting.deleteMany();
+  await seedRanks();
+}
+beforeEach(reset);
+afterAll(async () => { await reset(); await prisma.$disconnect(); });
+
+describe("resolveExpiry", () => {
+  const now = new Date("2026-10-14T10:00:00Z");
+  it("fixed durations", () => {
+    expect(resolveExpiry({ duration: "week" }, now)).toEqual(new Date(+now + 7 * DAY));
+    expect(resolveExpiry({ duration: "2weeks" }, now)).toEqual(new Date(+now + 14 * DAY));
+    expect(resolveExpiry({ duration: "month" }, now)).toEqual(new Date(+now + 30 * DAY));
+    expect(resolveExpiry({ duration: "3months" }, now)).toEqual(new Date(+now + 90 * DAY));
+  });
+  it("forever = null", () => expect(resolveExpiry({ duration: "forever" }, now)).toBeNull());
+  it("custom days or until a date (end of that day in Israel)", () => {
+    expect(resolveExpiry({ duration: "custom", days: 10 }, now)).toEqual(new Date(+now + 10 * DAY));
+    const until = new Date("2026-11-01T12:00:00Z");
+    expect(resolveExpiry({ duration: "custom", until }, now)).toEqual(endOfIsraelDay(until));
+    // days / until גוברים גם בלי לבחור custom
+    expect(resolveExpiry({ duration: "week", days: 3 }, now)).toEqual(new Date(+now + 3 * DAY));
+  });
+  it("custom without days or date, or a past date, is an error", () => {
+    expect(() => resolveExpiry({ duration: "custom" }, now)).toThrow(/days|until/);
+    expect(() => resolveExpiry({ duration: "custom", until: new Date("2026-10-01T12:00:00Z") }, now)).toThrow(/עבר/);
+  });
+});
+
+describe("blacklist", () => {
+  it("blocks joining the staff until lifted, keeps the record", async () => {
+    await addToBlacklist(boss, "x", "התנהגות", resolveExpiry({ duration: "week" }));
+    await expect(addStaff(boss, { discordId: "x", niceName: "X", rankKey: "helper" })).rejects.toThrow(/רשימה השחורה/);
+    await liftBlacklist(boss, "x", "טעות");
+    await expect(addStaff(boss, { discordId: "x", niceName: "X", rankKey: "helper" })).resolves.toBeTruthy();
+    const row = await prisma.blacklist.findFirst({ where: { discordId: "x" } });
+    expect(row).toMatchObject({ liftedBy: "boss", liftWhy: "טעות" });
+    const actions = (await prisma.auditLog.findMany({ where: { target: "x" } })).map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(["blacklist.add", "blacklist.lift"]));
+  });
+
+  it("forever can be lifted too", async () => {
+    await addToBlacklist(boss, "x", "r", null);
+    expect(await activeBlacklist("x")).toMatchObject({ expiresAt: null });
+    await liftBlacklist(boss, "x");
+    expect(await activeBlacklist("x")).toBeNull();
+  });
+
+  it("one active entry per person; lifting when not blacklisted is an error", async () => {
+    await addToBlacklist(boss, "x", "r", null);
+    await expect(addToBlacklist(boss, "x", "r2", null)).rejects.toThrow(/כבר/);
+    await expect(liftBlacklist(boss, "y")).rejects.toThrow(/לא ברשימה/);
+  });
+
+  it("expired entry stops blocking; expiry is logged once", async () => {
+    await prisma.blacklist.create({ data: { discordId: "x", reason: "r", by: "boss", expiresAt: new Date(Date.now() - 1000) } });
+    expect(await activeBlacklist("x")).toBeNull();
+    expect(await expireBlacklist()).toBe(1);
+    expect(await expireBlacklist()).toBe(0);
+    await expect(addStaff(boss, { discordId: "x", niceName: "X", rankKey: "helper" })).resolves.toBeTruthy();
+  });
+
+  it("list shows only active entries, soonest end first, forever last", async () => {
+    await addToBlacklist(boss, "a", "r", null);
+    await addToBlacklist(boss, "b", "r", new Date(Date.now() + 2 * DAY));
+    await addToBlacklist(boss, "c", "r", new Date(Date.now() + DAY));
+    await addToBlacklist(boss, "d", "r", null);
+    await liftBlacklist(boss, "d");
+    const rows = await listBlacklist();
+    expect(rows.map((e) => e.discordId)).toEqual(["c", "b", "a"]);
+    // טבלה עם זמנים: מתי, עד מתי, כמה נשאר, מי ולמה
+    expect(rows[0]).toMatchObject({ reason: "r", by: "boss", daysLeft: 1 });
+    expect(rows[0]!.createdAt).toBeInstanceOf(Date);
+    expect(rows[2]).toMatchObject({ expiresAt: null, daysLeft: null });
+  });
+});
+
+describe("rank hold", () => {
+  async function eligibleMod() {
+    await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "moderator", activity: "ACTIVE", rankSince: new Date(Date.now() - 40 * DAY) });
+  }
+
+  it("held member is not eligible and can't be promoted; demotion allowed; lift restores", async () => {
+    const g = gw();
+    await eligibleMod();
+    expect(await eligibleForPromotion()).toHaveLength(1);
+
+    await addRankHold(boss, "u1", "חוסר בגרות", resolveExpiry({ duration: "2weeks" }), g);
+    expect(g.dms.at(-1)).toMatch(/מעוכב/);
+    expect(g.dms.at(-1)).toMatch(/חוסר בגרות/);
+    expect(await eligibleForPromotion()).toHaveLength(0);
+    await expect(setRank(boss, "u1", "admin")).rejects.toThrow(/מעוכב/);
+    await expect(setRank(boss, "u1", "helper")).resolves.toBeTruthy();
+
+    await liftRankHold(boss, "u1", "השתפר", g);
+    expect(g.dms.at(-1)).toMatch(/הוסר/);
+    await expect(setRank(boss, "u1", "admin")).resolves.toBeTruthy();
+  });
+
+  it("same-or-higher rank rule applies to adding and lifting", async () => {
+    await addStaff(boss, { discordId: "mod", niceName: "M", rankKey: "moderator" });
+    await addStaff(boss, { discordId: "adm", niceName: "A", rankKey: "admin" });
+    const mod: Actor = { id: "mod", source: "DISCORD" };
+    await expect(addRankHold(mod, "adm", "x", null)).rejects.toThrow(/הרשאה/);
+    await addRankHold(boss, "adm", "x", null);
+    await expect(liftRankHold(mod, "adm")).rejects.toThrow(/הרשאה/);
+  });
+
+  it("one active hold; lifting without a hold is an error", async () => {
+    await eligibleMod();
+    await addRankHold(boss, "u1", "x", null);
+    await expect(addRankHold(boss, "u1", "y", null)).rejects.toThrow(/כבר/);
+    await liftRankHold(boss, "u1");
+    await expect(liftRankHold(boss, "u1")).rejects.toThrow(/אין/);
+  });
+
+  it("expired hold: logged and DM once, eligible again", async () => {
+    const g = gw();
+    await eligibleMod();
+    const m = await prisma.staffMember.findUniqueOrThrow({ where: { discordId: "u1" } });
+    await prisma.rankHold.create({ data: { staffId: m.id, reason: "r", by: "boss", expiresAt: new Date(Date.now() - 1000) } });
+    expect(await expireRankHolds(g)).toBe(1);
+    expect(await expireRankHolds(g)).toBe(0);
+    expect(g.dms.filter((d) => d.includes("הסתיים"))).toHaveLength(1);
+    expect(await eligibleForPromotion()).toHaveLength(1);
+  });
+
+  it("table of held members: remaining time, forever last", async () => {
+    await addStaff(boss, { discordId: "a", niceName: "A", rankKey: "helper" });
+    await addStaff(boss, { discordId: "b", niceName: "B", rankKey: "helper" });
+    await addRankHold(boss, "a", "r", null);
+    await addRankHold(boss, "b", "r", new Date(Date.now() + 3 * DAY));
+    const rows = await listRankHolds();
+    expect(rows.map((r) => r.discordId)).toEqual(["b", "a"]);
+    expect(rows[0]).toMatchObject({ niceName: "B", rankName: "הלפר", daysLeft: 3 });
+    expect(rows[1]).toMatchObject({ expiresAt: null, daysLeft: null });
+  });
+});
+
+describe("rank timeline", () => {
+  it("time in each rank and what blocks the next promotion", async () => {
+    await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper", joinedAt: new Date(Date.now() - 100 * DAY), rankSince: new Date(Date.now() - 100 * DAY) });
+    await setRank(boss, "u1", "moderator", undefined, { at: new Date(Date.now() - 40 * DAY) });
+    await setActivity(boss, "u1", "ACTIVE");
+
+    const t = await rankTimeline("u1");
+    expect(t.segments.map((s) => [s.rankName, s.days, s.current])).toEqual([["הלפר", 60, false], ["מודרייטור", 40, true]]);
+    expect(t.promo).toMatchObject({ nextRankName: "אדמין", minDays: 30, daysLeft: 0, blockers: [] });
+
+    await addRankHold(boss, "u1", "בדיקה", null);
+    expect((await rankTimeline("u1")).promo.blockers.join(" ")).toMatch(/מעוכב/);
+  });
+});

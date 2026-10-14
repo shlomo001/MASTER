@@ -1,7 +1,9 @@
-import { prisma } from "@ng/db";
+import { prisma, type Source } from "@ng/db";
 import { warningWeight } from "./score.js";
 import { getSettings } from "./settings.js";
 import { isOnLeave } from "./leave.js";
+import { activeWhere, untilText } from "./duration.js";
+import { NgError } from "./types.js";
 
 const DAY = 86_400_000;
 
@@ -13,12 +15,12 @@ export interface PromoCandidate {
   nextRank: string;
 }
 
-/** זכאי לקידום: פעיל, לא בחופשה, לא "לא סלוט", אין אזהרות פעילות, עבר זמן מינימום, ויש דרגה גבוהה יותר. */
+/** זכאי לקידום: פעיל, לא בחופשה, לא "לא סלוט", אין אזהרות פעילות, אין עיכוב דרגה, עבר זמן מינימום, ויש דרגה גבוהה יותר. */
 export async function eligibleForPromotion(now = new Date()): Promise<PromoCandidate[]> {
   const [members, ranks, settings] = await Promise.all([
     prisma.staffMember.findMany({
       where: { status: "ACTIVE", notSlot: false, activity: "ACTIVE" },
-      include: { rank: true, warnings: { where: { active: true } } },
+      include: { rank: true, warnings: { where: { active: true } }, rankHolds: { where: activeWhere(now) } },
     }),
     prisma.rankConfig.findMany({ orderBy: { level: "asc" } }),
     getSettings(),
@@ -30,8 +32,78 @@ export async function eligibleForPromotion(now = new Date()): Promise<PromoCandi
     const days = Math.floor((now.getTime() - m.rankSince.getTime()) / DAY);
     if (days < m.rank.minDaysForPromo) continue;
     if (warningWeight(m.warnings, settings, now) > 0) continue;
+    if (m.rankHolds.length) continue;
     if (await isOnLeave(m.id, now)) continue;
     out.push({ discordId: m.discordId, niceName: m.niceName, rankKey: m.rankKey, daysInRank: days, nextRank: next.key });
   }
   return out;
+}
+
+export interface TimelineSegment {
+  rankKey: string;
+  rankName: string;
+  from: Date;
+  /** null = הדרגה הנוכחית */
+  to: Date | null;
+  days: number;
+  current: boolean;
+  by: string;
+  source: Source;
+}
+
+const ACTIVITY_LABEL = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" } as const;
+
+/** מעקב דרגה: כל הדרגות לאורך הזמן, כמה ימים בכל אחת, ומה עומד בין האדם לקידום הבא. */
+export async function rankTimeline(discordId: string, now = new Date()) {
+  const m = await prisma.staffMember.findUnique({
+    where: { discordId },
+    include: {
+      rank: true,
+      history: { orderBy: { changedAt: "asc" } },
+      warnings: { where: { active: true } },
+      rankHolds: { where: activeWhere(now), orderBy: { createdAt: "desc" } },
+    },
+  });
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  const [ranks, settings] = await Promise.all([prisma.rankConfig.findMany({ orderBy: { level: "asc" } }), getSettings()]);
+  const name = (key: string) => ranks.find((r) => r.key === key)?.displayName ?? key;
+
+  const segments: TimelineSegment[] = m.history.map((h, i) => {
+    const next = m.history[i + 1];
+    const to = next?.changedAt ?? null;
+    return {
+      rankKey: h.toRank, rankName: name(h.toRank), from: h.changedAt, to,
+      days: Math.floor((+(to ?? now) - +h.changedAt) / DAY), current: !next, by: h.by, source: h.source,
+    };
+  });
+
+  const next = ranks.find((r) => r.level > m.rank.level) ?? null;
+  const daysInRank = Math.floor((+now - +m.rankSince) / DAY);
+  const minDays = m.rank.minDaysForPromo;
+  const hold = m.rankHolds[0] ?? null;
+  const blockers: string[] = [];
+  if (m.status === "REMOVED") blockers.push("הוסר מהצוות");
+  if (m.notSlot) blockers.push("לא סלוט");
+  if (m.activity !== "ACTIVE") blockers.push(`פעילות: ${ACTIVITY_LABEL[m.activity]}`);
+  if (warningWeight(m.warnings, settings, now) > 0) blockers.push(`אזהרות פעילות: ${m.warnings.length}`);
+  if (await isOnLeave(m.id, now)) blockers.push("בחופשה");
+  if (hold) blockers.push(`הקידום מעוכב ${untilText(hold.expiresAt)} (${hold.reason})`);
+
+  return {
+    discordId: m.discordId,
+    niceName: m.niceName,
+    rankName: m.rank.displayName,
+    joinedAt: m.joinedAt,
+    segments,
+    hold,
+    promo: {
+      nextRankKey: next?.key ?? null,
+      nextRankName: next?.displayName ?? null,
+      minDays,
+      daysInRank,
+      daysLeft: Math.max(0, minDays - daysInRank),
+      eligibleAt: new Date(+m.rankSince + minDays * DAY),
+      blockers,
+    },
+  };
 }

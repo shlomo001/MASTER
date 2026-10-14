@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { reportError } from "./errors.js";
 import { prisma } from "@ng/db";
 import {
-  eligibleForPromotion, evaluateActivity, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
+  eligibleForPromotion, evaluateActivity, expireBlacklist, expireRankHolds, expireWarnings, listBlacklist, listRankHolds, untilText, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
   israelWeekdayHour, notifyOnce, type DiscordGateway,
 } from "@ng/core";
 
@@ -17,6 +17,11 @@ export function startScheduler(gw: DiscordGateway) {
   }), TZ);
   // כל שעה: חופשות שהגיעו לתאריך הסיום (נרשמות לערוץ החופשות)
   cron.schedule("15 * * * *", () => run("leaves", () => syncLeaveStatuses(gw)), TZ);
+  // כל שעה: רשימה שחורה ועיכובי דרגה שהזמן שלהם נגמר (לוג + הודעה פרטית)
+  cron.schedule("20 * * * *", () => run("holds", async () => {
+    await expireBlacklist();
+    await expireRankHolds(gw);
+  }), TZ);
   // כל יום ב-09:00: תזכורות על אזהרות שעומדות לרדת
   cron.schedule("0 9 * * *", () => run("remind", () => remindExpiring(gw)), TZ);
   // בדיקה שעתית אם הגיע זמן הדוח השבועי
@@ -38,7 +43,7 @@ const list = (xs: string[]) => (xs.length ? xs.join(", ") : "אין");
 
 export async function buildWeeklyReport(now = new Date()): Promise<string> {
   const weekAgo = new Date(+now - 7 * 86_400_000);
-  const [inactive, newMembers, expired, onLeave, promo] = await Promise.all([
+  const [inactive, newMembers, expired, onLeave, promo, holds, blacklist] = await Promise.all([
     prisma.staffMember.findMany({
       where: { status: "ACTIVE", notSlot: false, activity: "INACTIVE" },
       include: { rank: true }, orderBy: { rank: { level: "desc" } },
@@ -47,6 +52,8 @@ export async function buildWeeklyReport(now = new Date()): Promise<string> {
     prisma.warning.findMany({ where: { removeWhy: "expired", removedAt: { gte: weekAgo } }, include: { staff: true } }),
     prisma.leave.findMany({ where: { endedEarly: false, fromDate: { lte: now }, toDate: { gte: now } }, include: { staff: true } }),
     eligibleForPromotion(now),
+    listRankHolds(now),
+    listBlacklist(now),
   ]);
   const ev = await evaluateActivity({ id: "system", source: "SYSTEM" }, { update: false });
   const missing = ev.error
@@ -60,6 +67,8 @@ export async function buildWeeklyReport(now = new Date()): Promise<string> {
     `✅ אזהרות שפגו: ${list(expired.map((w) => `<@${w.staff.discordId}>`))}`,
     `🏖️ בחופשה: ${list(onLeave.map((l) => `<@${l.staff.discordId}>`))}`,
     `⬆️ זכאים לקידום: ${list(promo.map((p) => `<@${p.discordId}> (${p.daysInRank} ימים)`))}`,
+    `⏸️ קידום מעוכב (${holds.length}): ${list(holds.map((h) => `<@${h.discordId}> ${untilText(h.expiresAt)}`))}`,
+    `⛔ ברשימה השחורה: ${blacklist.length} (\`/blacklist list\`)`,
   ].join("\n");
 }
 

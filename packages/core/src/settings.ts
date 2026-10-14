@@ -12,7 +12,7 @@ export interface Settings {
   /** כמה ימים לפני תפוגה לשלוח תזכורת */
   expiryReminderDays: number;
   /** הפעלת/כיבוי התראות DM */
-  dm: { warnGiven: boolean; warnRemoved: boolean; warnExpired: boolean; rankChanged: boolean };
+  dm: { warnGiven: boolean; warnRemoved: boolean; warnExpired: boolean; rankChanged: boolean; rankHold: boolean };
   /** האם לחסום פעולה על מי שבדרגה שווה/גבוהה מהמבצע */
   blockSameOrHigherRank: boolean;
   /** יום בשבוע (0=ראשון) ושעה לשליחת הדוח השבועי */
@@ -38,7 +38,7 @@ export interface Settings {
 }
 
 /** leaveRequests: ערוץ בקשות החופשה (עם כפתורי אישור), לא יעד של לוגים */
-export const LOG_KINDS = ["errors", "join", "promote", "demote", "warnings", "leaves", "maintenance", "leaveRequests"] as const;
+export const LOG_KINDS = ["errors", "join", "promote", "demote", "warnings", "blacklist", "leaves", "maintenance", "leaveRequests"] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alertWeightThreshold: 3,
   scoreThresholds: { good: 1, fair: 2, bad: 3 },
   expiryReminderDays: 3,
-  dm: { warnGiven: true, warnRemoved: true, warnExpired: true, rankChanged: true },
+  dm: { warnGiven: true, warnRemoved: true, warnExpired: true, rankChanged: true, rankHold: true },
   blockSameOrHigherRank: true,
   weeklyReport: { enabled: true, day: 0, hour: 20 },
   archiveCategoryId: null,
@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   staffBaseRoleIds: [],
   activityChannelId: null,
   activityThresholds: { active: 100, partial: 70 },
-  logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, leaves: null, maintenance: null, leaveRequests: null },
+  logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
 };
 
 const KEY = "settings";

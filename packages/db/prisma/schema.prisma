@@ -83,6 +83,7 @@ model StaffMember {
   leaves      Leave[]
   leaveRequests LeaveRequest[]
   staffNotes  StaffNote[]
+  rankHolds   RankHold[]
 }
 
 model Warning {
@@ -219,4 +220,37 @@ model LeaveRequest {
   createdAt  DateTime           @default(now())
 
   @@index([status])
+}
+
+/** רשימה שחורה: חסום מלהיכנס לצוות (לא מהשרת). גם למי שלא בצוות. */
+model Blacklist {
+  id        String    @id @default(cuid())
+  number    Int       @unique @default(autoincrement()) // מספר קצר להצגה
+  discordId String
+  reason    String
+  by        String
+  createdAt DateTime  @default(now())
+  expiresAt DateTime? // null = לתמיד
+  liftedAt  DateTime? // הורד מוקדם
+  liftedBy  String?
+  liftWhy   String?
+
+  @@index([discordId])
+}
+
+/** עיכוב דרגה: אין קידום עד expiresAt. */
+model RankHold {
+  id        String      @id @default(cuid())
+  number    Int         @unique @default(autoincrement())
+  staffId   String
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  reason    String
+  by        String
+  createdAt DateTime    @default(now())
+  expiresAt DateTime? // null = לתמיד
+  liftedAt  DateTime?
+  liftedBy  String?
+  liftWhy   String?
+
+  @@index([staffId])
 }

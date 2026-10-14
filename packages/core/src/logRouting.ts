@@ -26,6 +26,8 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   switch (group) {
     case "channel": return "demote"; // מה נעשה בחדר של מי שהוסר
     case "warn": return "warnings";
+    case "blacklist": return "blacklist";
+    case "rankhold": return "promote"; // עיכוב דרגה, יחד עם ההעלאות
     case "leave": return "leaves";
     case "staff": // שם / פעילות / לא סלוט / הערה
     case "config":

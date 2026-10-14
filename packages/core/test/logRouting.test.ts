@@ -26,6 +26,12 @@ describe("routeAudit", () => {
       expect(r(a)).toBe("maintenance");
     }
   });
+  it("blacklist has its own channel", () => {
+    for (const a of ["blacklist.add", "blacklist.lift", "blacklist.expire"]) expect(r(a)).toBe("blacklist");
+  });
+  it("rank holds go with promotions", () => {
+    for (const a of ["rankhold.add", "rankhold.lift", "rankhold.expire"]) expect(r(a)).toBe("promote");
+  });
   it("duplicates are not posted", () => {
     expect(r("role.detected")).toBeNull();
     expect(r("activity.snapshot")).toBeNull();

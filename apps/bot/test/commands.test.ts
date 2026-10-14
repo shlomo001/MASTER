@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCommandData } from "../src/commands.js";
+import { buildCommandData, helpCmd } from "../src/commands.js";
 
 type Opt = { name: string; options?: Opt[]; choices?: { name: string; value: string }[] };
 
@@ -16,5 +16,27 @@ describe("command data", () => {
     expect(rankChoices(cmds, "staff", "add")).toEqual(expected);
     expect(rankChoices(cmds, "staff", "setrank")).toEqual(expected);
     expect(rankChoices(cmds, "config", "minimum")).toEqual(expected);
+  });
+
+  it("blacklist and rank hold commands with all durations, and early removal", () => {
+    const cmds = buildCommandData([{ key: "helper", displayName: "הלפר", level: 1 }]) as unknown as Opt[];
+    const subs = (cmd: string) => cmds.find((c) => c.name === cmd)!.options!.map((o) => o.name);
+    expect(subs("blacklist")).toEqual(["add", "remove", "list", "check"]);
+    expect(subs("rankhold")).toEqual(["add", "remove", "list"]);
+    expect(subs("promo")).toContain("track");
+    const durations = (cmd: string) =>
+      cmds.find((c) => c.name === cmd)!.options!.find((o) => o.name === "add")!.options!.find((o) => o.name === "duration")!.choices!.map((c) => c.value);
+    for (const c of ["blacklist", "rankhold"]) expect(durations(c)).toEqual(["week", "2weeks", "month", "3months", "forever", "custom"]);
+    // הסרה מהצוות יכולה גם לחסום
+    const remove = cmds.find((c) => c.name === "staff")!.options!.find((o) => o.name === "remove")!.options!.map((o) => o.name);
+    expect(remove).toContain("blacklist");
+  });
+
+  it("help fits in one Discord message (6000 chars across embeds, 4096 per description)", () => {
+    const { embeds } = helpCmd() as { embeds: { toJSON(): { title?: string; description?: string; footer?: { text: string } } }[] };
+    const parts = embeds.map((e) => e.toJSON());
+    for (const p of parts) expect(p.description!.length).toBeLessThanOrEqual(4096);
+    const total = parts.reduce((n, p) => n + (p.title?.length ?? 0) + (p.description?.length ?? 0) + (p.footer?.text.length ?? 0), 0);
+    expect(total).toBeLessThanOrEqual(6000);
   });
 });

@@ -8,6 +8,7 @@ import {
   NgError, parseLooseDate, removeStaff, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
   setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
   parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, leaveRange, requestLeave, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
+  activeBlacklist, activeWhere, addToBlacklist, DURATIONS, untilText,
 } from "@ng/core";
 import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
@@ -19,6 +20,8 @@ import { postLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
 import { setupCommand } from "./setup.js";
+import { expiryFrom, holdCommandBuilders, holdsAutocomplete, routeHolds } from "./holds.js";
+import { removeRankRoles } from "./removal.js";
 
 const ACTIVITY_CHOICES = [
   { name: "פעיל", value: "ACTIVE" },
@@ -57,7 +60,12 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
       .addStringOption((o) => o.setName("text").setDescription("הערה").setRequired(true)))
     .addSubcommand((s) => s.setName("remove").setDescription("הסרה מהצוות")
-      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))),
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("blacklist").setDescription("גם לחסום מחזרה לצוות, לכמה זמן").addChoices(
+        ...DURATIONS.map((d) => ({ name: d.name, value: d.value }))))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבת החסימה").setMaxLength(300))
+      .addIntegerOption((o) => o.setName("days").setDescription("חסימה מותאמת: מספר ימים").setMinValue(1))
+      .addStringOption((o) => o.setName("until").setDescription("חסימה מותאמת: עד תאריך, למשל 1.12.2026"))),
 
   new SlashCommandBuilder().setName("warn").setDescription("אזהרות")
     .addSubcommand((s) => s.setName("give").setDescription("מתן אזהרה")
@@ -93,7 +101,11 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
   new SlashCommandBuilder().setName("promo").setDescription("קידומים")
     .addSubcommand((s) => s.setName("eligible").setDescription("זכאים לקידום"))
     .addSubcommand((s) => s.setName("history").setDescription("היסטוריית דרגות")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true)))
+    .addSubcommand((s) => s.setName("track").setDescription("מעקב דרגה: זמן בכל דרגה ומה חוסם קידום")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))),
+
+  ...holdCommandBuilders(),
 
   new SlashCommandBuilder().setName("config").setDescription("הגדרות דרגות")
     .addSubcommand((s) => s.setName("show").setDescription("הצגת הגדרות הדרגות"))
@@ -230,11 +242,20 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       await addNote(actor, user!.id, i.options.getString("text")!);
       return "✅ ההערה נוספה.";
     case "staff.remove": {
+      // החסימה מחושבת לפני ההסרה, כדי שתאריך לא תקין לא ישאיר הסרה בלי חסימה
+      const blockFor = i.options.getString("blacklist");
+      const expiry = blockFor ? expiryFrom(i) : undefined;
+      // כבר חסום: לא מוסיפים שוב (שגיאה כאן הייתה עוצרת את ה-Kick אחרי שההסרה כבר נעשתה)
+      const already = blockFor ? await activeBlacklist(user!.id) : null;
       await removeStaff(actor, user!.id);
+      const blocked = already ?? (blockFor
+        ? await addToBlacklist(actor, user!.id, i.options.getString("reason") ?? "הוסר מהצוות", expiry!)
+        : null);
       // הוצאה מלאה: כל הרולים יורדים ו-Kick מהשרת
       const notes = await expelMember(i.guild!, user!.id, `staff bot: removed from staff by ${i.user.tag}`);
       await promptChannelDecision(i.client, user!.id);
       return `✅ <@${user!.id}> הוסר מהצוות${notes.length ? "" : ", כל הרולים ירדו והוא הועף מהשרת"}. נשלחה להנהלה שאלה מה לעשות עם החדר האישי.`
+        + (blocked ? `\n⛔ ${already ? "כבר היה ברשימה השחורה" : "נוסף לרשימה השחורה"} (#${blocked.number}) ${untilText(blocked.expiresAt)}.` : "")
         + (notes.length ? "\n⚠️ " + notes.join("\n⚠️ ") : "");
     }
     case "warn.give": {
@@ -356,6 +377,8 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
     case "status.null": return statusCmd(i);
     case "help.null": return helpCmd();
   }
+  const holds = await routeHolds(key, i, actor, gw);
+  if (holds !== null) return holds;
   throw new NgError("פקודה לא מוכרת");
 }
 
@@ -372,18 +395,21 @@ async function notifyRank(gw: DiscordGateway, id: string, from: string, to: stri
 async function staffList(rank: string | null, activity: string | null): Promise<Reply> {
   const members = await prisma.staffMember.findMany({
     where: { status: { not: "REMOVED" }, ...(rank ? { rankKey: rank } : {}), ...(activity ? { activity: activity as never } : {}) },
-    include: { rank: true }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }],
+    include: { rank: true, rankHolds: { where: activeWhere() } }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }],
   });
   if (!members.length) return "אין תוצאות.";
   const act: Record<string, string> = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" };
-  const lines = members.map((m) => `${act[m.activity]} <@${m.discordId}> ${m.niceName} · ${m.rank.displayName}${m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}${m.notSlot ? " · לא סלוט" : ""}${m.status === "ON_LEAVE" ? " · 🏖️ בחופשה" : ""}`);
+  const lines = members.map((m) => `${act[m.activity]} <@${m.discordId}> ${m.niceName} · ${m.rank.displayName}${m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}${m.notSlot ? " · לא סלוט" : ""}${m.status === "ON_LEAVE" ? " · 🏖️ בחופשה" : ""}${m.rankHolds.length ? " · ⏸️ קידום מעוכב" : ""}`);
   return { embeds: [new EmbedBuilder().setTitle(`צוות (${members.length})`).setDescription(lines.join("\n").slice(0, 4000))] };
 }
 
 async function staffView(discordId: string): Promise<Reply> {
   const m = await prisma.staffMember.findUnique({
     where: { discordId },
-    include: { rank: true, staffNotes: { orderBy: { createdAt: "desc" }, take: 3 }, history: { orderBy: { changedAt: "desc" }, take: 5 } },
+    include: {
+      rank: true, staffNotes: { orderBy: { createdAt: "desc" }, take: 3 }, history: { orderBy: { changedAt: "desc" }, take: 5 },
+      rankHolds: { where: activeWhere(), take: 1 },
+    },
   });
   if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
   const [w, nums, leave] = await Promise.all([
@@ -406,6 +432,7 @@ async function staffView(discordId: string): Promise<Reply> {
       { name: "כניסה", value: formatDate(m.joinedAt), inline: true },
       { name: "השבוע (טבלה אחרונה)", value: numbersText, inline: false },
       { name: "סטטוס", value: statusText + (m.notSlot ? ` · לא סלוט${m.notSlotReason ? ` (${m.notSlotReason})` : ""}` : ""), inline: false },
+      ...(m.rankHolds[0] ? [{ name: "⏸️ קידום מעוכב", value: `#${m.rankHolds[0].number} ${untilText(m.rankHolds[0].expiresAt)} · ${m.rankHolds[0].reason}`, inline: false }] : []),
       { name: "דרגות", value: m.history.map((h) => `${formatDate(h.changedAt)}: ${h.fromRank ?? "-"} ← ${h.toRank}`).join("\n") || "-" },
       { name: "הערות", value: m.staffNotes.map((n) => `• ${n.text}`).join("\n") || "-" },
     );
@@ -499,6 +526,13 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
       if (m.user.bot) continue;
       const rank = ranks.find((r) => m.roles.cache.has(r.roleId!));
       if (!rank || (known.has(m.id) && known.get(m.id) !== "REMOVED")) continue;
+      // ברשימה השחורה: לא מייבאים, ורול הדרגה יורד
+      const bl = await activeBlacklist(m.id);
+      if (bl) {
+        await removeRankRoles(m, ranks.map((r) => r.roleId!), "staff bot: blacklisted");
+        lines.push(`⛔ <@${m.id}> ברשימה השחורה (#${bl.number}) ${untilText(bl.expiresAt)}, לא יובא ורול הדרגה הורד`);
+        continue;
+      }
       const niceName = extractNiceName(m.displayName);
       const dates = await detectDates(m, rank, { live: false, niceName });
       const { member } = await addStaff({ id: "system", source: "DISCORD" }, {
@@ -563,7 +597,7 @@ async function statusCmd(i: ChatInputCommandInteraction): Promise<Reply> {
 }
 
 /** עזרה. מוצגת רק למי שיש לו את רול הגישה (נבדק ב-handleCommand) ורק לו (ephemeral). */
-function helpCmd(): Reply {
+export function helpCmd(): Reply {
   const section = (title: string, lines: [string, string][]) =>
     new EmbedBuilder().setTitle(title).setColor(0x5865f2)
       .setDescription(lines.map(([cmd, desc]) => `**\`${cmd}\`**\n${desc}`).join("\n\n"));
@@ -578,7 +612,7 @@ function helpCmd(): Reply {
         ["/staff activity user value", "עדכון פעילות: פעיל / פעיל חלקית / לא פעיל"],
         ["/staff notslot user value [reason]", "סימון \"לא סלוט\": הפעילות שלו לא נספרת בדוחות ובזכאות לקידום"],
         ["/staff note user text", "הוספת הערה פנימית"],
-        ["/staff remove user", "הסרה מהצוות: כל הרולים יורדים ו-Kick מהשרת (ההיסטוריה נשמרת). בלוגים יופיעו כפתורים: ארכוב / מחיקה / השארת החדר"],
+        ["/staff remove user [blacklist]", "אפשר גם לחסום מחזרה. הסרה מהצוות: כל הרולים יורדים ו-Kick מהשרת (ההיסטוריה נשמרת). בלוגים יופיעו כפתורים: ארכוב / מחיקה / השארת החדר"],
       ]),
       section("⚠️ אזהרות", [
         ["/warn give user reason [type] [days] [until]", "סוג: רגילה / כפולה (שווה 2) / לפני העפה (שווה 3).\n`days` = ימים עד שתרד (0 = לא יורדת), `until` = תאריך, למשל 1.12.2026. בלי שניהם: ברירת מחדל לפי סוג.\nבהגעה לסף נשלחת התראה לערוץ הלוגים"],
@@ -596,6 +630,13 @@ function helpCmd(): Reply {
         ["/activity import message", "קליטת טבלה מקישור להודעה. בדרך כלל לא צריך: Forward לערוץ הפעילות נקלט לבד"],
         ["/promo eligible", "זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בחופשה, לא \"לא סלוט\""],
         ["/promo history user", "היסטוריית דרגות"],
+        ["/promo track user", "מעקב דרגה: זמן בכל דרגה, מתי זכאי לקידום הבא ומה חוסם"],
+      ]),
+      section("⛔ רשימה שחורה ועיכוב דרגה", [
+        ["/blacklist add duration reason user|user_id", "חסימה מחזרה לצוות (לא מהשרת): שבוע, שבועיים, חודש, 3 חודשים, לתמיד, או `days`/`until`. מי שחסום ומקבל רול דרגה, הרול יורד"],
+        ["/blacklist remove · list · check", "הורדה (גם לפני הזמן), טבלה עם זמנים, בדיקת משתמש"],
+        ["/rankhold add user duration reason", "עיכוב קידום לאותם זמנים. הורדה בדרגה מותרת. נשלחת לו הודעה פרטית עם הסיבה"],
+        ["/rankhold remove · list", "הסרה (גם לפני הזמן), טבלת המעוכבים עם זמנים"],
       ]),
       section("⚙️ הגדרות ותחזוקה", [
         ["/config show", "הגדרות הדרגות: רול, קטגוריה, קידומת כינוי, סיומת חדר, ימים לקידום"],
@@ -617,6 +658,7 @@ function helpCmd(): Reply {
 /** רשימה נפתחת: האזהרות הפעילות של המשתמש שנבחר ב-/warn remove. */
 export async function handleAutocomplete(i: AutocompleteInteraction) {
   if (!isManager(i.member as GuildMember | null)) return i.respond([]);
+  if (await holdsAutocomplete(i)) return;
   if (i.commandName !== "warn" || i.options.getSubcommand(false) !== "remove") return i.respond([]);
   const userId = i.options.get("user")?.value as string | undefined;
   if (!userId) return i.respond([{ name: "קודם בחר משתמש", value: "none" }]);

@@ -3,10 +3,12 @@ import {
   type ButtonInteraction, type Client, type GuildMember, type PartialGuildMember,
 } from "discord.js";
 import { prisma } from "@ng/db";
-import { addStaff, audit, extractNiceName, formatDate, getSettings, setRank, type Actor, type DiscordGateway } from "@ng/core";
+import {
+  activeBlacklist, addStaff, audit, extractNiceName, formatDate, getSettings, NgError, setRank, untilText, type Actor, type DiscordGateway,
+} from "@ng/core";
 import { detectDates } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
-import { expelMember } from "./removal.js";
+import { expelMember, removeRankRoles } from "./removal.js";
 
 /** כמה לחכות לפני שמחליטים שמי שאיבד רול דרגה באמת הוסר (ולא באמצע החלפת רול ידנית). */
 const REMOVAL_GRACE_MS = 15_000;
@@ -36,6 +38,14 @@ export async function onMemberUpdate(
     const target = added[0]!; // הגבוהה ביותר מבין שנוספו
     if (env.dryRun()) return console.log(`[dry-run] ${newM.id} got rank role ${target.key}`);
     if (!staff || staff.status === "REMOVED") {
+      // ברשימה השחורה: לא נכנס לצוות, הרול יורד, ההנהלה מקבלת התראה
+      const bl = await activeBlacklist(newM.id);
+      if (bl) {
+        const ok = await removeRankRoles(newM, ranks.map((r) => r.roleId!), "staff bot: blacklisted");
+        await gw.alert(`⛔ <@${newM.id}> קיבל את הרול ${target.displayName}, אבל הוא ברשימה השחורה (#${bl.number}) ${untilText(bl.expiresAt)}. סיבה: ${bl.reason}\n`
+          + (ok ? "הרול הורד והוא לא נוסף לצוות." : "⚠️ לא הצלחתי להוריד את הרול (ראו ערוץ השגיאות)."));
+        return;
+      }
       // הרול ניתן עכשיו: תאריך הדרגה = עכשיו. תאריך הכניסה = פתיחת החדר האישי אם כבר קיים.
       const niceName = extractNiceName(newM.displayName);
       const dates = await detectDates(newM, target, { live: true, niceName });
@@ -45,7 +55,15 @@ export async function onMemberUpdate(
       }, gw);
       await gw.alert(`🆕 <@${newM.id}> נוסף לצוות כ-${target.displayName} (זוהה לפי רול). כניסה: ${formatDate(member.joinedAt)}`);
     } else if (staff.rankKey !== target.key) {
-      await setRank(SYSTEM, newM.id, target.key, gw, { skipPermission: true });
+      try {
+        await setRank(SYSTEM, newM.id, target.key, gw, { skipPermission: true });
+      } catch (e) {
+        if (!(e instanceof NgError) || e.code !== "FORBIDDEN") throw e;
+        // עיכוב דרגה: הסנכרון מחזיר את רול הדרגה שבמערכת
+        await gw.syncMember(newM.id);
+        await gw.alert(`⏸️ <@${newM.id}> קיבל את הרול ${target.displayName}, אבל ${e.message}\nהרול הוחזר לדרגה הקודמת.`);
+        return;
+      }
       await audit(SYSTEM, "role.detected", newM.id, { rank: target.key });
     } else {
       await gw.syncMember(newM.id);

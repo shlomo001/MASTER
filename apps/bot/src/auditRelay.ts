@@ -9,7 +9,7 @@ const MAX_TRIES = 5;
 
 const COLORS: Record<LogKind, number> = {
   errors: 0xed4245, join: 0x57f287, promote: 0x3ba55d, demote: 0xed4245,
-  warnings: 0xfee75c, leaves: 0x5865f2, maintenance: 0x99aab5, leaveRequests: 0x5865f2,
+  warnings: 0xfee75c, blacklist: 0x23272a, leaves: 0x5865f2, maintenance: 0x99aab5, leaveRequests: 0x5865f2,
 };
 
 const SOURCE: Record<string, string> = { DISCORD: "דיסקורד", WEB: "אתר", SYSTEM: "מערכת", IMPORT: "ייבוא" };
@@ -93,6 +93,32 @@ async function buildEmbed(row: AuditLog, kind: LogKind, rankName: Record<string,
     case "warn.expire":
       title = `⌛ אזהרה ${p.number ? `#${p.number}` : ""} ירדה (פג תוקף)`;
       fields.push({ name: "סוג", value: warnType(p.type), inline: true }, { name: "האזהרה", value: String(p.reason ?? "-") });
+      break;
+    case "blacklist.add":
+      title = `⛔ נוסף לרשימה השחורה #${p.number ?? ""}`;
+      fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true }, { name: "סיבה", value: String(p.reason ?? "-") });
+      break;
+    case "blacklist.lift":
+      title = `✅ הורד מהרשימה השחורה #${p.number ?? ""}`;
+      fields.push({ name: "החסימה", value: String(p.reason ?? "-") });
+      if (p.why) fields.push({ name: "סיבת ההורדה", value: String(p.why) });
+      break;
+    case "blacklist.expire":
+      title = `⌛ החסימה ברשימה השחורה הסתיימה #${p.number ?? ""}`;
+      fields.push({ name: "החסימה", value: String(p.reason ?? "-") });
+      break;
+    case "rankhold.add":
+      title = `⏸️ קידום עוכב #${p.number ?? ""}`;
+      fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true }, { name: "סיבה", value: String(p.reason ?? "-") });
+      break;
+    case "rankhold.lift":
+      title = `▶️ עיכוב קידום הוסר #${p.number ?? ""}`;
+      fields.push({ name: "העיכוב", value: String(p.reason ?? "-") });
+      if (p.why) fields.push({ name: "סיבת ההסרה", value: String(p.why) });
+      break;
+    case "rankhold.expire":
+      title = `⏯️ עיכוב קידום הסתיים #${p.number ?? ""}`;
+      fields.push({ name: "העיכוב", value: String(p.reason ?? "-") });
       break;
     case "leave.add":
       title = "🏖️ חופשה חדשה";
