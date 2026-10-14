@@ -1,6 +1,6 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
-  type ButtonInteraction, type Client, type GuildMember, type PartialGuildMember,
+  type ButtonInteraction, type Client, type Guild, type GuildMember, type PartialGuildMember,
 } from "discord.js";
 import { prisma } from "@ng/db";
 import {
@@ -137,6 +137,30 @@ export async function promptChannelDecision(client: Client, discordId: string) {
   }));
 }
 
+export type ChannelAction = "archive" | "delete" | "keep";
+
+/**
+ * ההחלטה על החדר האישי של מי שהוסר. משמש את הכפתורים בדיסקורד ואת האתר (דרך התור).
+ * מחזיר מה נעשה. זורק NgError אם אין קטגוריית ארכיון.
+ */
+export async function applyChannelDecision(guild: Guild, discordId: string, action: ChannelAction, actor: Actor): Promise<string> {
+  const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  const ch = staff?.personalChannelId ? await guild.channels.fetch(staff.personalChannelId).catch(() => null) : null;
+  let result = "החדר נשאר כמו שהוא.";
+  if (ch && action === "delete") {
+    await ch.delete("הוסר מהצוות");
+    await prisma.staffMember.update({ where: { id: staff!.id }, data: { personalChannelId: null } });
+    result = "החדר נמחק.";
+  } else if (ch && action === "archive") {
+    const cat = (await getSettings()).archiveCategoryId;
+    if (!cat) throw new NgError("לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).");
+    if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
+    result = "החדר הועבר לארכיון.";
+  }
+  await audit(actor, `channel.${action}`, discordId);
+  return result;
+}
+
 export async function handleChannelButton(i: ButtonInteraction) {
   const [, action, discordId] = i.customId.split(":");
   const manager = env.managerRoleId();
@@ -146,26 +170,8 @@ export async function handleChannelButton(i: ButtonInteraction) {
   }
   // אישור קבלה לדיסקורד לפני העבודה (מחיקה / העברת חדר לוקחות זמן)
   await i.deferUpdate();
-  const staff = await prisma.staffMember.findUnique({ where: { discordId: discordId! } });
-  const ch = staff?.personalChannelId ? await i.guild!.channels.fetch(staff.personalChannelId).catch(() => null) : null;
-  const actor: Actor = { id: i.user.id, source: "DISCORD" };
-  let result = "";
   try {
-    if (action === "keep" || !ch) {
-      result = "החדר נשאר כמו שהוא.";
-    } else if (action === "delete") {
-      await ch.delete("הוסר מהצוות");
-      await prisma.staffMember.update({ where: { id: staff!.id }, data: { personalChannelId: null } });
-      result = "החדר נמחק.";
-    } else if (action === "archive") {
-      const cat = (await getSettings()).archiveCategoryId;
-      if (!cat) {
-        return i.followUp(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral as const }));
-      }
-      if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
-      result = "החדר הועבר לארכיון.";
-    }
-    await audit(actor, `channel.${action}`, discordId);
+    const result = await applyChannelDecision(i.guild!, discordId!, action as ChannelAction, { id: i.user.id, source: "DISCORD" });
     // ההודעה נשארת, ומתווספת לה ההחלטה
     const base = i.message.embeds[0]
       ? EmbedBuilder.from(i.message.embeds[0])

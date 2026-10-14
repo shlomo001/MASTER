@@ -16,6 +16,7 @@ import {
 } from "./leaveRequests.js";
 import { holdInstanceLease } from "./instance.js";
 import { initBrand } from "./brand.js";
+import { startPendingActions } from "./pendingActions.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -34,6 +35,8 @@ client.once(Events.ClientReady, async (c) => {
   await c.guilds.fetch(env.guildId()).then((g) => g.members.fetch()).catch((e) => console.warn("member fetch failed", e.message));
   startScheduler(gw);
   startAuditRelay(c);
+  // פעולות שהאתר רשם בתור (סנכרון, הודעות פרטיות, הסרה וכו')
+  startPendingActions(c, gw);
 });
 
 client.on(Events.InteractionCreate, (i) => {

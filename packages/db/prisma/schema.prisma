@@ -257,3 +257,16 @@ model RankHold {
 
   @@index([staffId])
 }
+
+/** התחברות לאתר. נשמר רק hash של המזהה שבעוגייה, כך שגם מי שרואה את המסד לא יכול להתחבר. */
+model WebSession {
+  id         String   @id // sha256 של המזהה שבעוגייה
+  discordId  String
+  name       String // שם בדיסקורד, להצגה
+  avatar     String?
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+
+  @@index([discordId])
+}
