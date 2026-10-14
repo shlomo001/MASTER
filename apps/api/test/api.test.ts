@@ -92,6 +92,21 @@ describe("login and roles", () => {
   it("redirect address only from the allowed sites", async () => {
     const res = await app.request("/api/auth/login", { headers: { host: "evil.example.com" } });
     expect(new URL(res.headers.get("location")!).searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/auth/callback`);
+    const evil = await app.request(`/api/auth/login?site=${encodeURIComponent("https://evil.example.com")}`);
+    expect(new URL(evil.headers.get("location")!).searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/auth/callback`);
+  });
+
+  it("through Netlify (no site host in headers) the page names its site, and the callback uses the same one", async () => {
+    const DEV = "http://localhost:5173";
+    const viaProxy = { host: "ng.2-28-15-125.sslip.io" };
+    const login = await app.request(`/api/auth/login?back=/me&site=${encodeURIComponent(DEV)}`, { headers: viaProxy });
+    const to = new URL(login.headers.get("location")!);
+    expect(to.searchParams.get("redirect_uri")).toBe(`${DEV}/api/auth/callback`);
+    const oauthCookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    vi.mocked(discord.login).mockClear();
+    const cb = await app.request(`/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { headers: { ...viaProxy, cookie: oauthCookie } });
+    expect(cb.headers.get("location")).toBe("/me");
+    expect(discord.login).toHaveBeenCalledWith("c", `${DEV}/api/auth/callback`);
   });
 
   it("logout ends the session", async () => {

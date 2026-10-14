@@ -57,8 +57,13 @@ export function createApp(deps: Deps) {
 
   // ---------- התחברות עם דיסקורד ----------
 
-  /** הכתובת של האתר שממנו הגיעה הבקשה (אתר ראשי / dev / מקומי), מתוך הרשימה המותרת בלבד. */
-  const siteOrigin = (c: { req: { header(name: string): string | undefined } }) => {
+  /**
+   * הכתובת של האתר שממנו הגיעה הבקשה (אתר ראשי / dev / מקומי), מתוך הרשימה המותרת בלבד.
+   * דרך Netlify הכותרות לא מכילות את כתובת האתר, ולכן הדף שולח אותה ב-?site=.
+   */
+  const siteOrigin = (c: { req: { header(name: string): string | undefined } }, asked?: string) => {
+    const wanted = asked?.replace(/\/$/, "");
+    if (wanted && cfg.webOrigins.includes(wanted)) return wanted;
     for (const host of [c.req.header("x-forwarded-host"), c.req.header("host")]) {
       const o = host && cfg.webOrigins.find((w) => new URL(w).host === host);
       if (o) return o;
@@ -69,24 +74,26 @@ export function createApp(deps: Deps) {
   app.get("/auth/login", (c) => {
     if (!cfg.clientSecret) return c.json({ error: "ההתחברות עם דיסקורד עוד לא הוגדרה (DISCORD_CLIENT_SECRET)" }, 503);
     const state = randomBytes(16).toString("base64url");
-    setCookie(c, OAUTH_COOKIE, `${state}|${safePath(c.req.query("back"))}`, { ...cookie, maxAge: 600 });
+    const site = siteOrigin(c, c.req.query("site"));
+    // האתר נשמר עם ה-state: בחזרה מדיסקורד צריך בדיוק את אותה כתובת חזרה
+    setCookie(c, OAUTH_COOKIE, `${state}|${site}|${safePath(c.req.query("back"))}`, { ...cookie, maxAge: 600 });
     const url = new URL("https://discord.com/oauth2/authorize");
     url.search = new URLSearchParams({
       client_id: cfg.appId, response_type: "code", scope: "identify", state,
-      redirect_uri: `${siteOrigin(c)}/api/auth/callback`,
+      redirect_uri: `${site}/api/auth/callback`,
     }).toString();
     return c.redirect(url.toString());
   });
 
   app.get("/auth/callback", async (c) => {
-    const [state, back] = (getCookie(c, OAUTH_COOKIE) ?? "").split("|");
+    const [state, site, ...back] = (getCookie(c, OAUTH_COOKIE) ?? "").split("|");
     deleteCookie(c, OAUTH_COOKIE, { path: "/" });
     const code = c.req.query("code");
     if (!state || state !== c.req.query("state") || !code) return c.redirect("/?login=failed");
-    const u = await deps.discord.login(code, `${siteOrigin(c)}/api/auth/callback`);
+    const u = await deps.discord.login(code, `${siteOrigin(c, site)}/api/auth/callback`);
     const token = await createSession({ discordId: u.id, name: u.name, avatar: u.avatar });
     setCookie(c, SESSION_COOKIE, token, { ...cookie, maxAge: Math.floor(SESSION_TTL_MS / 1000) });
-    return c.redirect(safePath(back));
+    return c.redirect(safePath(back.join("|")));
   });
 
   app.post("/auth/logout", async (c) => {

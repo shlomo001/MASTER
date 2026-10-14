@@ -35,7 +35,7 @@ function Login({ error }: { error?: string }) {
         <h1 className="login-title">ניהול צוות</h1>
         <p>כניסה לחברי הצוות וההנהלה של New Gamers. ההתחברות היא עם החשבון שלך בדיסקורד.</p>
         {(error || failed) && <p className="error-text">{error ?? "ההתחברות לא הושלמה. נסה שוב."}</p>}
-        <a className="btn discord" href={`/api/auth/login?back=${back}`}>כניסה עם דיסקורד</a>
+        <a className="btn discord" href={`/api/auth/login?back=${back}&site=${encodeURIComponent(location.origin)}`}>כניסה עם דיסקורד</a>
       </div>
     </main>
   );
