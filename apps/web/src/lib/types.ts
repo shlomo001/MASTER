@@ -7,6 +7,8 @@ export type Duration = "week" | "2weeks" | "month" | "3months" | "forever" | "cu
 export interface Me {
   user: { discordId: string; name: string; avatar: string | null };
   role: Role;
+  /** הבעלים: רק הם רואים הגדרות ומצב המערכת */
+  owner: boolean;
 }
 
 export interface Warning {

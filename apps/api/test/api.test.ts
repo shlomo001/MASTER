@@ -6,9 +6,9 @@ import type { DiscordApi } from "../src/discord.js";
 
 const ORIGIN = "https://ng-staff-manager.netlify.app";
 const MGR = "999999999999999999";
-const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005" };
+const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005", mgr2: "100000000000000006" };
 /** מי בשרת ועם אילו רולים */
-const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.me]: [], [id.other]: [], [id.outsider]: [] };
+const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.mgr2]: [MGR], [id.me]: [], [id.other]: [], [id.outsider]: [] };
 
 const discord: DiscordApi = {
   login: vi.fn(async () => ({ id: id.me, name: "Me", avatar: null })),
@@ -18,7 +18,7 @@ const discord: DiscordApi = {
   channels: vi.fn(async () => []),
 };
 const app = createApp({
-  config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN, "http://localhost:5173"], cookieSecure: true },
+  config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN, "http://localhost:5173"], cookieSecure: true, ownerIds: [id.boss] },
   discord,
 });
 process.env.MANAGER_ROLE_ID = MGR;
@@ -74,6 +74,27 @@ describe("login and roles", () => {
       inGuild[id.boss] = [MGR];
       await get("/me", cookie); // הרול חזר: רענון הדף מחזיר את ההנהלה מיד
     }
+  });
+
+  it("settings and system status: only the owner, not every manager", async () => {
+    const owner = await as(id.boss);
+    const manager = await as(id.mgr2);
+    expect(await (await get("/me", owner)).json()).toMatchObject({ role: "manager", owner: true });
+    expect(await (await get("/me", manager)).json()).toMatchObject({ role: "manager", owner: false });
+    for (const path of ["/admin/status", "/admin/discord/roles", "/admin/discord/channels"]) {
+      expect((await get(path, manager)).status, path).toBe(403);
+      expect((await get(path, owner)).status, path).toBe(200);
+    }
+    expect((await post("/admin/sync", {}, manager)).status).toBe(403);
+    expect((await post("/admin/report/send", {}, manager)).status).toBe(403);
+    const patchSettings = (cookie: string) => app.request("/api/admin/config/settings", {
+      method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify({}),
+    });
+    expect((await patchSettings(manager)).status).toBe(403);
+    expect((await patchSettings(owner)).status).toBe(200);
+    // רשימת הדרגות (לטופס הצירוף) והדוח השבועי נשארים לכל ההנהלה
+    expect((await get("/admin/config", manager)).status).toBe(200);
+    expect((await get("/admin/report", manager)).status).toBe(200);
   });
 
   it("someone in the server but not staff can't see anything", async () => {

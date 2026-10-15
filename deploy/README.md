@@ -55,6 +55,7 @@ INSTANCE_NAME=server
   ```
   DISCORD_CLIENT_SECRET=...        # Developer Portal ← OAuth2
   WEB_ORIGINS=https://ng-staff-manager.netlify.app,https://dev--ng-staff-manager.netlify.app
+  OWNER_IDS=1379211585104511044    # רק הם רואים באתר הגדרות ומצב המערכת (שאר ההנהלה לא)
   BRAND_IMAGE_URL=https://ng-staff-manager.netlify.app/brand.gif   # הלוגו מהאתר במקום קובץ מצורף לכל הודעה
   ```
 - **פיתוח במחשב:**

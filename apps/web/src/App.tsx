@@ -59,7 +59,8 @@ function LogoutButton() {
   return <button className="btn small" onClick={async () => { await post("/auth/logout"); qc.clear(); location.href = "/"; }}>יציאה</button>;
 }
 
-const NAV: { to: string; label: string; icon: string; group?: string }[] = [
+/** ownerOnly: רק לבעלים של המערכת (גם ה-API חוסם) */
+const NAV: { to: string; label: string; icon: string; group?: string; ownerOnly?: boolean }[] = [
   { to: "/admin", label: "סקירה", icon: "📊", group: "הנהלה" },
   { to: "/admin/staff", label: "צוות", icon: "👥" },
   { to: "/admin/absences", label: "היעדרויות", icon: "🗓️" },
@@ -68,8 +69,8 @@ const NAV: { to: string; label: string; icon: string; group?: string }[] = [
   { to: "/admin/promo", label: "קידומים", icon: "⬆️" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️" },
   { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔" },
-  { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת" },
-  { to: "/admin/system", label: "מצב המערכת", icon: "🩺" },
+  { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", ownerOnly: true },
+  { to: "/admin/system", label: "מצב המערכת", icon: "🩺", ownerOnly: true },
 ];
 
 function Shell({ me }: { me: Me }) {
@@ -90,7 +91,7 @@ function Shell({ me }: { me: Me }) {
         <button className="btn small menu-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "סגירה" : "תפריט"}</button>
         <nav className="nav" onClick={() => setOpen(false)}>
           <NavLink to="/me">🙋 העמוד שלי</NavLink>
-          {manager && NAV.map((n) => (
+          {manager && NAV.filter((n) => !n.ownerOnly || me.owner).map((n) => (
             <Group key={n.to} group={n.group}>
               <NavLink to={n.to} end={n.to === "/admin"}>{n.icon} {n.label}</NavLink>
             </Group>
@@ -108,7 +109,7 @@ function Shell({ me }: { me: Me }) {
           <Route path="/me" element={<MePage />} />
           {manager && (
             <>
-              <Route path="/admin" element={<Overview />} />
+              <Route path="/admin" element={<Overview owner={me.owner} />} />
               <Route path="/admin/staff" element={<StaffList />} />
               <Route path="/admin/staff/:id" element={<StaffProfilePage />} />
               <Route path="/admin/absences" element={<AbsencesPage />} />
@@ -117,8 +118,8 @@ function Shell({ me }: { me: Me }) {
               <Route path="/admin/promo" element={<PromoPage />} />
               <Route path="/admin/rankholds" element={<RankHoldsPage />} />
               <Route path="/admin/blacklist" element={<BlacklistPage />} />
-              <Route path="/admin/settings" element={<SettingsPage />} />
-              <Route path="/admin/system" element={<SystemPage />} />
+              {me.owner && <Route path="/admin/settings" element={<SettingsPage />} />}
+              {me.owner && <Route path="/admin/system" element={<SystemPage />} />}
             </>
           )}
           <Route path="*" element={<Navigate to={home} replace />} />

@@ -154,12 +154,22 @@ export function createApp(deps: Deps) {
     if (c.get("role") !== "manager") return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
     await next();
   };
+  // הגדרות ומצב המערכת: רק לבעלים (OWNER_IDS), לא לכל ההנהלה.
+  // רשימת הדרגות (GET /admin/config) והדוח השבועי נשארים לכל ההנהלה.
+  const OWNER_PATHS = [/^\/api\/admin\/config\/./, /^\/api\/admin\/discord\//, /^\/api\/admin\/status$/, /^\/api\/admin\/sync$/, /^\/api\/admin\/report\/send$/];
+  const isOwner = (discordId: string) => cfg.ownerIds.includes(discordId);
+  const ownerPaths: MiddlewareHandler<Env> = async (c, next) => {
+    if (OWNER_PATHS.some((r) => r.test(c.req.path)) && !isOwner(c.get("user").discordId)) {
+      return c.json({ error: "העמוד הזה זמין רק לבעלים של המערכת" }, 403);
+    }
+    await next();
+  };
 
   // "/me/*" תופס גם את "/me" עצמו. "/me" פתוח לכל מחובר, כדי שהאתר יוכל להציג "אין לך גישה"
   app.use("/me/*", auth, async (c, next) => (c.req.path === "/api/me" ? next() : staffOnly(c, next)));
-  app.use("/admin/*", auth, managerOnly);
+  app.use("/admin/*", auth, managerOnly, ownerPaths);
 
-  app.get("/me", (c) => c.json({ user: c.get("user"), role: c.get("role") }));
+  app.get("/me", (c) => c.json({ user: c.get("user"), role: c.get("role"), owner: c.get("role") === "manager" && isOwner(c.get("user").discordId) }));
 
   // ---------- האזור האישי: רק הנתונים של המחובר ----------
   // אף נתיב כאן לא מקבל מזהה משתמש. הזהות נלקחת רק מההתחברות.

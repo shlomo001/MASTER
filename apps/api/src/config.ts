@@ -8,6 +8,8 @@ export interface Config {
   webOrigins: string[];
   /** עוגייה רק ב-HTTPS. כבוי רק בפיתוח מקומי (http://localhost) */
   cookieSecure: boolean;
+  /** Discord ID של הבעלים: רק הם רואים את ההגדרות ואת מצב המערכת באתר */
+  ownerIds: string[];
 }
 
 function req(name: string): string {
@@ -27,5 +29,6 @@ export function loadConfig(): Config {
     guildId: req("DISCORD_GUILD_ID"),
     webOrigins,
     cookieSecure: process.env.COOKIE_SECURE !== "false",
+    ownerIds: (process.env.OWNER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }
