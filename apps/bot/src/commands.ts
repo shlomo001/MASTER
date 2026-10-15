@@ -554,6 +554,8 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   const head = `${env.dryRun() ? "🧪 מצב בדיקה (Dry-Run): לא שונה כלום בשרת. זה מה שהיה קורה:\n" : ""}`
     + `סונכרנו ${targets.length}${imported ? `, מתוכם ${imported} יובאו מהשרת` : ""}.`;
   const full = `${head}\n${lines.join("\n")}`;
+  // הדוח נשמר גם בלוג של השרת (ההודעה בדיסקורד גלויה רק למפעיל ונעלמת ברענון)
+  console.log(`[sync-report] ${new Date().toISOString()}\n${full}\n[/sync-report]`);
   if (full.length <= 1900) return full;
   // דוח ארוך (למשל בדיקה לפני מעבר שרת): הכול בקובץ, כדי שלא ייחתך
   await i.followUp({
