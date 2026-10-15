@@ -223,7 +223,7 @@ function DangerZone({ p }: { p: StaffProfile }) {
   const [block, setBlock] = useState(false);
   const [d, setD] = useState<DurationValue>({ duration: "month" });
   return (
-    <Card tone="danger" title="📤 הסרה מהצוות" desc="כל הרולים יורדים והוא מוצא מהשרת. ההיסטוריה נשמרת. אחר כך תופיע כאן ההחלטה על החדר האישי.">
+    <Card tone="danger" title="📤 הסרה מהצוות" desc="כל הרולים יורדים והוא מוצא מהשרת. ההיסטוריה נשמרת. עם חסימה ברשימה השחורה החדר האישי נמחק מיד, ובלי חסימה תופיע כאן ההחלטה על החדר.">
       <div className="btns mt"><button className="btn danger" onClick={() => setOpen(true)}>הסרה מהצוות</button></div>
       <ConfirmDialog open={open} tone="danger" title={`הסרת ${p.niceName} מהצוות`} confirm="הסרה מהצוות"
         reasonLabel={block ? "סיבת החסימה" : undefined}
@@ -234,7 +234,7 @@ function DangerZone({ p }: { p: StaffProfile }) {
           </div>
         }
         onClose={() => setOpen(false)}
-        onConfirm={(reason) => act(() => post(`/admin/staff/${p.discordId}/remove`, block ? { blacklist: { ...d, reason: reason || undefined } } : {}), "הוסר מהצוות. הרולים יורדים והוא יוצא מהשרת בעוד כמה שניות.")}
+        onConfirm={(reason) => act(() => post(`/admin/staff/${p.discordId}/remove`, block ? { blacklist: { ...d, reason: reason || undefined } } : {}), block ? "הוסר מהצוות ונחסם. הרולים יורדים, הוא יוצא מהשרת והחדר האישי נמחק בעוד כמה שניות." : "הוסר מהצוות. הרולים יורדים והוא יוצא מהשרת בעוד כמה שניות.")}
       />
     </Card>
   );

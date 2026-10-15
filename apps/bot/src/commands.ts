@@ -252,8 +252,8 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const blocked = already ?? (blockFor
         ? await addToBlacklist(actor, user!.id, i.options.getString("reason") ?? "הוסר מהצוות", expiryFrom(i))
         : null);
-      const notes = await removeAndExpel(i, actor, user!.id);
-      return removalText(user!.id, notes)
+      const removal = await removeAndExpel(i, actor, user!.id, !!blocked);
+      return removalText(user!.id, removal)
         + (blocked ? `\n⛔ ${already ? "כבר היה ברשימה השחורה" : "נוסף לרשימה השחורה"} (#${blocked.number}) ${untilText(blocked.expiresAt)}.` : "");
     }
     case "warn.give": {

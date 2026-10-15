@@ -185,7 +185,8 @@ describe("management actions go through the same rules and reach Discord via the
     expect(await res.json()).toMatchObject({ removedFromStaff: true });
     expect(await prisma.blacklist.findFirst({ where: { discordId: id.other } })).toMatchObject({ staffRank: "helper", name: "user3" });
     expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.status).toBe("REMOVED");
-    expect((await queued("expel_member"))[0]!.payload).toMatchObject({ discordId: id.other });
+    // נחסם: הבוט ימחק את החדר האישי בלי לשאול
+    expect((await queued("expel_member"))[0]!.payload).toMatchObject({ discordId: id.other, blacklisted: true });
 
     const outside = await post("/admin/blacklist", { discordId: id.stranger, duration: "custom", days: 14, reason: "ספאם" }, cookie);
     expect(await outside.json()).toMatchObject({ removedFromStaff: false });

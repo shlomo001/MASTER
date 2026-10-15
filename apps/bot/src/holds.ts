@@ -98,7 +98,7 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
       const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name });
       const head = `⛔ ${who(id, name)} נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`;
       if (!e.staffRank) return head;
-      return `${head}\n${removalText(id, await removeAndExpel(i, actor, id))}`;
+      return `${head}\n${removalText(id, await removeAndExpel(i, actor, id, true))}`;
     }
     case "blacklist.remove": {
       const id = await entryId(i, "blacklist");

@@ -114,13 +114,53 @@ export async function onMemberUpdate(
   }
 }
 
+/** ערוץ ההתראות של ההנהלה, אם הוגדר ונגיש. */
+async function alertChannel(client: Client) {
+  const chId = env.alertChannelId();
+  if (!chId) return null;
+  const alert = await client.channels.fetch(chId).catch(() => null);
+  return alert?.isTextBased() && "send" in alert ? alert : null;
+}
+
+/**
+ * מה קורה לחדר האישי אחרי הסרה מהצוות.
+ * נחסם ברשימה השחורה: החדר נמחק מיד, וההנהלה מקבלת הודעה (בלי כפתורים).
+ * הסרה רגילה: שאלה להנהלה עם כפתורים. מחזיר משפט קצר למי שביצע את ההסרה.
+ */
+export async function roomAfterRemoval(client: Client, guild: Guild, discordId: string, actor: Actor, blacklisted: boolean): Promise<string> {
+  if (!blacklisted) {
+    await promptChannelDecision(client, discordId);
+    return "נשלחה להנהלה שאלה מה לעשות עם החדר האישי.";
+  }
+  const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!staff?.personalChannelId) return "לא היה לו חדר אישי.";
+  let result: string;
+  try {
+    result = await applyChannelDecision(guild, discordId, "delete", actor);
+  } catch (e) {
+    console.error("[room] delete after blacklist failed:", e);
+    await promptChannelDecision(client, discordId);
+    return "מחיקת החדר האישי נכשלה, ונשלחה להנהלה שאלה מה לעשות איתו.";
+  }
+  if (result !== "החדר נמחק.") return "החדר האישי כבר לא קיים.";
+  const alert = await alertChannel(client);
+  await alert?.send(withBrandFiles({
+    embeds: [brandEmbed({
+      tone: "neutral",
+      title: "🗑️ החדר האישי נמחק",
+      description: `<@${discordId}> (**${staff.niceName}**) נחסם ברשימה השחורה, ולכן החדר האישי שלו נמחק.`,
+    })],
+    allowedMentions: { parse: [] },
+  }));
+  return "החדר האישי נמחק.";
+}
+
 /** שואל את ההנהלה מה לעשות עם החדר האישי. */
 export async function promptChannelDecision(client: Client, discordId: string) {
   const staff = await prisma.staffMember.findUnique({ where: { discordId } });
-  const chId = env.alertChannelId();
-  if (!staff || !chId) return;
-  const alert = await client.channels.fetch(chId).catch(() => null);
-  if (!alert?.isTextBased() || !("send" in alert)) return;
+  if (!staff) return;
+  const alert = await alertChannel(client);
+  if (!alert) return;
   const hasCh = !!staff.personalChannelId;
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`chan:archive:${discordId}`).setLabel("ארכוב").setStyle(ButtonStyle.Primary).setDisabled(!hasCh),

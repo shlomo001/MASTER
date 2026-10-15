@@ -76,7 +76,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       blocked = await addToBlacklist(actor, id, b.blacklist.reason?.trim() || "הוסר מהצוות", expiryOf(b.blacklist), { name });
     }
     await removeStaff(actor, id);
-    await enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)" });
+    // נחסם: החדר האישי נמחק. אחרת: ההנהלה נשאלת מה לעשות איתו
+    await enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)", blacklisted: !!blocked, actor });
     return c.json({ blacklist: blocked ? { number: blocked.number, expiresAt: blocked.expiresAt } : null });
   });
 
@@ -209,7 +210,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     // חבר צוות: החסימה נרשמה כשהוא עוד בצוות. עכשיו הסרה מלאה ו-Kick
     if (e.staffRank) {
       await removeStaff(actor, b.discordId);
-      await enqueue("expel_member", { discordId: b.discordId, reason: "staff bot: blacklisted (website)" });
+      await enqueue("expel_member", { discordId: b.discordId, reason: "staff bot: blacklisted (website)", blacklisted: true, actor });
     }
     return c.json({ number: e.number, expiresAt: e.expiresAt, removedFromStaff: !!e.staffRank }, 201);
   });

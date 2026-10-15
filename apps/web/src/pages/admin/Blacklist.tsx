@@ -50,12 +50,12 @@ function AddBlacklist() {
   const [reason, setReason] = useState("");
   const [check, setCheck] = useState<string | null>(null);
   return (
-    <Card tone="gold" title="חסימה" desc="לפי Discord ID, גם של מי שכבר לא בשרת. חבר צוות נחסם קודם, ואז מוסר מהצוות ומוצא מהשרת.">
+    <Card tone="gold" title="חסימה" desc="לפי Discord ID, גם של מי שכבר לא בשרת. חבר צוות נחסם קודם, ואז מוסר מהצוות, מוצא מהשרת והחדר האישי שלו נמחק.">
       <form className="form mt" onSubmit={async (e) => {
         e.preventDefault();
         const ok = await act(async () => {
           const r = await post<{ number: number; removedFromStaff: boolean }>("/admin/blacklist", { discordId: id, reason, ...d });
-          if (r.removedFromStaff) setCheck("הוא היה בצוות: הוסר, והרולים וה-Kick יתבצעו בדיסקורד בעוד כמה שניות.");
+          if (r.removedFromStaff) setCheck("הוא היה בצוות: הוסר. הרולים, ה-Kick ומחיקת החדר האישי יתבצעו בדיסקורד בעוד כמה שניות.");
         }, "נוסף לרשימה השחורה.");
         if (ok) { setId(""); setReason(""); }
       }}>

@@ -5,7 +5,7 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
-import { applyChannelDecision, promptChannelDecision, type ChannelAction } from "./events.js";
+import { applyChannelDecision, roomAfterRemoval, type ChannelAction } from "./events.js";
 import { importLeaderboardMessage } from "./leaderboard.js";
 import { postLeaveRequest, refreshRequestMessage } from "./leaveRequests.js";
 import { expelMember } from "./removal.js";
@@ -58,8 +58,11 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     report: async (p) => { await gw.report(p.message as string | Notice); },
     expel_member: async (p) => {
       const id = str(p, "discordId");
-      await expelMember(await guild(), id, str(p, "reason") || "staff bot: removed from staff (website)");
-      await promptChannelDecision(client, id);
+      const g = await guild();
+      await expelMember(g, id, str(p, "reason") || "staff bot: removed from staff (website)");
+      // נחסם ברשימה השחורה: החדר נמחק. אחרת: שאלה להנהלה
+      const actor = (p.actor as Actor | undefined) ?? { id: "system", source: "SYSTEM" };
+      await roomAfterRemoval(client, g, id, actor, p.blacklisted === true);
     },
     channel_decision: async (p) => {
       const actor = p.actor as Actor;
