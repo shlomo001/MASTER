@@ -36,6 +36,8 @@ export async function welcomeNewRoom(guild: Guild, channel: TextChannel, member:
     const add = await prisma.auditLog.findFirst({ where: { action: "staff.add", target: member.id }, orderBy: { createdAt: "desc" } });
     // מפתח לפי הצירוף: חדר שנפתח מחדש לא שולח שוב, מי שחוזר לצוות מקבל שוב
     if (!(await notifyOnce(`welcome:${member.id}:${add?.id ?? "-"}`))) return;
+    // ייבוא של מי שכבר בצוות (/sync): הוא לא חדש, אז אין הודעת פתיחה
+    if ((add?.payload as { via?: string } | null)?.via === "import") return;
 
     let byId = add && add.actor !== "system" ? add.actor : null;
     if (!byId && rankRoleId) byId = (await findRoleAddEntry(guild, member.id, rankRoleId))?.executorId ?? null;

@@ -41,6 +41,8 @@ const buttons = (id: string) => new ActionRowBuilder<ButtonBuilder>().addCompone
 
 /** שולח את הבקשה לערוץ בקשות ההיעדרות עם כפתורי אישור / דחייה. */
 export async function postLeaveRequest(client: Client, req: FullRequest): Promise<boolean> {
+  // Dry-Run: הבקשה נשמרת במערכת, אבל לא נשלחת לערוץ
+  if (env.dryRun()) return console.log(`[dry-run] leave request #${req.number} not posted`), false;
   const id = (await getSettings()).logChannels.leaveRequests;
   if (!id) {
     await reportError(`בקשת היעדרות #${req.number}`, "לא הוגדר ערוץ בקשות היעדרות (/config logs)");
@@ -142,6 +144,7 @@ export async function submitLeaveRequest(client: Client, actor: Actor, fromStr: 
 /** מעדכן את ההודעה בערוץ הבקשות (למשל אחרי ביטול) ומוריד ממנה את הכפתורים. */
 export async function refreshRequestMessage(client: Client, req: FullRequest) {
   if (!req.channelId || !req.messageId) return;
+  if (env.dryRun()) return console.log(`[dry-run] leave request #${req.number} message not updated`);
   const ch = await client.channels.fetch(req.channelId).catch(() => null);
   const msg = ch?.isTextBased() ? await ch.messages.fetch(req.messageId).catch(() => null) : null;
   await msg?.edit({ embeds: [requestEmbed(req)], components: [], files: filesIfMissing(msg) }).catch((e) => reportError(`עדכון בקשת היעדרות #${req.number}`, e));

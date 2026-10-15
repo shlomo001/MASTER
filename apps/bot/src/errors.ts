@@ -1,6 +1,7 @@
 import { EmbedBuilder, type Client } from "discord.js";
 import { getSettings } from "@ng/core";
 import { decorate, withBrandFiles } from "./brand.js";
+import { env } from "./env.js";
 
 let client: Client | null = null;
 const lastSent = new Map<string, number>();
@@ -20,6 +21,8 @@ export async function reportError(context: string, err: unknown): Promise<void> 
   const key = `${context}|${message}`;
   const now = Date.now();
   if ((lastSent.get(key) ?? 0) > now - DEDUPE_MS) return;
+  // Dry-Run: השגיאה רק בלוג של השרת, לא בערוץ
+  if (env.dryRun()) return;
   lastSent.set(key, now);
   try {
     const id = (await getSettings()).logChannels.errors;

@@ -78,6 +78,14 @@ describe("welcome message", () => {
     expect(hookSend.mock.calls[0]![0]).toMatchObject({ username: "• S.HS Ravideos •" });
   });
 
+  it("imported by /sync (already staff in the server): no welcome message", async () => {
+    await audit({ id: "system", source: "DISCORD" }, "staff.add", NEW, { rank: "helper", via: "import" });
+    roleGivenBy = BOSS;
+    await welcomeNewRoom(guild, channel, member, ROLE);
+    expect(hookSend).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
   it("no webhook permission or unknown sender: the bot sends the same wording itself", async () => {
     await audit({ id: BOSS, source: "WEB" }, "staff.add", NEW);
     webhookFails = true;
