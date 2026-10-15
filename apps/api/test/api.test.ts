@@ -57,6 +57,25 @@ describe("login and roles", () => {
     expect(await (await get("/me", await as(id.outsider))).json()).toMatchObject({ role: "none" });
   });
 
+  it("roles are checked again on every page load and every action (not only at login)", async () => {
+    const cookie = await as(id.boss);
+    expect(await (await get("/me", cookie)).json()).toMatchObject({ role: "manager" });
+    expect((await get("/admin/staff", cookie)).status).toBe(200);
+    inGuild[id.boss] = []; // הורידו לו את רול ההנהלה בדיסקורד
+    try {
+      // רענון הדף: מיד בלי הנהלה
+      expect(await (await get("/me", cookie)).json()).toMatchObject({ role: "none" });
+      inGuild[id.boss] = [MGR];
+      await get("/me", cookie);
+      inGuild[id.boss] = [];
+      // פעולה: נבדק מחדש גם בלי רענון
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, cookie)).status).toBe(403);
+    } finally {
+      inGuild[id.boss] = [MGR];
+      await get("/me", cookie); // הרול חזר: רענון הדף מחזיר את ההנהלה מיד
+    }
+  });
+
   it("someone in the server but not staff can't see anything", async () => {
     const res = await get("/me/profile", await as(id.outsider));
     expect(res.status).toBe(403);

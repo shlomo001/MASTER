@@ -22,7 +22,11 @@ export interface Deps {
 
 const SESSION_COOKIE = "ng_session";
 const OAUTH_COOKIE = "ng_oauth";
-const ROLE_CACHE_MS = 60_000;
+/**
+ * הרולים נבדקים מול דיסקורד בכל טעינת דף (/api/me) ובכל פעולה.
+ * רק קריאות הנתונים שהדף שולח מיד אחרי הטעינה משתמשות בתוצאה של השניות האחרונות.
+ */
+const ROLE_CACHE_MS = 10_000;
 
 /**
  * כתובת בתוך האתר בלבד (לא קישור החוצה). הדפדפן קורא \ כמו / ומדלג על טאבים,
@@ -118,9 +122,9 @@ export function createApp(deps: Deps) {
   // ---------- מי מחובר ומה מותר לו ----------
 
   const roleCache = new Map<string, { role: WebRole; until: number }>();
-  async function roleOf(discordId: string): Promise<WebRole> {
+  async function roleOf(discordId: string, fresh: boolean): Promise<WebRole> {
     const hit = roleCache.get(discordId);
-    if (hit && hit.until > Date.now()) return hit.role;
+    if (!fresh && hit && hit.until > Date.now()) return hit.role;
     const [member, staff, managerRole] = await Promise.all([
       deps.discord.member(discordId),
       prisma.staffMember.findUnique({ where: { discordId }, select: { status: true } }),
@@ -136,7 +140,9 @@ export function createApp(deps: Deps) {
     const user = token ? await getSession(token) : null;
     if (!user) return c.json({ error: "צריך להתחבר" }, 401);
     c.set("user", user);
-    c.set("role", await roleOf(user.discordId));
+    // טעינת דף (/api/me) או פעולה שמשנה משהו: תמיד בדיקה טרייה מול דיסקורד
+    const fresh = c.req.path === "/api/me" || c.req.method !== "GET";
+    c.set("role", await roleOf(user.discordId, fresh));
     c.set("actor", { id: user.discordId, source: "WEB" });
     await next();
   };

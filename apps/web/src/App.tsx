@@ -47,7 +47,7 @@ function NoAccess({ me }: { me: Me }) {
       <div className="login-box">
         <img src="/brand.gif" alt="" />
         <h1 className="login-title">אין גישה</h1>
-        <p>{me?.user.name ? `${me.user.name}, ` : ""}האתר פתוח רק לחברי צוות פעילים ולהנהלה. אם הצטרפת לצוות לאחרונה, ההרשאה תתעדכן תוך דקה.</p>
+        <p>{me?.user.name ? `${me.user.name}, ` : ""}האתר פתוח רק לחברי צוות פעילים ולהנהלה. אם קיבלת עכשיו את הרול, רענן את הדף.</p>
         <LogoutButton />
       </div>
     </main>
