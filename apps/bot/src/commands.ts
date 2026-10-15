@@ -1,5 +1,5 @@
 import {
-  ChannelType, SlashCommandBuilder, EmbedBuilder, MessageFlags, REST, Routes,
+  AttachmentBuilder, ChannelType, SlashCommandBuilder, EmbedBuilder, MessageFlags, REST, Routes,
   type ChatInputCommandInteraction, type AutocompleteInteraction, type GuildMember,
 } from "discord.js";
 import { prisma, type RankConfig } from "@ng/db";
@@ -14,6 +14,8 @@ import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
+import { canManage } from "./access.js";
+import { ensureBotCategoryAccess } from "./gateway.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
@@ -157,10 +159,7 @@ export async function registerCommands(): Promise<number> {
   return body.length;
 }
 
-const isManager = (m: GuildMember | null) => {
-  const id = env.managerRoleId();
-  return !!m && !!id && m.roles.cache.has(id);
-};
+const isManager = canManage;
 
 export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordGateway) {
   const member = i.member as GuildMember | null;
@@ -303,6 +302,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const ch = i.options.getChannel("channel") ?? i.channel;
       const target = ch ? await i.client.channels.fetch(ch.id).catch(() => null) : null;
       if (!target?.isTextBased() || !("send" in target)) throw new NgError("אין לי גישה לערוץ הזה");
+      if (env.dryRun()) return `[dry-run] הבוט במצב בדיקה ולא מפרסם הודעות. ההודעה תפורסם ב-<#${target.id}> אחרי שמצב הבדיקה יכובה.`;
       await target.send(leavePanelMessage()).catch(() => { throw new NgError("לא הצלחתי לפרסם בערוץ הזה. צריך לבוט הרשאות View Channel, Send Messages ו-Embed Links"); });
       return `✅ הודעת ההיעדרויות פורסמה ב-<#${target.id}>. חברי הצוות יכולים לבקש, לראות ולבטל היעדרויות בלחיצה.`;
     }
@@ -510,7 +510,8 @@ async function configRank(i: ChatInputCommandInteraction, actor: Actor): Promise
 
 async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Promise<Reply> {
   const user = i.options.getUser("user");
-  const lines: string[] = [];
+  // קודם: הבוט צריך גישה לקטגוריות הדרגות כדי לפתוח ולהעביר חדרים
+  const lines: string[] = await ensureBotCategoryAccess(i.guild!);
 
   // ייבוא: מי שכבר מחזיק רול דרגה בשרת אבל לא רשום במערכת
   let imported = 0;
@@ -533,7 +534,7 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
       const dates = await detectDates(m, rank, { live: false, niceName });
       const { member } = await addStaff({ id: "system", source: "DISCORD" }, {
         discordId: m.id, niceName, rankKey: rank.key,
-        joinedAt: dates.joinedAt, rankSince: dates.rankSince, personalChannelId: dates.personalChannelId,
+        joinedAt: dates.joinedAt, rankSince: dates.rankSince, personalChannelId: dates.personalChannelId, imported: true,
       }, gw);
       imported++;
       lines.push(`🆕 <@${m.id}> ${rank.displayName} · כניסה ${formatDate(member.joinedAt)} · דרגה ${formatDate(member.rankSince)}`);
@@ -543,12 +544,26 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   const targets = user
     ? [user.id]
     : (await prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, select: { discordId: true } })).map((m) => m.discordId);
+  const names = new Map((await prisma.staffMember.findMany({ where: { discordId: { in: targets } }, select: { discordId: true, niceName: true } }))
+    .map((m) => [m.discordId, m.niceName]));
   for (const id of targets) {
     const r = await gw.syncMember(id);
     const bad = [r.nickname, r.role, r.channel].includes("failed") || r.notes.length;
-    if (user || bad) lines.push(`<@${id}>: ${syncText(r)}`);
+    if (user || bad) lines.push(`<@${id}> (${names.get(id) ?? id}): ${syncText(r)}`);
   }
-  return `סונכרנו ${targets.length}${imported ? `, מתוכם ${imported} יובאו מהשרת` : ""}.\n${lines.join("\n")}`.slice(0, 1900);
+  const head = `${env.dryRun() ? "🧪 מצב בדיקה (Dry-Run): לא שונה כלום בשרת. זה מה שהיה קורה:\n" : ""}`
+    + `סונכרנו ${targets.length}${imported ? `, מתוכם ${imported} יובאו מהשרת` : ""}.`;
+  const full = `${head}\n${lines.join("\n")}`;
+  // הדוח נשמר גם בלוג של השרת (ההודעה בדיסקורד גלויה רק למפעיל ונעלמת ברענון)
+  console.log(`[sync-report] ${new Date().toISOString()}\n${full}\n[/sync-report]`);
+  if (full.length <= 1900) return full;
+  // דוח ארוך (למשל בדיקה לפני מעבר שרת): הכול בקובץ, כדי שלא ייחתך
+  await i.followUp({
+    content: "📄 הדוח המלא:",
+    files: [new AttachmentBuilder(Buffer.from(full, "utf8"), { name: "sync-report.txt" })],
+    flags: MessageFlags.Ephemeral,
+  });
+  return `${head}\nהדוח המלא (${lines.length} שורות) בקובץ שנשלח.`;
 }
 
 async function statusCmd(i: ChatInputCommandInteraction): Promise<Reply> {

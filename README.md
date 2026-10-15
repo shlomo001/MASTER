@@ -70,9 +70,9 @@ pnpm bot                         # מריץ את הבוט (עם רענון או�
 
 ### הגדרות הבוט ב-Developer Portal
 - Bot ← Privileged Gateway Intents ← להפעיל **Server Members Intent** וגם **Message Content Intent** (בלעדיו הבוט לא רואה את הטבלאות שמועברות לערוץ הפעילות).
-- הזמנה לשרת עם ההרשאות: Manage Roles, Manage Nicknames, Manage Channels, View Channels, Send Messages, Embed Links, Read Message History, View Audit Log (לתאריכי דרגה), Kick Members.
+- הזמנה לשרת עם ההרשאות: Manage Roles, Manage Nicknames, Manage Channels, View Channels, Send Messages, Embed Links, Attach Files (הלוגו בהודעות), Read Message History, View Audit Log (לתאריכי דרגה ולמי נתן רול), Kick Members, Manage Webhooks (הודעת "ברוך הבא" בשם מי שצירף).
   ```
-  https://discord.com/oauth2/authorize?client_id=1559635667678396568&scope=bot+applications.commands&permissions=402738322&guild_id=1559635408709746778&disable_guild_select=true
+  https://discord.com/oauth2/authorize?client_id=1559635667678396568&scope=bot+applications.commands&permissions=939642002
   ```
 - בהגדרות השרת ← Roles: לגרור את הרול של הבוט **מעל** כל רולי הדרגות, אחרת הוא לא יוכל לשנות כינויים ורולים.
 

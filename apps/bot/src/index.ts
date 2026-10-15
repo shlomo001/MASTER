@@ -17,11 +17,14 @@ import {
 import { holdInstanceLease } from "./instance.js";
 import { initBrand } from "./brand.js";
 import { startPendingActions } from "./pendingActions.js";
+import { installDryRunGuard } from "./dryRunGuard.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   partials: [Partials.GuildMember],
 });
+// מצב בדיקה: שום בקשה שמשנה משהו בדיסקורד לא יוצאת, גם אם קוד כלשהו שכח לבדוק Dry-Run
+installDryRunGuard(client.rest as unknown as Parameters<typeof installDryRunGuard>[0], env.appId());
 const gw = createGateway(client);
 initErrorReporting(client);
 process.on("unhandledRejection", (e) => void reportError("שגיאה לא מטופלת", e));

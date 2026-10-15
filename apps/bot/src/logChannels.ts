@@ -37,6 +37,8 @@ export async function ensureLogChannels(guild: Guild, categoryId?: string | null
   for (const kind of LOG_KINDS) {
     const current = next[kind] ? await guild.channels.fetch(next[kind]!).catch(() => null) : null;
     if (current) { existing.push(kind); continue; }
+    // Dry-Run: לא יוצרים ערוצים. אפשר לחבר ערוץ קיים (type + channel)
+    if (env.dryRun()) { console.log(`[dry-run] log channel ${kind} not created`); continue; }
     const ch = await guild.channels.create({
       name: LOG_CHANNEL_NAMES[kind],
       type: ChannelType.GuildText,

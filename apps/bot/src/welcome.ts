@@ -36,6 +36,8 @@ export async function welcomeNewRoom(guild: Guild, channel: TextChannel, member:
     const add = await prisma.auditLog.findFirst({ where: { action: "staff.add", target: member.id }, orderBy: { createdAt: "desc" } });
     // מפתח לפי הצירוף: חדר שנפתח מחדש לא שולח שוב, מי שחוזר לצוות מקבל שוב
     if (!(await notifyOnce(`welcome:${member.id}:${add?.id ?? "-"}`))) return;
+    // ייבוא של מי שכבר בצוות (/sync): הוא לא חדש, אז אין הודעת פתיחה
+    if ((add?.payload as { via?: string } | null)?.via === "import") return;
 
     let byId = add && add.actor !== "system" ? add.actor : null;
     if (!byId && rankRoleId) byId = (await findRoleAddEntry(guild, member.id, rankRoleId))?.executorId ?? null;
@@ -49,7 +51,9 @@ export async function welcomeNewRoom(guild: Guild, channel: TextChannel, member:
           await hook.send({ ...message, username: by.displayName.slice(0, 80), avatarURL: by.displayAvatarURL() });
           return;
         } finally {
-          await hook.delete().catch(() => {});
+          // ה-Webhook זמני: נמחק מיד, כדי שהטוקן שלו לא יישאר בחדר. אם המחיקה נכשלה, מדווחים כדי למחוק ידנית
+          await hook.delete("staff bot: welcome sent").catch((e) =>
+            reportError(`Webhook זמני לא נמחק בחדר <#${channel.id}> (למחוק ידנית: הגדרות החדר ← Integrations)`, e));
         }
       } catch (e) {
         await reportError(`הודעת פתיחה בשם ${by.displayName} · <@${member.id}> (נשלחה מהבוט במקום)`, e);

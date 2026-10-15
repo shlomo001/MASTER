@@ -60,38 +60,44 @@ export function createGateway(client: Client): DiscordGateway & { guild(): Promi
     if (!roleId) {
       res.role = "skipped";
       res.notes.push(`לא הוגדר רול לדרגה ${staff.rank.displayName}`);
-    } else if (dry) {
-      res.role = "dry";
     } else {
-      try {
-        // החלפה בקריאה אחת: אם מסירים ואז מוסיפים, יש רגע בלי רול דרגה שנראה כמו הסרה מהצוות
-        const rankRoleIds = new Set(ranks.map((r) => r.roleId).filter((id): id is string => !!id));
-        // רולי בסיס (למשל Gamers Bot [Staff]) נוספים לכל חבר צוות ונשארים בהעלאת דרגה
-        const { staffBaseRoleIds } = await getSettings();
-        const current = [...member.roles.cache.keys()];
-        const add = [roleId, ...staffBaseRoleIds].filter((id) => !current.includes(id));
-        const desired = [...current.filter((id) => !rankRoleIds.has(id) || id === roleId), ...add];
-        const changed = desired.length !== current.length || desired.some((id) => !current.includes(id));
-        if (changed) {
+      // רק רולי דרגה ורולי בסיס משתנים. כל רול אחר לא נגעים בו
+      const rankRoleIds = new Set(ranks.map((r) => r.roleId).filter((id): id is string => !!id));
+      // רולי בסיס (למשל Gamers Bot [Staff]) נוספים לכל חבר צוות ונשארים בהעלאת דרגה
+      const { staffBaseRoleIds } = await getSettings();
+      const current = new Set(member.roles.cache.keys());
+      const add = [...new Set([roleId, ...staffBaseRoleIds])].filter((id) => id !== g.id && !current.has(id));
+      const remove = [...current].filter((id) => rankRoleIds.has(id) && id !== roleId);
+      if (!add.length && !remove.length) {
+        res.role = "skipped";
+      } else if (dry) {
+        res.role = "dry";
+        res.notes.push(`[dry-run] רולים: ${[
+          add.length ? `יתווסף ${add.map((id) => `<@&${id}>`).join(", ")}` : "",
+          remove.length ? `יוסר ${remove.map((id) => `<@&${id}>`).join(", ")}` : "",
+        ].filter(Boolean).join(" · ")}`);
+      } else {
+        try {
           selfRoleChanges.mark(discordId);
-          await member.roles.set(desired.filter((id) => id !== g.id), "staff bot: rank sync");
+          // קודם מוסיפים ואז מורידים: אין רגע בלי רול דרגה (שנראה כמו הסרה מהצוות).
+          // רק הרולים האלה נשלחים, כך שרול שמישהו נתן באותו רגע לא נדרס
+          if (add.length) await member.roles.add(add, "staff bot: rank sync");
+          if (remove.length) await member.roles.remove(remove, "staff bot: rank sync");
           res.role = "set";
-        } else {
-          res.role = "skipped";
+        } catch (e) {
+          res.role = "failed";
+          res.notes.push(`רול: ${(e as Error).message}`);
         }
-      } catch (e) {
-        res.role = "failed";
-        res.notes.push(`רול: ${(e as Error).message}`);
       }
     }
 
     // כינוי
     const nick = buildNickname(staff.rank.nickPrefix, staff.niceName);
-    if (dry) {
-      res.nickname = "dry";
-      res.notes.push(`[dry-run] כינוי יהיה: ${nick}`);
-    } else if (member.nickname === nick) {
+    if (member.nickname === nick) {
       res.nickname = "skipped";
+    } else if (dry) {
+      res.nickname = "dry";
+      res.notes.push(`[dry-run] כינוי: ${member.nickname ?? "(בלי כינוי)"} ← ${nick}`);
     } else {
       try {
         await member.setNickname(nick);
@@ -114,30 +120,67 @@ const BOT_ALLOW = [...MEMBER_ALLOW, PermissionFlagsBits.ManageChannels];
 interface Overwrite { id: string; type: OverwriteType; allow: bigint; deny: bigint }
 
 /**
- * הרשאות לחדר אישי: רק בעל החדר, הרולים שהוגדרו לגישה (/config access), והבוט.
- * בלי רולים מוגדרים: רול הניהול של הבוט.
+ * הרשאות לחדר אישי: בעל החדר, הרולים שהוגדרו לגישה (/config access), והבוט.
+ * רול גישה רק אם הוגדר במפורש (בלי ברירת מחדל): בשרת שבו ההנהלה רואה את החדרים דרך Administrator לא מוסיפים רול.
+ * בחדר קיים, לבעלים מספיקה צפייה (הכתיבה מגיעה מהרולים שלו), כך שהבוט לא משנה את ההרשאה שכבר יש לו.
  */
-async function personalOverwrites(g: Guild, memberId: string): Promise<Overwrite[]> {
-  const bits = (xs: bigint[]) => xs.reduce((a, b) => a | b, 0n);
+async function personalOverwrites(g: Guild, memberId: string, newRoom: boolean): Promise<Overwrite[]> {
   const { channelAccessRoleIds } = await getSettings();
-  const configured = channelAccessRoleIds.length ? channelAccessRoleIds : [env.managerRoleId()].filter(Boolean);
   const roles = await g.roles.fetch();
-  const staffRoles = configured.filter((id) => roles.has(id) && id !== g.id);
+  const staffRoles = channelAccessRoleIds.filter((id) => roles.has(id) && id !== g.id);
   return [
     { id: g.roles.everyone.id, type: OverwriteType.Role, allow: 0n, deny: PermissionFlagsBits.ViewChannel },
     ...staffRoles.map((id) => ({ id, type: OverwriteType.Role, allow: bits(MEMBER_ALLOW), deny: 0n })),
-    { id: memberId, type: OverwriteType.Member, allow: bits(MEMBER_ALLOW), deny: 0n },
+    { id: memberId, type: OverwriteType.Member, allow: newRoom ? bits(MEMBER_ALLOW) : PermissionFlagsBits.ViewChannel, deny: 0n },
     { id: g.members.me!.id, type: OverwriteType.Member, allow: bits(BOT_ALLOW), deny: 0n },
   ];
 }
 
-function sameOverwrites(ch: TextChannel, want: Overwrite[]): boolean {
+const bits = (xs: bigint[]) => xs.reduce((a, b) => a | b, 0n);
+
+/**
+ * הבוט נותן לעצמו גישה לקטגוריות הדרגות ולקטגוריית הארכיון. בלי זה הוא לא יכול לפתוח חדר חדש או להעביר חדר
+ * בקטגוריה שחסומה ל-@everyone. רק ההרשאה של הבוט עצמו נוספת, שום הרשאה אחרת לא משתנה. מחזיר הערות לדוח.
+ */
+export async function ensureBotCategoryAccess(g: Guild): Promise<string[]> {
+  const notes: string[] = [];
+  const ranks = await prisma.rankConfig.findMany({ where: { categoryId: { not: null } } });
+  const { archiveCategoryId } = await getSettings();
+  const ids = [...new Set([...ranks.map((r) => r.categoryId!), ...(archiveCategoryId ? [archiveCategoryId] : [])])];
+  const me = g.members.me!.id;
+  const want: Overwrite = { id: me, type: OverwriteType.Member, allow: bits(BOT_ALLOW), deny: 0n };
+  for (const id of ids) {
+    const cat = await g.channels.fetch(id).catch(() => null);
+    if (!cat || !("permissionOverwrites" in cat)) { notes.push(`קטגוריה <#${id}> לא נמצאה`); continue; }
+    if (!missingOverwrites(cat as unknown as TextChannel, [want]).length) continue;
+    if (env.dryRun()) { notes.push(`[dry-run] הבוט יוסיף לעצמו גישה לקטגוריה <#${id}>`); continue; }
+    try {
+      await cat.permissionOverwrites.edit(me, overwriteOptions(want), { type: OverwriteType.Member, reason: "staff bot: access to rank category" });
+      notes.push(`✅ לבוט נוספה גישה לקטגוריה <#${id}>`);
+    } catch (e) {
+      notes.push(`❌ קטגוריה <#${id}>: ${(e as Error).message}`);
+    }
+  }
+  return notes;
+}
+
+/** ההרשאות שהבוט צריך שיהיו בחדר וחסרות בו. הרשאות אחרות (גם כאלה שנוספו ידנית) לא נבדקות ולא נמחקות. */
+function missingOverwrites(ch: TextChannel, want: Overwrite[]): Overwrite[] {
   const have = ch.permissionOverwrites.cache;
-  if (have.size !== want.length) return false;
-  return want.every((w) => {
+  return want.filter((w) => {
     const h = have.get(w.id);
-    return !!h && h.type === w.type && h.allow.bitfield === w.allow && h.deny.bitfield === w.deny;
+    return !h || (h.allow.bitfield & w.allow) !== w.allow || (h.deny.bitfield & w.deny) !== w.deny;
   });
+}
+
+/** הרשאה לעריכה: רק הביטים שהבוט צריך (true / false). ביטים אחרים באותה הרשאה נשארים כמו שהם. */
+function overwriteOptions(o: Overwrite): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const [flag, bit] of Object.entries(PermissionFlagsBits)) {
+    if (o.allow & bit) out[flag] = true;
+    else if (o.deny & bit) out[flag] = false;
+  }
+  return out;
 }
 
 async function syncChannel(
@@ -153,30 +196,43 @@ async function syncChannel(
     return "skipped";
   }
   const name = buildChannelName(rank.channelSuffix, staff.niceName);
-  if (dry) {
-    res.notes.push(`[dry-run] חדר יהיה: ${name}`);
-    return "dry";
-  }
   try {
     let ch = staff.personalChannelId
       ? ((await g.channels.fetch(staff.personalChannelId).catch(() => null)) as TextChannel | null)
       : null;
+    let linked = false;
     if (!ch) {
-      // חדר קיים (נפתח לפני הבוט)? מקשרים אליו במקום לפתוח כפול
+      // חדר קיים (נפתח לפני הבוט)? מקשרים אליו במקום לפתוח כפול (רק במערכת, בלי שינוי בדיסקורד)
       const existing = await findPersonalChannel(g, member, await prisma.rankConfig.findMany(), staff.niceName);
       if (existing?.type === ChannelType.GuildText) {
         ch = existing;
+        linked = true;
         await prisma.staffMember.update({ where: { id: staff.id }, data: { personalChannelId: ch.id } });
       }
     }
-    const overwrites = await personalOverwrites(g, member.id);
     if (ch) {
-      let changed = false;
-      if (ch.parentId !== rank.categoryId) { await ch.setParent(rank.categoryId, { lockPermissions: false }); changed = true; }
-      if (ch.name !== name) { await ch.setName(name); changed = true; }
-      if (!sameOverwrites(ch, overwrites)) { await ch.permissionOverwrites.set(overwrites, "staff bot: personal room access"); changed = true; }
-      return changed ? "moved" : "ok";
+      const overwrites = await personalOverwrites(g, member.id, false);
+      const moves = ch.parentId !== rank.categoryId;
+      const renames = ch.name !== name;
+      const missing = missingOverwrites(ch, overwrites);
+      if (dry) {
+        const what = [moves && `יועבר לקטגוריה <#${rank.categoryId}>`, renames && `שם: ${ch.name} ← ${name}`, missing.length && `יתווספו ${missing.length} הרשאות`];
+        res.notes.push(`[dry-run] חדר קיים <#${ch.id}>${linked ? " (זוהה וקושר)" : ""}: ${what.filter(Boolean).join(" · ") || "אין שינוי"}`);
+        return "dry";
+      }
+      if (moves) await ch.setParent(rank.categoryId, { lockPermissions: false });
+      if (renames) await ch.setName(name);
+      // רק מוסיפים ומתקנים את מה שהבוט צריך. הרשאות שנוספו ידנית נשארות
+      for (const o of missing) {
+        await ch.permissionOverwrites.edit(o.id, overwriteOptions(o), { type: o.type, reason: "staff bot: personal room access" });
+      }
+      return moves || renames || missing.length ? "moved" : "ok";
     }
+    if (dry) {
+      res.notes.push(`[dry-run] ייפתח חדר חדש: ${name}`);
+      return "dry";
+    }
+    const overwrites = await personalOverwrites(g, member.id, true);
     ch = await g.channels.create({ name, type: ChannelType.GuildText, parent: rank.categoryId, permissionOverwrites: overwrites });
     await prisma.staffMember.update({ where: { id: staff.id }, data: { personalChannelId: ch.id } });
     // חדר חדש בלבד (לא חדר קיים שקושר): הודעת "ברוך הבא לצוות" בשם מי שצירף אותו

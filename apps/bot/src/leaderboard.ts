@@ -6,6 +6,7 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
+import { canManage } from "./access.js";
 import { replyEmbed, replyPayload, withBrandFiles } from "./brand.js";
 
 const STATUS_ICON = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" } as const;
@@ -22,7 +23,7 @@ export function messageEmbeds(message: Message): EmbedLike[] {
   return (forwarded?.length ? forwarded : message.embeds).map(toEmbedLike);
 }
 
-const isManager = (m: GuildMember | null) => !!m && !!env.managerRoleId() && m.roles.cache.has(env.managerRoleId());
+const isManager = canManage;
 
 export interface ImportResult {
   text: string;

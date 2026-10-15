@@ -189,7 +189,7 @@ export function TimelineCard({ t }: { t: Timeline }) {
       </ol>
       <div className="fields">
         <Field name="קידום הבא">{t.promo.nextRankName ? `${t.promo.nextRankName}${t.promo.daysLeft ? ` · מ-${day(t.promo.eligibleAt)}` : ""}` : "הדרגה הגבוהה ביותר"}</Field>
-        <Field name="זמן מינימום בדרגה">{t.promo.minDays} ימים</Field>
+        {t.promo.nextRankName && <Field name="זמן מינימום בדרגה">{t.promo.minDays} ימים</Field>}
         {t.promo.blockers.length > 0 && <Field name="מה חוסם" wide>{t.promo.blockers.join("\n")}</Field>}
         {(t.promo.note || t.promo.earlyNote) && (
           <Field name="לפי נוהל הקידומים" wide>{[t.promo.note && `⚠️ ${t.promo.note}`, t.promo.earlyNote].filter(Boolean).join("\n")}</Field>

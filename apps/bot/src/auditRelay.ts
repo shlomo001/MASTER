@@ -2,6 +2,7 @@ import { EmbedBuilder, type Client } from "discord.js";
 import { prisma, type AuditLog } from "@ng/db";
 import { formatDate, getSettings, routeAudit, typeLabel, type LogKind } from "@ng/core";
 import { reportError } from "./errors.js";
+import { env } from "./env.js";
 import { decorate, withBrandFiles } from "./brand.js";
 
 const INTERVAL_MS = 5_000;
@@ -32,6 +33,12 @@ export async function relayOnce(client: Client) {
     take: BATCH,
   });
   if (!rows.length) return;
+  // Dry-Run: לא שולחים לערוצי הלוג. מסמנים כנשלח, כדי שהלוגים של תקופת הבדיקה לא יוצפו אחר כך
+  if (env.dryRun()) {
+    console.log(`[dry-run] ${rows.length} log entries not posted`);
+    await prisma.auditLog.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { postedAt: new Date() } });
+    return;
+  }
   const [{ logChannels }, ranks] = await Promise.all([getSettings(), prisma.rankConfig.findMany()]);
   const levels = Object.fromEntries(ranks.map((r) => [r.key, r.level]));
   const rankName = Object.fromEntries(ranks.map((r) => [r.key, r.displayName]));

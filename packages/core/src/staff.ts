@@ -20,6 +20,8 @@ export interface AddStaffInput {
   activity?: Activity;
   notSlot?: boolean;
   notSlotReason?: string;
+  /** ייבוא של מי שכבר בצוות בשרת (/sync): בלי הודעת "ברוך הבא" */
+  imported?: boolean;
 }
 
 async function requireRank(key: string) {
@@ -58,7 +60,7 @@ export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordG
   await prisma.rankHistory.create({
     data: { staffId: member.id, toRank: input.rankKey, changedAt: data.rankSince, by: actor.id, source: actor.source },
   });
-  await audit(actor, "staff.add", input.discordId, { rank: input.rankKey });
+  await audit(actor, "staff.add", input.discordId, { rank: input.rankKey, ...(input.imported ? { via: "import" } : {}) });
   const sync = gw ? await gw.syncMember(input.discordId) : undefined;
   return { member, sync };
 }
