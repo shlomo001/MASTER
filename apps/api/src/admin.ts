@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ng/db";
 import {
-  activeBlacklist, addLeave, addNote, addRankHold, addStaff, addToBlacklist, audit, buildWeeklyReport, decideLeaveRequest,
+  activeBlacklist, addLeave, assertCanActOn, addNote, addRankHold, addStaff, addToBlacklist, audit, buildWeeklyReport, decideLeaveRequest,
   eligibleForPromotion, endLeave, endOfIsraelDay, enqueue, evaluateActivity, extractNiceName, getSettings, giveWarning,
   leaseHolder, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, listStaff, LOG_KINDS, NgError, notifyRankChange,
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
@@ -80,10 +80,14 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     return c.json({ blacklist: blocked ? { number: blocked.number, expiresAt: blocked.expiresAt } : null });
   });
 
-  // החלטה על החדר האישי של מי שהוסר
+  // החלטה על החדר האישי של מי שהוסר. רק אחרי הסרה, ובאותו כלל דרגות כמו שאר הפעולות
   app.post("/admin/staff/:id/channel", async (c) => {
     const b = await body(c, z.object({ action: z.enum(["archive", "delete", "keep"]) }));
-    await enqueue("channel_decision", { discordId: c.req.param("id"), action: b.action, actor: c.get("actor") });
+    const id = c.req.param("id");
+    const staff = await prisma.staffMember.findUnique({ where: { discordId: id } });
+    if (staff?.status !== "REMOVED") throw new NgError("אפשר להחליט על החדר רק של מי שכבר הוסר מהצוות.", "CONFLICT");
+    await assertCanActOn(c.get("actor"), id);
+    await enqueue("channel_decision", { discordId: id, action: b.action, actor: c.get("actor") });
     return c.json({ ok: true }, 202);
   });
 

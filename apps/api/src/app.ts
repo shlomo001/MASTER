@@ -24,8 +24,20 @@ const SESSION_COOKIE = "ng_session";
 const OAUTH_COOKIE = "ng_oauth";
 const ROLE_CACHE_MS = 60_000;
 
-/** כתובת בתוך האתר בלבד (לא קישור החוצה). */
-const safePath = (p: string | undefined) => (p && p.startsWith("/") && !p.startsWith("//") ? p : "/");
+/**
+ * כתובת בתוך האתר בלבד (לא קישור החוצה). הדפדפן קורא \ כמו / ומדלג על טאבים,
+ * לכן הכתובת מפורשת כמו שהדפדפן יפרש אותה, וכל מה שיוצא מהאתר הופך ל-/.
+ */
+const safePath = (p: string | undefined) => {
+  const base = "https://site.invalid";
+  if (!p?.startsWith("/")) return "/";
+  try {
+    const u = new URL(p, base);
+    return u.origin === base ? u.pathname + u.search + u.hash : "/";
+  } catch {
+    return "/";
+  }
+};
 
 export function createApp(deps: Deps) {
   const cfg = deps.config;

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ng/db";
-import { addStaff, createSession, leaveRange, requestLeave, seedRanks, type Actor } from "@ng/core";
+import { addStaff, createSession, leaveRange, removeStaff, requestLeave, seedRanks, type Actor } from "@ng/core";
 import { createApp } from "../src/app.js";
 import type { DiscordApi } from "../src/discord.js";
 
@@ -96,6 +96,20 @@ describe("login and roles", () => {
     expect(new URL(evil.headers.get("location")!).searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/auth/callback`);
   });
 
+  it("after login, only an address inside the site (no way out with \\ or a tab)", async () => {
+    const backAfterLogin = async (back: string) => {
+      const login = await app.request(`/api/auth/login?back=${encodeURIComponent(back)}`);
+      const state = new URL(login.headers.get("location")!).searchParams.get("state");
+      const cb = await app.request(`/api/auth/callback?code=c&state=${state}`, { headers: { cookie: login.headers.get("set-cookie")!.split(";")[0]! } });
+      return cb.headers.get("location");
+    };
+    expect(await backAfterLogin("/\\evil.com")).toBe("/");
+    expect(await backAfterLogin("/\t/evil.com")).toBe("/");
+    expect(await backAfterLogin("//evil.com")).toBe("/");
+    expect(await backAfterLogin("https://evil.com")).toBe("/");
+    expect(await backAfterLogin("/admin/staff?rank=helper")).toBe("/admin/staff?rank=helper");
+  });
+
   it("through Netlify (no site host in headers) the page names its site, and the callback uses the same one", async () => {
     const DEV = "http://localhost:5173";
     const viaProxy = { host: "ng.2-28-15-125.sslip.io" };
@@ -182,6 +196,24 @@ describe("management actions go through the same rules and reach Discord via the
     expect((await post(`/admin/absence-requests/${r.id}/decide`, { approve: true }, await as(id.boss))).status).toBe(200);
     expect((await queued("refresh_leave_request")).map((q) => q.payload)).toEqual([{ requestId: r.id }]);
     expect((await queued("dm")).some((q) => JSON.stringify(q.payload).includes("אושרה"))).toBe(true);
+  });
+
+  it("personal room decision: only for someone already removed, and not on same-or-higher rank", async () => {
+    const cookie = await as(id.boss);
+    // חבר צוות פעיל: אסור לגעת בחדר שלו
+    const active = await post(`/admin/staff/${id.me}/channel`, { action: "delete" }, cookie);
+    expect(active.status).toBe(409);
+    expect(await queued("channel_decision")).toEqual([]);
+
+    await removeStaff({ id: "system", source: "SYSTEM" }, id.me);
+    // מנהל בדרגה שווה: אסור
+    await addStaff({ id: "system", source: "SYSTEM" }, { discordId: id.boss, niceName: "Boss", rankKey: "helper" });
+    expect((await post(`/admin/staff/${id.me}/channel`, { action: "delete" }, cookie)).status).toBe(403);
+    expect(await queued("channel_decision")).toEqual([]);
+
+    await prisma.staffMember.delete({ where: { discordId: id.boss } });
+    expect((await post(`/admin/staff/${id.me}/channel`, { action: "archive" }, cookie)).status).toBe(202);
+    expect((await queued("channel_decision"))[0]!.payload).toMatchObject({ discordId: id.me, action: "archive" });
   });
 
   it("errors from the rules come back clearly (same-or-higher rank)", async () => {

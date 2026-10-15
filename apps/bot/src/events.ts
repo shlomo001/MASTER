@@ -145,6 +145,8 @@ export type ChannelAction = "archive" | "delete" | "keep";
  */
 export async function applyChannelDecision(guild: Guild, discordId: string, action: ChannelAction, actor: Actor): Promise<string> {
   const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  // רק חדר של מי שהוסר מהצוות. חבר צוות פעיל (למשל שחזר בינתיים) נשאר עם החדר שלו
+  if (action !== "keep" && staff?.status !== "REMOVED") throw new NgError("אפשר להחליט על החדר רק של מי שכבר הוסר מהצוות.", "CONFLICT");
   const ch = staff?.personalChannelId ? await guild.channels.fetch(staff.personalChannelId).catch(() => null) : null;
   let result = "החדר נשאר כמו שהוא.";
   if (ch && action === "delete") {
