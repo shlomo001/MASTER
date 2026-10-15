@@ -1,0 +1,31 @@
+# האתר ב-Netlify: נבנה מהמאגר בכל דחיפה. main = האתר הראשי, dev = כתובת בדיקה (dev--<שם>.netlify.app)
+[build]
+  command = "pnpm --filter @ng/web build"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # האתר לא צריך את Prisma (רק הבוט וה-API בשרת)
+  PRISMA_SKIP_POSTINSTALL_GENERATE = "1"
+
+# כל /api עובר לשרת. הדפדפן רואה רק את הכתובת של Netlify, אז עוגיית ההתחברות היא של אותו אתר
+[[redirects]]
+  from = "/api/*"
+  to = "https://ng.2-28-15-125.sslip.io/api/:splat"
+  status = 200
+  force = true
+
+# אפליקציית עמוד יחיד: כל נתיב אחר מגיע ל-index.html
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: https://cdn.discordapp.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"

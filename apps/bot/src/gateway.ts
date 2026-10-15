@@ -8,6 +8,7 @@ import { env } from "./env.js";
 import { findPersonalChannel } from "./detect.js";
 import { memberLock, selfRoleChanges } from "./lock.js";
 import { reportError } from "./errors.js";
+import { welcomeNewRoom } from "./welcome.js";
 
 export function createGateway(client: Client): DiscordGateway & { guild(): Promise<Guild> } {
   const guild = () => client.guilds.fetch(env.guildId());
@@ -142,7 +143,7 @@ function sameOverwrites(ch: TextChannel, want: Overwrite[]): boolean {
 async function syncChannel(
   g: Guild,
   member: GuildMember,
-  staff: { id: string; niceName: string; personalChannelId: string | null; rank: { categoryId: string | null; channelSuffix: string; displayName: string } },
+  staff: { id: string; niceName: string; personalChannelId: string | null; rank: { categoryId: string | null; channelSuffix: string; displayName: string; roleId: string | null } },
   dry: boolean,
   res: SyncResult,
 ): Promise<NonNullable<SyncResult["channel"]>> {
@@ -178,6 +179,8 @@ async function syncChannel(
     }
     ch = await g.channels.create({ name, type: ChannelType.GuildText, parent: rank.categoryId, permissionOverwrites: overwrites });
     await prisma.staffMember.update({ where: { id: staff.id }, data: { personalChannelId: ch.id } });
+    // חדר חדש בלבד (לא חדר קיים שקושר): הודעת "ברוך הבא לצוות" בשם מי שצירף אותו
+    await welcomeNewRoom(g, ch, member, rank.roleId);
     return "created";
   } catch (e) {
     res.notes.push(`חדר: ${(e as Error).message}`);

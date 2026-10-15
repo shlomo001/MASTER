@@ -1,20 +1,23 @@
 import type { ChatInputCommandInteraction } from "discord.js";
 import { removeStaff, type Actor } from "@ng/core";
-import { promptChannelDecision } from "./events.js";
+import { roomAfterRemoval } from "./events.js";
 import { expelMember } from "./removal.js";
 
+export interface Removal { notes: string[]; room: string }
+
 /**
- * הסרה מלאה מהצוות: סטטוס במערכת, כל הרולים, Kick מהשרת, ושאלה להנהלה מה לעשות עם החדר.
- * משמש את /staff remove ואת /blacklist add (על מי שעדיין בצוות). מחזיר הערות על מה שנכשל.
+ * הסרה מלאה מהצוות: סטטוס במערכת, כל הרולים, Kick מהשרת, והחדר האישי:
+ * נחסם ברשימה השחורה: החדר נמחק. אחרת: שאלה להנהלה מה לעשות איתו.
+ * משמש את /staff remove ואת /blacklist add (על מי שעדיין בצוות). ההערות הן מה שנכשל.
  */
-export async function removeAndExpel(i: ChatInputCommandInteraction, actor: Actor, discordId: string): Promise<string[]> {
+export async function removeAndExpel(i: ChatInputCommandInteraction, actor: Actor, discordId: string, blacklisted = false): Promise<Removal> {
   await removeStaff(actor, discordId);
   const notes = await expelMember(i.guild!, discordId, `staff bot: removed from staff by ${i.user.tag}`);
-  await promptChannelDecision(i.client, discordId);
-  return notes;
+  const room = await roomAfterRemoval(i.client, i.guild!, discordId, actor, blacklisted);
+  return { notes, room };
 }
 
-export function removalText(discordId: string, notes: string[]): string {
-  return `✅ <@${discordId}> הוסר מהצוות${notes.length ? "" : ", כל הרולים ירדו והוא הועף מהשרת"}. נשלחה להנהלה שאלה מה לעשות עם החדר האישי.`
+export function removalText(discordId: string, { notes, room }: Removal): string {
+  return `✅ <@${discordId}> הוסר מהצוות${notes.length ? "" : ", כל הרולים ירדו והוא הועף מהשרת"}. ${room}`
     + (notes.length ? "\n⚠️ " + notes.join("\n⚠️ ") : "");
 }

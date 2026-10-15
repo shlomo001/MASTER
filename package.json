@@ -9,6 +9,7 @@
     "db:migrate:new": "dotenv -e .env -- pnpm --filter @ng/db exec prisma migrate dev --name",
     "db:generate": "pnpm --filter @ng/db exec prisma generate",
     "bot": "pnpm --filter @ng/bot dev",
+    "api": "pnpm --filter @ng/api dev",
     "deploy:commands": "pnpm --filter @ng/bot deploy-commands",
     "config:import": "pnpm --filter @ng/bot run server-config import",
     "config:export": "pnpm --filter @ng/bot run server-config export"

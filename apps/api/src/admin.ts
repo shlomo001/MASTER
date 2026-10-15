@@ -1,0 +1,315 @@
+import type { Hono } from "hono";
+import { z } from "zod";
+import { prisma } from "@ng/db";
+import {
+  activeBlacklist, addLeave, assertCanActOn, addNote, addRankHold, addStaff, addToBlacklist, audit, buildWeeklyReport, decideLeaveRequest,
+  eligibleForPromotion, endLeave, endOfIsraelDay, enqueue, evaluateActivity, extractNiceName, getSettings, giveWarning,
+  leaseHolder, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, listStaff, LOG_KINDS, NgError, notifyRankChange,
+  pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
+  startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
+} from "@ng/core";
+import type { Deps } from "./app.js";
+import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
+
+const DAY = 86_400_000;
+const activity = z.enum(["ACTIVE", "PARTIAL", "INACTIVE"]);
+const snowflake = z.string().regex(/^\d{17,20}$/);
+
+/** כל נתיבי ההנהלה (/api/admin/*). ההרשאה נבדקת פעם אחת ב-app.ts. */
+export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
+  // ---------- צוות ----------
+
+  app.get("/admin/staff", async (c) => {
+    const rank = c.req.query("rank");
+    const act = c.req.query("activity");
+    return c.json(await listStaff({ rankKey: rank || undefined, activity: act ? activity.parse(act) : undefined }));
+  });
+
+  app.get("/admin/staff/:id", async (c) => c.json(await staffProfile(c.req.param("id"))));
+
+  // הוספה לצוות: השם נלקח מהשם שלו בשרת. הכינוי, הרול והחדר נעשים בדיסקורד דרך התור
+  app.post("/admin/staff", async (c) => {
+    const b = await body(c, z.object({ discordId, rankKey: z.string().min(1) }));
+    const member = await deps.discord.member(b.discordId);
+    if (!member) throw new NgError("המשתמש לא נמצא בשרת הדיסקורד", "NOT_FOUND");
+    const { member: m } = await addStaff(c.get("actor"), { discordId: b.discordId, niceName: extractNiceName(member.displayName), rankKey: b.rankKey }, gw);
+    return c.json({ discordId: m.discordId, niceName: m.niceName }, 201);
+  });
+
+  app.post("/admin/staff/:id/rank", async (c) => {
+    const b = await body(c, z.object({ rankKey: z.string().min(1) }));
+    const id = c.req.param("id");
+    const r = await setRank(c.get("actor"), id, b.rankKey, gw);
+    await notifyRankChange(gw, id, r.from.displayName, r.rank.displayName);
+    return c.json({ rankName: r.rank.displayName });
+  });
+
+  app.patch("/admin/staff/:id", async (c) => {
+    const b = await body(c, z.object({
+      niceName: text(32).optional(),
+      activity: activity.optional(),
+      notSlot: z.boolean().optional(),
+      notSlotReason: z.string().max(200).optional(),
+    }));
+    const id = c.req.param("id");
+    const actor = c.get("actor");
+    if (b.niceName !== undefined) await setNiceName(actor, id, b.niceName, gw);
+    if (b.activity !== undefined) await setActivity(actor, id, b.activity);
+    if (b.notSlot !== undefined) await setNotSlot(actor, id, b.notSlot, b.notSlotReason);
+    return c.json({ ok: true });
+  });
+
+  app.post("/admin/staff/:id/notes", async (c) => {
+    const b = await body(c, z.object({ text: text(1000) }));
+    await addNote(c.get("actor"), c.req.param("id"), b.text);
+    return c.json({ ok: true }, 201);
+  });
+
+  // הסרה מהצוות. עם חסימה: החסימה קודם, כשהוא עוד בצוות (כמו בבוט), ואז הסרה ו-Kick
+  app.post("/admin/staff/:id/remove", async (c) => {
+    const b = await body(c, z.object({ blacklist: durationSchema.extend({ reason: z.string().max(300).optional() }).optional() }));
+    const id = c.req.param("id");
+    const actor = c.get("actor");
+    let blocked = b.blacklist ? await activeBlacklist(id) : null;
+    if (b.blacklist && !blocked) {
+      const name = (await prisma.staffMember.findUnique({ where: { discordId: id } }))?.niceName;
+      blocked = await addToBlacklist(actor, id, b.blacklist.reason?.trim() || "הוסר מהצוות", expiryOf(b.blacklist), { name });
+    }
+    await removeStaff(actor, id);
+    // נחסם: החדר האישי נמחק. אחרת: ההנהלה נשאלת מה לעשות איתו
+    await enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)", blacklisted: !!blocked, actor });
+    return c.json({ blacklist: blocked ? { number: blocked.number, expiresAt: blocked.expiresAt } : null });
+  });
+
+  // החלטה על החדר האישי של מי שהוסר. רק אחרי הסרה, ובאותו כלל דרגות כמו שאר הפעולות
+  app.post("/admin/staff/:id/channel", async (c) => {
+    const b = await body(c, z.object({ action: z.enum(["archive", "delete", "keep"]) }));
+    const id = c.req.param("id");
+    const staff = await prisma.staffMember.findUnique({ where: { discordId: id } });
+    if (staff?.status !== "REMOVED") throw new NgError("אפשר להחליט על החדר רק של מי שכבר הוסר מהצוות.", "CONFLICT");
+    await assertCanActOn(c.get("actor"), id);
+    await enqueue("channel_decision", { discordId: id, action: b.action, actor: c.get("actor") });
+    return c.json({ ok: true }, 202);
+  });
+
+  // ---------- אזהרות ----------
+
+  app.get("/admin/warnings", async (c) => {
+    const members = await prisma.staffMember.findMany({
+      where: { status: { not: "REMOVED" }, warnings: { some: { active: true } } },
+      include: { rank: true, warnings: { where: { active: true }, orderBy: { issuedAt: "asc" } } },
+    });
+    const rows = await Promise.all(members.map(async (m) => {
+      const s = await warningSummary(m.discordId);
+      return {
+        discordId: m.discordId, niceName: m.niceName, rankName: m.rank.displayName, weight: s.weight, score: s.score,
+        warnings: m.warnings.map((w) => ({
+          id: w.id, number: w.number, type: w.type, typeLabel: typeLabel(w.type), reason: w.reason,
+          issuedBy: w.issuedBy, issuedAt: w.issuedAt, expiresAt: w.expiresAt,
+        })),
+      };
+    }));
+    return c.json(rows.sort((a, b) => b.weight - a.weight));
+  });
+
+  app.post("/admin/staff/:id/warnings", async (c) => {
+    const b = await body(c, z.object({
+      reason: text(300),
+      type: z.enum(["SINGLE", "DOUBLE", "PRE_REMOVAL"]).optional(),
+      days: z.number().int().min(0).max(3650).nullish(),
+      until: z.string().max(20).nullish(),
+    }));
+    const expiresAt = b.until ? endOfIsraelDay(parseDay(b.until))
+      : b.days === 0 ? null
+      : b.days ? new Date(Date.now() + b.days * DAY)
+      : undefined;
+    const { warning, summary } = await giveWarning(c.get("actor"), { discordId: c.req.param("id"), reason: b.reason, type: b.type, expiresAt }, gw);
+    return c.json({ number: warning.number, score: summary.score }, 201);
+  });
+
+  app.post("/admin/warnings/:id/remove", async (c) => {
+    const b = await body(c, z.object({ why: z.string().max(300).optional() }));
+    await removeWarning(c.get("actor"), c.req.param("id"), b.why, gw);
+    return c.json({ ok: true });
+  });
+
+  // ---------- היעדרויות ----------
+
+  app.get("/admin/absences", async (c) => {
+    const now = new Date();
+    const [leaves, pending] = await Promise.all([
+      prisma.leave.findMany({ where: { endedEarly: false, toDate: { gte: now } }, include: { staff: { include: { rank: true } } }, orderBy: { fromDate: "asc" } }),
+      pendingLeaveRequests(),
+    ]);
+    const who = (s: { discordId: string; niceName: string; rank: { displayName: string } }) => ({ discordId: s.discordId, niceName: s.niceName, rankName: s.rank.displayName });
+    return c.json({
+      current: leaves.filter((l) => l.fromDate <= now).map((l) => ({ ...who(l.staff), fromDate: l.fromDate, toDate: l.toDate, reason: l.reason })),
+      upcoming: leaves.filter((l) => l.fromDate > now).map((l) => ({ ...who(l.staff), fromDate: l.fromDate, toDate: l.toDate, reason: l.reason })),
+      pending: pending.map((r) => ({ id: r.id, number: r.number, ...who(r.staff), fromDate: r.fromDate, toDate: r.toDate, reason: r.reason, createdAt: r.createdAt })),
+    });
+  });
+
+  app.post("/admin/absences", async (c) => {
+    const b = await body(c, z.object({ discordId, from: z.string().max(20), to: z.string().max(20), reason: z.string().max(300).optional() }));
+    const from = startOfIsraelDay(parseDay(b.from)), to = endOfIsraelDay(parseDay(b.to));
+    if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה");
+    await addLeave(c.get("actor"), b.discordId, from, to, b.reason?.trim() || undefined, gw);
+    return c.json({ ok: true }, 201);
+  });
+
+  app.post("/admin/absences/:id/end", async (c) => {
+    const n = await endLeave(c.get("actor"), c.req.param("id"), gw);
+    if (!n) throw new NgError("לחבר הצוות אין כרגע היעדרות פעילה", "NOT_FOUND");
+    return c.json({ ok: true });
+  });
+
+  // אישור / דחייה. הכרטיס בערוץ הבקשות בדיסקורד מתעדכן והכפתורים יורדים
+  app.post("/admin/absence-requests/:id/decide", async (c) => {
+    const b = await body(c, z.object({ approve: z.boolean(), reason: z.string().max(500).optional() }));
+    const id = c.req.param("id");
+    await decideLeaveRequest(c.get("actor"), id, b.approve, b.reason?.trim() || undefined, gw);
+    await enqueue("refresh_leave_request", { requestId: id });
+    return c.json({ ok: true });
+  });
+
+  // ---------- פעילות וקידומים ----------
+
+  app.get("/admin/activity", async (c) => c.json(await evaluateActivity(c.get("actor"), { update: false })));
+
+  app.post("/admin/activity/import", async (c) => {
+    const b = await body(c, z.object({ link: z.string().max(300) }));
+    const m = b.link.match(/channels\/\d+\/(\d+)\/(\d+)/);
+    if (!m) throw new NgError("צריך קישור להודעה (קליק ימני על ההודעה ← Copy Message Link)");
+    await enqueue("import_message", { channelId: m[1], messageId: m[2], actor: c.get("actor") });
+    return c.json({ ok: true }, 202);
+  });
+
+  app.get("/admin/promo", async (c) => {
+    const [list, ranks] = await Promise.all([eligibleForPromotion(), prisma.rankConfig.findMany()]);
+    const name = (k: string) => ranks.find((r) => r.key === k)?.displayName ?? k;
+    return c.json(list.map((p) => ({ ...p, rankName: name(p.rankKey), nextRankName: name(p.nextRank) })));
+  });
+
+  // ---------- רשימה שחורה ----------
+
+  app.get("/admin/blacklist", async (c) => c.json(await listBlacklist()));
+
+  app.get("/admin/blacklist/:id", async (c) => {
+    const id = discordId.parse(c.req.param("id"));
+    const [active, past] = await Promise.all([activeBlacklist(id), prisma.blacklist.count({ where: { discordId: id } })]);
+    return c.json({ active, total: past });
+  });
+
+  // לפי Discord ID, גם של מי שלא בשרת. ה-ID נבדק מול דיסקורד, והשם נשמר
+  app.post("/admin/blacklist", async (c) => {
+    const b = await body(c, durationSchema.extend({ discordId, reason: text(300) }));
+    const u = await deps.discord.user(b.discordId);
+    if (!u) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${b.discordId}. כדאי לבדוק שהמספר הועתק נכון`);
+    const actor = c.get("actor");
+    const e = await addToBlacklist(actor, b.discordId, b.reason, expiryOf(b), { name: u.name });
+    // חבר צוות: החסימה נרשמה כשהוא עוד בצוות. עכשיו הסרה מלאה ו-Kick
+    if (e.staffRank) {
+      await removeStaff(actor, b.discordId);
+      await enqueue("expel_member", { discordId: b.discordId, reason: "staff bot: blacklisted (website)", blacklisted: true, actor });
+    }
+    return c.json({ number: e.number, expiresAt: e.expiresAt, removedFromStaff: !!e.staffRank }, 201);
+  });
+
+  app.post("/admin/blacklist/:id/lift", async (c) => {
+    const b = await body(c, z.object({ why: z.string().max(300).optional() }));
+    const e = await liftBlacklist(c.get("actor"), c.req.param("id"), b.why?.trim() || undefined);
+    return c.json({ number: e.number });
+  });
+
+  // ---------- עיכוב דרגה ----------
+
+  app.get("/admin/rankholds", async (c) => c.json(await listRankHolds()));
+
+  app.post("/admin/rankholds", async (c) => {
+    const b = await body(c, durationSchema.extend({ discordId, reason: text(300) }));
+    const h = await addRankHold(c.get("actor"), b.discordId, b.reason, expiryOf(b), gw);
+    return c.json({ number: h.number, expiresAt: h.expiresAt }, 201);
+  });
+
+  app.post("/admin/rankholds/:id/lift", async (c) => {
+    const b = await body(c, z.object({ why: z.string().max(300).optional() }));
+    await liftRankHold(c.get("actor"), c.req.param("id"), b.why?.trim() || undefined, gw);
+    return c.json({ ok: true });
+  });
+
+  // ---------- הגדרות ----------
+
+  app.get("/admin/config", async (c) => {
+    const [ranks, s] = await Promise.all([prisma.rankConfig.findMany({ orderBy: { level: "desc" } }), getSettings()]);
+    const { managerRoleId: _m, alertChannelId: _a, reportChannelId: _r, ...editable } = s;
+    return c.json({ ranks, settings: editable, logKinds: LOG_KINDS });
+  });
+
+  app.patch("/admin/config/ranks/:key", async (c) => {
+    const b = await body(c, z.object({
+      displayName: text(40).optional(), roleId: snowflake.nullable().optional(), categoryId: snowflake.nullable().optional(),
+      nickPrefix: z.string().max(10).optional(), channelSuffix: z.string().max(30).optional(),
+      minDaysForPromo: z.number().int().min(0).max(100000).optional(),
+      // הערה למי שמתקדם לדרגה הזו (מידע בלבד). ריק = בלי הערה
+      promoNote: z.string().trim().max(200).nullable().optional().transform((v) => (v === "" ? null : v)),
+      minReports: z.number().int().min(0).max(100000).optional(), minTickets: z.number().int().min(0).max(100000).optional(),
+    }));
+    return c.json(await updateRank(c.get("actor"), c.req.param("key"), b));
+  });
+
+  // רול הניהול וערוצי ההתראות והדוחות לא נערכים מהאתר (נקבעים ב-/setup)
+  const settingsPatch = z.object({
+    activityChannelId: snowflake.nullable(), archiveCategoryId: snowflake.nullable(),
+    staffBaseRoleIds: z.array(snowflake).max(5), channelAccessRoleIds: z.array(snowflake).max(5),
+    logChannels: z.object(Object.fromEntries(LOG_KINDS.map((k) => [k, snowflake.nullable()]))).partial(),
+    dm: z.object({ warnGiven: z.boolean(), warnRemoved: z.boolean(), warnExpired: z.boolean(), rankChanged: z.boolean(), rankHold: z.boolean() }).partial(),
+    weeklyReport: z.object({ enabled: z.boolean(), day: z.number().int().min(0).max(6), hour: z.number().int().min(0).max(23) }).partial(),
+    warnExpiryDays: z.object({ SINGLE: z.number().int().min(1).nullable(), DOUBLE: z.number().int().min(1).nullable(), PRE_REMOVAL: z.number().int().min(1).nullable() }).partial(),
+    warnWeight: z.object({ SINGLE: z.number().int().min(0), DOUBLE: z.number().int().min(0), PRE_REMOVAL: z.number().int().min(0) }).partial(),
+    alertWeightThreshold: z.number().int().min(1).max(100),
+    expiryReminderDays: z.number().int().min(0).max(60),
+    activityThresholds: z.object({ active: z.number().int().min(1).max(100), partial: z.number().int().min(0).max(100) }).partial(),
+  }).partial().strict();
+
+  app.patch("/admin/config/settings", async (c) => {
+    const b = await body(c, settingsPatch);
+    await updateSettings(b as Partial<Settings>);
+    await audit(c.get("actor"), "config.settings", undefined, b);
+    return c.json({ ok: true });
+  });
+
+  app.get("/admin/discord/roles", async (c) => c.json(await deps.discord.roles()));
+  app.get("/admin/discord/channels", async (c) => c.json(await deps.discord.channels()));
+
+  // ---------- דוח, מצב המערכת, סנכרון ----------
+
+  app.get("/admin/report", async (c) => c.json(await buildWeeklyReport()));
+
+  app.post("/admin/report/send", async (c) => {
+    await enqueue("report", { message: await buildWeeklyReport() });
+    return c.json({ ok: true }, 202);
+  });
+
+  app.get("/admin/status", async (c) => {
+    const [lease, pending, failed, unposted, lastPosted] = await Promise.all([
+      leaseHolder(),
+      prisma.pendingAction.count({ where: { done: false, attempts: { lt: 5 } } }),
+      prisma.pendingAction.findMany({ where: { done: false, attempts: { gte: 5 } }, orderBy: { createdAt: "desc" }, take: 10 }),
+      prisma.auditLog.count({ where: { postedAt: null, postTries: { lt: 5 } } }),
+      prisma.auditLog.findFirst({ where: { postedAt: { not: null } }, orderBy: { postedAt: "desc" }, select: { postedAt: true } }),
+    ]);
+    const botAlive = !!lease && new Date(lease.expiresAt) > new Date();
+    return c.json({
+      bot: { alive: botAlive, instance: lease?.holder ?? null, leaseUntil: lease?.expiresAt ?? null },
+      queue: { pending, failed: failed.map((f) => ({ kind: f.kind, error: f.lastError, createdAt: f.createdAt })) },
+      logs: { waiting: unposted, lastPostedAt: lastPosted?.postedAt ?? null },
+    });
+  });
+
+  app.post("/admin/sync", async (c) => {
+    const staff = await prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, select: { discordId: true } });
+    for (const s of staff) await enqueue("sync_member", { discordId: s.discordId });
+    await audit(c.get("actor"), "cmd.sync", undefined, { count: staff.length });
+    return c.json({ queued: staff.length }, 202);
+  });
+}

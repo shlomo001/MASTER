@@ -147,7 +147,7 @@ describe("staff + warnings flow", () => {
 
   it("promotion eligibility: needs days, active, no warnings, not notSlot, not on leave", async () => {
     await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper", activity: "ACTIVE" });
-    await prisma.staffMember.update({ where: { discordId: "u1" }, data: { rankSince: new Date(Date.now() - 20 * 86_400_000) } });
+    await prisma.staffMember.update({ where: { discordId: "u1" }, data: { rankSince: new Date(Date.now() - 21 * 86_400_000 - 60_000) } }); // הלפר: 21 יום לפי נוהל הקידומים
     expect(await eligibleForPromotion()).toHaveLength(1);
 
     await giveWarning(boss, { discordId: "u1", reason: "x" });

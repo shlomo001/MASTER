@@ -42,6 +42,11 @@ export async function findPersonalChannel(
  * ורק אם לבוט יש View Audit Log. אחרת null.
  */
 export async function findRoleAddedAt(guild: Guild, memberId: string, roleId: string): Promise<Date | null> {
+  return (await findRoleAddEntry(guild, memberId, roleId))?.at ?? null;
+}
+
+/** הנתינה האחרונה של הרול לאדם ביומן הביקורת: מתי ומי נתן. null אם אין הרשאה או רשומה. */
+export async function findRoleAddEntry(guild: Guild, memberId: string, roleId: string): Promise<{ at: Date; executorId: string | null } | null> {
   if (!guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog)) return null;
   try {
     let before: string | undefined;
@@ -51,7 +56,8 @@ export async function findRoleAddedAt(guild: Guild, memberId: string, roleId: st
         if (entry.targetId !== memberId) continue;
         const added = entry.changes.some((ch) =>
           ch.key === "$add" && Array.isArray(ch.new) && ch.new.some((r) => (r as { id: string }).id === roleId));
-        if (added) return entry.createdAt; // הרשומות מהחדשה לישנה, אז זו הנתינה האחרונה
+        // הרשומות מהחדשה לישנה, אז זו הנתינה האחרונה
+        if (added) return { at: entry.createdAt, executorId: entry.executorId };
       }
       if (logs.entries.size < 100) break;
       before = logs.entries.lastKey();

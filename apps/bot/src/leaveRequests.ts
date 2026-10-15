@@ -140,7 +140,7 @@ export async function submitLeaveRequest(client: Client, actor: Actor, fromStr: 
 }
 
 /** מעדכן את ההודעה בערוץ הבקשות (למשל אחרי ביטול) ומוריד ממנה את הכפתורים. */
-async function refreshRequestMessage(client: Client, req: FullRequest) {
+export async function refreshRequestMessage(client: Client, req: FullRequest) {
   if (!req.channelId || !req.messageId) return;
   const ch = await client.channels.fetch(req.channelId).catch(() => null);
   const msg = ch?.isTextBased() ? await ch.messages.fetch(req.messageId).catch(() => null) : null;

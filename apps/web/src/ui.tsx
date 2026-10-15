@@ -1,0 +1,193 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./lib/api";
+import { day, relative } from "./lib/format";
+import type { Duration, Notice, StaffRow, Tone } from "./lib/types";
+
+/** כרטיס בשפה של הבוט: פס צבע לפי סטטוס, כותרת, תיאור ושדות. */
+export function Card(props: { tone?: Tone | "gold"; title?: ReactNode; actions?: ReactNode; desc?: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    <section className={`card tone-${props.tone ?? "neutral"} ${props.className ?? ""}`}>
+      {(props.title || props.actions) && (
+        <div className="card-head">
+          {props.title && <h2 className="card-title">{props.title}</h2>}
+          {props.actions && <div className="btns">{props.actions}</div>}
+        </div>
+      )}
+      {props.desc && <p className="card-desc">{props.desc}</p>}
+      {props.children}
+    </section>
+  );
+}
+
+export const Field = ({ name, children, wide }: { name: string; children: ReactNode; wide?: boolean }) => (
+  <div className={`field ${wide ? "wide" : ""}`}>
+    <div className="field-name">{name}</div>
+    <div className="field-value">{children}</div>
+  </div>
+);
+
+/** הודעה מהמערכת (אותו מבנה כמו הכרטיסים בדיסקורד, למשל הדוח השבועי). */
+export function NoticeCard({ n, names }: { n: Notice; names?: Record<string, string> }) {
+  // אזכורים ותאריכים בפורמט של דיסקורד → שמות ותאריכים רגילים
+  const clean = (s: string) => s
+    .replace(/<@!?(\d+)>/g, (_, id: string) => names?.[id] ?? "חבר צוות")
+    .replace(/<t:(\d+):[A-Za-z]>/g, (_, t: string) => day(new Date(Number(t) * 1000)))
+    // הפניות לפקודות בדיסקורד לא רלוונטיות באתר
+    .replace(/\s*·?\s*`\/[^`]*`/g, "")
+    .replace(/`/g, "");
+  return (
+    <Card tone={n.tone} title={n.title} desc={n.description ? clean(n.description) : undefined}>
+      {n.fields && <div className="fields">{n.fields.map((f) => { const v = clean(f.value); return <Field key={f.name} name={f.name} wide={v.length > 60}>{v}</Field>; })}</div>}
+    </Card>
+  );
+}
+
+/** "14.10.2026 (לפני יומיים)" */
+export const When = ({ d }: { d: string | null }) => (d ? <span title={new Date(d).toLocaleString("he-IL")}>{day(d)} <span className="hint">({relative(d)})</span></span> : <span>לתמיד</span>);
+
+export const Tag = ({ tone, children }: { tone?: Tone | "gold"; children: ReactNode }) => <span className={`tag tone-${tone ?? "neutral"}`}>{children}</span>;
+
+export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+
+export function PageHead({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+  useEffect(() => { document.title = `${title} · ניהול צוות New Gamers`; }, [title]);
+  return (
+    <header className="page-head">
+      <div>
+        <h1 className="page-title">{title}</h1>
+        {sub && <p className="page-sub">{sub}</p>}
+      </div>
+      {actions && <div className="btns">{actions}</div>}
+    </header>
+  );
+}
+
+// ---------- הודעות קופצות ----------
+
+type ToastFn = (tone: Tone, text: string) => void;
+const ToastCtx = createContext<ToastFn>(() => undefined);
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<{ id: number; tone: Tone; text: string }[]>([]);
+  const push = useCallback<ToastFn>((tone, text) => {
+    const id = Date.now() + Math.random();
+    setItems((xs) => [...xs, { id, tone, text }]);
+    setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 6000);
+  }, []);
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="toast-wrap" role="status" aria-live="polite">
+        {items.map((t) => <div key={t.id} className={`toast tone-${t.tone}`}>{t.text}</div>)}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+// ---------- חלון אישור (עם שדה סיבה אם צריך) ----------
+
+export function ConfirmDialog(props: {
+  open: boolean; tone?: Tone; title: string; body?: ReactNode; confirm: string; reasonLabel?: string; reasonRequired?: boolean;
+  onConfirm: (reason: string) => Promise<unknown> | void; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (props.open && !ref.current?.open) { setReason(""); ref.current?.showModal(); }
+    if (!props.open && ref.current?.open) ref.current.close();
+  }, [props.open]);
+  return (
+    <dialog ref={ref} className={`tone-${props.tone ?? "warning"}`} onClose={props.onClose}>
+      <form className="form" method="dialog" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try { await props.onConfirm(reason.trim()); props.onClose(); } finally { setBusy(false); }
+      }}>
+        <h2 className="card-title">{props.title}</h2>
+        {props.body}
+        {props.reasonLabel && (
+          <label className="lbl">{props.reasonLabel}
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} required={props.reasonRequired} maxLength={300} />
+          </label>
+        )}
+        <div className="btns">
+          <button className={`btn ${props.tone === "danger" ? "danger" : "primary"}`} disabled={busy}>{busy ? "רגע..." : props.confirm}</button>
+          <button type="button" className="btn" onClick={props.onClose}>ביטול</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+// ---------- בחירת משך זמן (רשימה שחורה / עיכוב דרגה) ----------
+
+const DURATIONS: { value: Duration; name: string }[] = [
+  { value: "week", name: "שבוע" }, { value: "2weeks", name: "שבועיים" }, { value: "month", name: "חודש" },
+  { value: "3months", name: "3 חודשים" }, { value: "forever", name: "לתמיד" }, { value: "custom", name: "אחר" },
+];
+export interface DurationValue { duration: Duration; days?: number | null; until?: string | null }
+
+export function DurationPicker({ value, onChange }: { value: DurationValue; onChange: (v: DurationValue) => void }) {
+  return (
+    <div className="form">
+      <div className="chips" role="group" aria-label="לכמה זמן">
+        {DURATIONS.map((d) => (
+          <button key={d.value} type="button" className="chip" aria-pressed={value.duration === d.value}
+            onClick={() => onChange({ duration: d.value })}>{d.name}</button>
+        ))}
+      </div>
+      {value.duration === "custom" && (
+        <div className="inline">
+          <label className="lbl">מספר ימים
+            <input type="number" min={1} max={3650} value={value.days ?? ""} onChange={(e) => onChange({ duration: "custom", days: e.target.value ? Number(e.target.value) : null })} />
+          </label>
+          <label className="lbl">או עד תאריך
+            <input type="date" value={value.until ?? ""} onChange={(e) => onChange({ duration: "custom", until: e.target.value || null })} />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- בחירת חבר צוות ----------
+
+export function useStaff() {
+  return useQuery({ queryKey: ["staff", {}], queryFn: () => api<StaffRow[]>("/admin/staff") });
+}
+
+export function MemberSelect({ value, onChange, required }: { value: string; onChange: (id: string) => void; required?: boolean }) {
+  const staff = useStaff();
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} required={required}>
+      <option value="">בחר חבר צוות</option>
+      {staff.data?.map((m) => <option key={m.discordId} value={m.discordId}>{m.niceName} · {m.rankName}</option>)}
+    </select>
+  );
+}
+
+/** שגיאה מקריאה: הטקסט שה-API החזיר */
+export const errText = (e: unknown) => (e instanceof Error ? e.message : "משהו השתבש. נסה שוב.");
+
+/**
+ * פעולה מהאתר: מבצע, מציג הודעה (הצלחה או השגיאה מה-API) ומרענן את הנתונים.
+ * מחזיר true אם הצליח.
+ */
+export function useAction() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
+    try {
+      await fn();
+      toast("success", ok);
+      await qc.invalidateQueries();
+      return true;
+    } catch (e) {
+      toast("danger", errText(e));
+      return false;
+    }
+  };
+}

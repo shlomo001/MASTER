@@ -21,3 +21,8 @@ export * from "./lease.js";
 export * from "./duration.js";
 export * from "./blacklist.js";
 export * from "./rankHold.js";
+export * from "./queue.js";
+export * from "./webAccess.js";
+export * from "./queries.js";
+export * from "./sessions.js";
+export * from "./report.js";

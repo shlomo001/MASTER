@@ -59,10 +59,35 @@ services:
     cpus: '1.0'
     pids_limit: 200
 
+  # ה-API של האתר. נגיש מבחוץ רק דרך Caddy (רשת edge), בלי פורט פתוח בשרת
+  api:
+    <<: *hardening
+    build: { context: .., dockerfile: Dockerfile }
+    image: newgamers-staff:local
+    command: ['node', '--import', 'tsx', 'apps/api/src/index.ts']
+    restart: unless-stopped
+    env_file: ../.env
+    # internal: המסד. egress: דיסקורד (REST). edge: Caddy
+    networks:
+      internal: {}
+      egress: {}
+      edge: { aliases: [newgamers-api] }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 384m
+    cpus: '1.0'
+    pids_limit: 200
+
 networks:
   internal:
     internal: true
   egress: {}
+  # הרשת הפנימית של ה-Caddy של family-bot (בלי יציאה לאינטרנט). מצטרפים אליה מכאן,
+  # כך שב-family-bot לא משנים את ה-compose, רק מוסיפים בלוק ב-Caddyfile.
+  # רק ה-api מחובר אליה: שם שירות כמו bot היה מתנגש עם הבוט של family-bot.
+  edge:
+    name: family-bot_web
+    external: true
 
 volumes:
   pgdata:

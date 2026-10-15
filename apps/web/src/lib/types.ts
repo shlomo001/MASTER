@@ -1,0 +1,82 @@
+/** צורות הנתונים שה-API מחזיר (packages/core/src/queries.ts ו-apps/api). */
+export type Role = "manager" | "staff" | "none";
+export type Activity = "ACTIVE" | "PARTIAL" | "INACTIVE";
+export type Tone = "info" | "success" | "warning" | "danger" | "neutral";
+export type Duration = "week" | "2weeks" | "month" | "3months" | "forever" | "custom";
+
+export interface Me {
+  user: { discordId: string; name: string; avatar: string | null };
+  role: Role;
+  /** הבעלים: רק הם רואים הגדרות ומצב המערכת */
+  owner: boolean;
+}
+
+export interface Warning {
+  id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;
+  reason: string; issuedAt: string; expiresAt: string | null; issuedBy?: string;
+}
+
+export interface Timeline {
+  segments: { rankName: string; from: string; to: string | null; days: number; current: boolean; by?: string; source?: string }[];
+  promo: {
+    nextRankName: string | null; minDays: number; daysInRank: number; daysLeft: number; eligibleAt: string; blockers: string[];
+    /** הערות בלבד, לא חוסמות: אישור נדרש לדרגה הבאה, וקידום לפני הזמן רק בחריג */
+    note: string | null; earlyNote: string | null;
+  };
+}
+
+export interface Numbers { reports: number | null; questions: number | null; tickets: number | null }
+
+export interface MyProfile {
+  discordId: string; niceName: string; rankName: string; status: string; activity: Activity; activityPct: number | null;
+  notSlot: boolean; joinedAt: string; rankSince: string; score: number;
+  warnings: Warning[];
+  hold: { reason: string; createdAt: string; expiresAt: string | null; daysLeft: number | null } | null;
+  timeline: Timeline;
+  absences: {
+    pending: { id: string; number: number; fromDate: string; toDate: string; reason: string; createdAt: string }[];
+    leaves: { fromDate: string; toDate: string; reason: string | null }[];
+  };
+  numbers: Numbers;
+}
+
+export interface StaffRow {
+  discordId: string; niceName: string; rankKey: string; rankName: string; level: number; activity: Activity;
+  activityPct: number | null; notSlot: boolean; notSlotReason: string | null; status: string; onLeave: boolean; held: boolean;
+  joinedAt: string; rankSince: string;
+}
+
+export interface StaffProfile extends Omit<MyProfile, "hold" | "absences" | "timeline"> {
+  rankKey: string; notSlotReason: string | null; personalChannelId: string | null; weight: number;
+  notes: { text: string; by: string; createdAt: string }[];
+  hold: { number: number; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null } | null;
+  absences: { pending: { id: string; number: number; fromDate: string; toDate: string; reason: string }[]; leaves: { fromDate: string; toDate: string; reason: string | null }[] };
+  timeline: Timeline;
+}
+
+export interface Rank {
+  key: string; displayName: string; roleId: string | null; nickPrefix: string; channelSuffix: string; categoryId: string | null;
+  level: number; minDaysForPromo: number; minReports: number; minTickets: number;
+  /** הערה למי שמתקדם לדרגה הזו (מידע בלבד) */
+  promoNote: string | null;
+}
+
+export interface Notice {
+  tone: Tone; title: string; description?: string; fields?: { name: string; value: string; inline?: boolean }[];
+}
+
+export interface HoldRow {
+  id: string; number: number; discordId: string; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null;
+}
+export interface BlacklistRow extends HoldRow { name: string | null; staffRank: string | null }
+export interface RankHoldRow extends HoldRow { niceName: string; rankName: string }
+
+export interface MemberActivity {
+  discordId: string; niceName: string; rankName: string; pct: number; status: Activity; onLeave?: boolean;
+  reports: number; questions: number; tickets: number;
+  parts: { label: string; value: number; min: number; pct: number }[];
+}
+export interface Evaluation {
+  error: string | null; results: MemberActivity[]; skipped: { discordId: string; niceName: string; why: string }[];
+  reportsAt?: string; ticketsAt?: string;
+}

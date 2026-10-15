@@ -98,7 +98,7 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
       const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name });
       const head = `⛔ ${who(id, name)} נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`;
       if (!e.staffRank) return head;
-      return `${head}\n${removalText(id, await removeAndExpel(i, actor, id))}`;
+      return `${head}\n${removalText(id, await removeAndExpel(i, actor, id, true))}`;
     }
     case "blacklist.remove": {
       const id = await entryId(i, "blacklist");
@@ -176,7 +176,8 @@ async function trackEmbed(discordId: string): Promise<Reply> {
   const p = t.promo;
   const next = !p.nextRankName
     ? "בדרגה הגבוהה ביותר"
-    : `${p.nextRankName} · ${p.daysLeft ? `עוד ${p.daysLeft} ימים בדרגה (מ-${formatDate(p.eligibleAt)})` : `עבר את זמן המינימום (${p.minDays} ימים)`}`;
+    : `${p.nextRankName} · ${p.daysLeft ? `עוד ${p.daysLeft} ימים בדרגה (מ-${formatDate(p.eligibleAt)})` : `עבר את זמן המינימום (${p.minDays} ימים)`}`
+      + (p.note ? `\n⚠️ ${p.note}` : "") + (p.earlyNote ? `\n-# ${p.earlyNote}.` : "");
   const blockers = p.blockers.length
     ? p.blockers.map((b) => `• ${b}`).join("\n")
     : p.nextRankName ? (p.daysLeft ? "רק הזמן בדרגה" : "✅ כלום, זכאי לקידום") : "-";

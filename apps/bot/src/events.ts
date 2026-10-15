@@ -1,6 +1,6 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
-  type ButtonInteraction, type Client, type GuildMember, type PartialGuildMember,
+  type ButtonInteraction, type Client, type Guild, type GuildMember, type PartialGuildMember,
 } from "discord.js";
 import { prisma } from "@ng/db";
 import {
@@ -114,13 +114,53 @@ export async function onMemberUpdate(
   }
 }
 
+/** ערוץ ההתראות של ההנהלה, אם הוגדר ונגיש. */
+async function alertChannel(client: Client) {
+  const chId = env.alertChannelId();
+  if (!chId) return null;
+  const alert = await client.channels.fetch(chId).catch(() => null);
+  return alert?.isTextBased() && "send" in alert ? alert : null;
+}
+
+/**
+ * מה קורה לחדר האישי אחרי הסרה מהצוות.
+ * נחסם ברשימה השחורה: החדר נמחק מיד, וההנהלה מקבלת הודעה (בלי כפתורים).
+ * הסרה רגילה: שאלה להנהלה עם כפתורים. מחזיר משפט קצר למי שביצע את ההסרה.
+ */
+export async function roomAfterRemoval(client: Client, guild: Guild, discordId: string, actor: Actor, blacklisted: boolean): Promise<string> {
+  if (!blacklisted) {
+    await promptChannelDecision(client, discordId);
+    return "נשלחה להנהלה שאלה מה לעשות עם החדר האישי.";
+  }
+  const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!staff?.personalChannelId) return "לא היה לו חדר אישי.";
+  let result: string;
+  try {
+    result = await applyChannelDecision(guild, discordId, "delete", actor);
+  } catch (e) {
+    console.error("[room] delete after blacklist failed:", e);
+    await promptChannelDecision(client, discordId);
+    return "מחיקת החדר האישי נכשלה, ונשלחה להנהלה שאלה מה לעשות איתו.";
+  }
+  if (result !== "החדר נמחק.") return "החדר האישי כבר לא קיים.";
+  const alert = await alertChannel(client);
+  await alert?.send(withBrandFiles({
+    embeds: [brandEmbed({
+      tone: "neutral",
+      title: "🗑️ החדר האישי נמחק",
+      description: `<@${discordId}> (**${staff.niceName}**) נחסם ברשימה השחורה, ולכן החדר האישי שלו נמחק.`,
+    })],
+    allowedMentions: { parse: [] },
+  }));
+  return "החדר האישי נמחק.";
+}
+
 /** שואל את ההנהלה מה לעשות עם החדר האישי. */
 export async function promptChannelDecision(client: Client, discordId: string) {
   const staff = await prisma.staffMember.findUnique({ where: { discordId } });
-  const chId = env.alertChannelId();
-  if (!staff || !chId) return;
-  const alert = await client.channels.fetch(chId).catch(() => null);
-  if (!alert?.isTextBased() || !("send" in alert)) return;
+  if (!staff) return;
+  const alert = await alertChannel(client);
+  if (!alert) return;
   const hasCh = !!staff.personalChannelId;
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(`chan:archive:${discordId}`).setLabel("ארכוב").setStyle(ButtonStyle.Primary).setDisabled(!hasCh),
@@ -137,6 +177,32 @@ export async function promptChannelDecision(client: Client, discordId: string) {
   }));
 }
 
+export type ChannelAction = "archive" | "delete" | "keep";
+
+/**
+ * ההחלטה על החדר האישי של מי שהוסר. משמש את הכפתורים בדיסקורד ואת האתר (דרך התור).
+ * מחזיר מה נעשה. זורק NgError אם אין קטגוריית ארכיון.
+ */
+export async function applyChannelDecision(guild: Guild, discordId: string, action: ChannelAction, actor: Actor): Promise<string> {
+  const staff = await prisma.staffMember.findUnique({ where: { discordId } });
+  // רק חדר של מי שהוסר מהצוות. חבר צוות פעיל (למשל שחזר בינתיים) נשאר עם החדר שלו
+  if (action !== "keep" && staff?.status !== "REMOVED") throw new NgError("אפשר להחליט על החדר רק של מי שכבר הוסר מהצוות.", "CONFLICT");
+  const ch = staff?.personalChannelId ? await guild.channels.fetch(staff.personalChannelId).catch(() => null) : null;
+  let result = "החדר נשאר כמו שהוא.";
+  if (ch && action === "delete") {
+    await ch.delete("הוסר מהצוות");
+    await prisma.staffMember.update({ where: { id: staff!.id }, data: { personalChannelId: null } });
+    result = "החדר נמחק.";
+  } else if (ch && action === "archive") {
+    const cat = (await getSettings()).archiveCategoryId;
+    if (!cat) throw new NgError("לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).");
+    if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
+    result = "החדר הועבר לארכיון.";
+  }
+  await audit(actor, `channel.${action}`, discordId);
+  return result;
+}
+
 export async function handleChannelButton(i: ButtonInteraction) {
   const [, action, discordId] = i.customId.split(":");
   const manager = env.managerRoleId();
@@ -146,26 +212,8 @@ export async function handleChannelButton(i: ButtonInteraction) {
   }
   // אישור קבלה לדיסקורד לפני העבודה (מחיקה / העברת חדר לוקחות זמן)
   await i.deferUpdate();
-  const staff = await prisma.staffMember.findUnique({ where: { discordId: discordId! } });
-  const ch = staff?.personalChannelId ? await i.guild!.channels.fetch(staff.personalChannelId).catch(() => null) : null;
-  const actor: Actor = { id: i.user.id, source: "DISCORD" };
-  let result = "";
   try {
-    if (action === "keep" || !ch) {
-      result = "החדר נשאר כמו שהוא.";
-    } else if (action === "delete") {
-      await ch.delete("הוסר מהצוות");
-      await prisma.staffMember.update({ where: { id: staff!.id }, data: { personalChannelId: null } });
-      result = "החדר נמחק.";
-    } else if (action === "archive") {
-      const cat = (await getSettings()).archiveCategoryId;
-      if (!cat) {
-        return i.followUp(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ לא הוגדרה קטגוריית ארכיון (archiveCategoryId בהגדרות).")], flags: MessageFlags.Ephemeral as const }));
-      }
-      if ("setParent" in ch) await ch.setParent(cat, { lockPermissions: true });
-      result = "החדר הועבר לארכיון.";
-    }
-    await audit(actor, `channel.${action}`, discordId);
+    const result = await applyChannelDecision(i.guild!, discordId!, action as ChannelAction, { id: i.user.id, source: "DISCORD" });
     // ההודעה נשארת, ומתווספת לה ההחלטה
     const base = i.message.embeds[0]
       ? EmbedBuilder.from(i.message.embeds[0])
