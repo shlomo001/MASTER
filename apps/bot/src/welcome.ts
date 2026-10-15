@@ -51,7 +51,9 @@ export async function welcomeNewRoom(guild: Guild, channel: TextChannel, member:
           await hook.send({ ...message, username: by.displayName.slice(0, 80), avatarURL: by.displayAvatarURL() });
           return;
         } finally {
-          await hook.delete().catch(() => {});
+          // ה-Webhook זמני: נמחק מיד, כדי שהטוקן שלו לא יישאר בחדר. אם המחיקה נכשלה, מדווחים כדי למחוק ידנית
+          await hook.delete("staff bot: welcome sent").catch((e) =>
+            reportError(`Webhook זמני לא נמחק בחדר <#${channel.id}> (למחוק ידנית: הגדרות החדר ← Integrations)`, e));
         }
       } catch (e) {
         await reportError(`הודעת פתיחה בשם ${by.displayName} · <@${member.id}> (נשלחה מהבוט במקום)`, e);
