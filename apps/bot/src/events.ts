@@ -9,6 +9,7 @@ import {
 import { detectDates } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
 import { expelMember, removeRankRoles } from "./removal.js";
+import { canManage } from "./access.js";
 import { brandEmbed, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 import { EmbedBuilder } from "discord.js";
 
@@ -211,9 +212,7 @@ export async function applyChannelDecision(guild: Guild, discordId: string, acti
 
 export async function handleChannelButton(i: ButtonInteraction) {
   const [, action, discordId] = i.customId.split(":");
-  const manager = env.managerRoleId();
-  const m = i.member as GuildMember | null;
-  if (!manager || !m?.roles.cache.has(manager)) {
+  if (!canManage(i.member as GuildMember | null)) {
     return i.reply(withBrandFiles({ embeds: [replyEmbed("channel.decide", "❌ רק בעלי רול הניהול של הבוט יכולים להחליט על החדר.")], flags: MessageFlags.Ephemeral }));
   }
   // אישור קבלה לדיסקורד לפני העבודה (מחיקה / העברת חדר לוקחות זמן)

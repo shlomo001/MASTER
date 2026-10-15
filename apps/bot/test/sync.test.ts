@@ -89,3 +89,34 @@ describe("sync deletes nothing", () => {
     expect(text).toContain("חדר קיים");
   });
 });
+
+describe("existing rooms in a server that already works (New Gamers | Staff)", () => {
+  const VIEW_ONLY = { id: ID, type: OverwriteType.Member, allow: { bitfield: VIEW }, deny: { bitfield: 0n } };
+  const EVERYONE = { id: "g", type: OverwriteType.Role, allow: { bitfield: 0n }, deny: { bitfield: VIEW } };
+
+  it("no access role configured: no role is added to rooms (not even the bot's management role)", async () => {
+    await updateSettings({ channelAccessRoleIds: [], managerRoleId: "MGR" });
+    overwrites = new Map([["g", EVERYONE], [ID, VIEW_ONLY]]);
+    await createGateway(client).syncMember(ID);
+    expect(ow.edit.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["BOT"]);
+  });
+
+  it("the owner's view-only access in an existing room is left as it is", async () => {
+    overwrites = new Map([["g", EVERYONE], [ID, VIEW_ONLY]]);
+    await createGateway(client).syncMember(ID);
+    expect(ow.edit.mock.calls.map((c) => (c as unknown[])[0])).not.toContain(ID);
+  });
+
+  it("the bot gives itself access to the rank categories (needed to open and move rooms)", async () => {
+    const helperCat = { id: "CAT_H", type: 4, permissionOverwrites: { cache: new Map(), edit: vi.fn(async () => {}) } };
+    const g = { ...guild, members: { ...guild.members }, channels: { ...guild.channels, fetch: async (id: string) => (id === "CAT_H" ? helperCat : null) } };
+    const { ensureBotCategoryAccess } = await import("../src/gateway.js");
+    process.env.DRY_RUN = "true";
+    const dry = await ensureBotCategoryAccess(g as never);
+    expect(helperCat.permissionOverwrites.edit).not.toHaveBeenCalled();
+    expect(dry.join("\n")).toContain("CAT_H");
+    delete process.env.DRY_RUN;
+    await ensureBotCategoryAccess(g as never);
+    expect(helperCat.permissionOverwrites.edit).toHaveBeenCalledWith("BOT", expect.objectContaining({ ViewChannel: true, ManageChannels: true }), expect.anything());
+  });
+});

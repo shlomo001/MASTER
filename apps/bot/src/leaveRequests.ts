@@ -9,11 +9,12 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
+import { canManage } from "./access.js";
 import { decorate, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 
 type FullRequest = LeaveRequest & { staff: StaffMember & { rank: RankConfig } };
 
-const isManager = (m: GuildMember | null) => !!m && !!env.managerRoleId() && m.roles.cache.has(env.managerRoleId());
+const isManager = canManage;
 
 export function requestEmbed(req: FullRequest): EmbedBuilder {
   const days = daysInclusive(req.fromDate, req.toDate);

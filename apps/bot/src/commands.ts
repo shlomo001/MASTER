@@ -14,6 +14,8 @@ import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
+import { canManage } from "./access.js";
+import { ensureBotCategoryAccess } from "./gateway.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
@@ -157,10 +159,7 @@ export async function registerCommands(): Promise<number> {
   return body.length;
 }
 
-const isManager = (m: GuildMember | null) => {
-  const id = env.managerRoleId();
-  return !!m && !!id && m.roles.cache.has(id);
-};
+const isManager = canManage;
 
 export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordGateway) {
   const member = i.member as GuildMember | null;
@@ -511,7 +510,8 @@ async function configRank(i: ChatInputCommandInteraction, actor: Actor): Promise
 
 async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Promise<Reply> {
   const user = i.options.getUser("user");
-  const lines: string[] = [];
+  // קודם: הבוט צריך גישה לקטגוריות הדרגות כדי לפתוח ולהעביר חדרים
+  const lines: string[] = await ensureBotCategoryAccess(i.guild!);
 
   // ייבוא: מי שכבר מחזיק רול דרגה בשרת אבל לא רשום במערכת
   let imported = 0;

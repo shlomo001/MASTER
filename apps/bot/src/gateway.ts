@@ -120,21 +120,48 @@ const BOT_ALLOW = [...MEMBER_ALLOW, PermissionFlagsBits.ManageChannels];
 interface Overwrite { id: string; type: OverwriteType; allow: bigint; deny: bigint }
 
 /**
- * הרשאות לחדר אישי: רק בעל החדר, הרולים שהוגדרו לגישה (/config access), והבוט.
- * בלי רולים מוגדרים: רול הניהול של הבוט.
+ * הרשאות לחדר אישי: בעל החדר, הרולים שהוגדרו לגישה (/config access), והבוט.
+ * רול גישה רק אם הוגדר במפורש (בלי ברירת מחדל): בשרת שבו ההנהלה רואה את החדרים דרך Administrator לא מוסיפים רול.
+ * בחדר קיים, לבעלים מספיקה צפייה (הכתיבה מגיעה מהרולים שלו), כך שהבוט לא משנה את ההרשאה שכבר יש לו.
  */
-async function personalOverwrites(g: Guild, memberId: string): Promise<Overwrite[]> {
-  const bits = (xs: bigint[]) => xs.reduce((a, b) => a | b, 0n);
+async function personalOverwrites(g: Guild, memberId: string, newRoom: boolean): Promise<Overwrite[]> {
   const { channelAccessRoleIds } = await getSettings();
-  const configured = channelAccessRoleIds.length ? channelAccessRoleIds : [env.managerRoleId()].filter(Boolean);
   const roles = await g.roles.fetch();
-  const staffRoles = configured.filter((id) => roles.has(id) && id !== g.id);
+  const staffRoles = channelAccessRoleIds.filter((id) => roles.has(id) && id !== g.id);
   return [
     { id: g.roles.everyone.id, type: OverwriteType.Role, allow: 0n, deny: PermissionFlagsBits.ViewChannel },
     ...staffRoles.map((id) => ({ id, type: OverwriteType.Role, allow: bits(MEMBER_ALLOW), deny: 0n })),
-    { id: memberId, type: OverwriteType.Member, allow: bits(MEMBER_ALLOW), deny: 0n },
+    { id: memberId, type: OverwriteType.Member, allow: newRoom ? bits(MEMBER_ALLOW) : PermissionFlagsBits.ViewChannel, deny: 0n },
     { id: g.members.me!.id, type: OverwriteType.Member, allow: bits(BOT_ALLOW), deny: 0n },
   ];
+}
+
+const bits = (xs: bigint[]) => xs.reduce((a, b) => a | b, 0n);
+
+/**
+ * הבוט נותן לעצמו גישה לקטגוריות הדרגות ולקטגוריית הארכיון. בלי זה הוא לא יכול לפתוח חדר חדש או להעביר חדר
+ * בקטגוריה שחסומה ל-@everyone. רק ההרשאה של הבוט עצמו נוספת, שום הרשאה אחרת לא משתנה. מחזיר הערות לדוח.
+ */
+export async function ensureBotCategoryAccess(g: Guild): Promise<string[]> {
+  const notes: string[] = [];
+  const ranks = await prisma.rankConfig.findMany({ where: { categoryId: { not: null } } });
+  const { archiveCategoryId } = await getSettings();
+  const ids = [...new Set([...ranks.map((r) => r.categoryId!), ...(archiveCategoryId ? [archiveCategoryId] : [])])];
+  const me = g.members.me!.id;
+  const want: Overwrite = { id: me, type: OverwriteType.Member, allow: bits(BOT_ALLOW), deny: 0n };
+  for (const id of ids) {
+    const cat = await g.channels.fetch(id).catch(() => null);
+    if (!cat || !("permissionOverwrites" in cat)) { notes.push(`קטגוריה <#${id}> לא נמצאה`); continue; }
+    if (!missingOverwrites(cat as unknown as TextChannel, [want]).length) continue;
+    if (env.dryRun()) { notes.push(`[dry-run] הבוט יוסיף לעצמו גישה לקטגוריה <#${id}>`); continue; }
+    try {
+      await cat.permissionOverwrites.edit(me, overwriteOptions(want), { type: OverwriteType.Member, reason: "staff bot: access to rank category" });
+      notes.push(`✅ לבוט נוספה גישה לקטגוריה <#${id}>`);
+    } catch (e) {
+      notes.push(`❌ קטגוריה <#${id}>: ${(e as Error).message}`);
+    }
+  }
+  return notes;
 }
 
 /** ההרשאות שהבוט צריך שיהיו בחדר וחסרות בו. הרשאות אחרות (גם כאלה שנוספו ידנית) לא נבדקות ולא נמחקות. */
@@ -183,8 +210,8 @@ async function syncChannel(
         await prisma.staffMember.update({ where: { id: staff.id }, data: { personalChannelId: ch.id } });
       }
     }
-    const overwrites = await personalOverwrites(g, member.id);
     if (ch) {
+      const overwrites = await personalOverwrites(g, member.id, false);
       const moves = ch.parentId !== rank.categoryId;
       const renames = ch.name !== name;
       const missing = missingOverwrites(ch, overwrites);
@@ -205,6 +232,7 @@ async function syncChannel(
       res.notes.push(`[dry-run] ייפתח חדר חדש: ${name}`);
       return "dry";
     }
+    const overwrites = await personalOverwrites(g, member.id, true);
     ch = await g.channels.create({ name, type: ChannelType.GuildText, parent: rank.categoryId, permissionOverwrites: overwrites });
     await prisma.staffMember.update({ where: { id: staff.id }, data: { personalChannelId: ch.id } });
     // חדר חדש בלבד (לא חדר קיים שקושר): הודעת "ברוך הבא לצוות" בשם מי שצירף אותו
