@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
-import { Card, Empty, PageHead } from "../../ui";
+import { Card, Empty, PageHead, Tag } from "../../ui";
 
-interface Candidate { discordId: string; niceName: string; rankName: string; nextRankName: string; daysInRank: number }
+interface Candidate { discordId: string; niceName: string; rankName: string; nextRankName: string; daysInRank: number; note: string | null }
 
 /** זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בהיעדרות, לא "לא סלוט", בלי עיכוב דרגה. */
 export function PromoPage() {
@@ -20,12 +20,14 @@ export function PromoPage() {
                 <div className="grow">
                   <Link className="title" to={`/admin/staff/${c.discordId}`}>{c.niceName}</Link>
                   <div className="meta">{c.rankName} ← {c.nextRankName} · {c.daysInRank} ימים בדרגה</div>
+                  {c.note && <div className="meta"><Tag tone="warning">⚠️ {c.note}</Tag></div>}
                 </div>
                 <Link className="btn small" to={`/admin/staff/${c.discordId}`}>לעמוד שלו</Link>
               </li>
             ))}
           </ul>
         ) : <Empty>{q.isLoading ? "טוען..." : "אין כרגע חברי צוות שזכאים לקידום."}</Empty>}
+        <p className="hint mt">קידום לפני הזמן הנדרש: רק באישור חריג של ההנהלה.</p>
       </Card>
     </>
   );

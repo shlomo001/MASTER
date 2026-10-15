@@ -176,7 +176,8 @@ async function trackEmbed(discordId: string): Promise<Reply> {
   const p = t.promo;
   const next = !p.nextRankName
     ? "בדרגה הגבוהה ביותר"
-    : `${p.nextRankName} · ${p.daysLeft ? `עוד ${p.daysLeft} ימים בדרגה (מ-${formatDate(p.eligibleAt)})` : `עבר את זמן המינימום (${p.minDays} ימים)`}`;
+    : `${p.nextRankName} · ${p.daysLeft ? `עוד ${p.daysLeft} ימים בדרגה (מ-${formatDate(p.eligibleAt)})` : `עבר את זמן המינימום (${p.minDays} ימים)`}`
+      + (p.note ? `\n⚠️ ${p.note}` : "") + (p.earlyNote ? `\n-# ${p.earlyNote}.` : "");
   const blockers = p.blockers.length
     ? p.blockers.map((b) => `• ${b}`).join("\n")
     : p.nextRankName ? (p.daysLeft ? "רק הזמן בדרגה" : "✅ כלום, זכאי לקידום") : "-";

@@ -8,6 +8,7 @@ export interface ServerConfig {
   ranks: {
     key: string; displayName: string; roleId: string | null; nickPrefix: string; channelSuffix: string;
     categoryId: string | null; level: number; minDaysForPromo: number; minReports: number; minTickets: number;
+    promoNote?: string | null;
   }[];
   settings: Partial<Settings>;
 }
@@ -25,14 +26,15 @@ const rankSchema = z.object({
   minDaysForPromo: count.optional(),
   minReports: count.optional(),
   minTickets: count.optional(),
+  promoNote: z.string().max(200).nullable().optional(),
 });
 const fileSchema = z.object({ ranks: z.array(rankSchema), settings: z.record(z.unknown()) });
 
 export async function exportConfig(): Promise<ServerConfig> {
   const ranks = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });
   return {
-    ranks: ranks.map(({ key, displayName, roleId, nickPrefix, channelSuffix, categoryId, level, minDaysForPromo, minReports, minTickets }) =>
-      ({ key, displayName, roleId, nickPrefix, channelSuffix, categoryId, level, minDaysForPromo, minReports, minTickets })),
+    ranks: ranks.map(({ key, displayName, roleId, nickPrefix, channelSuffix, categoryId, level, minDaysForPromo, minReports, minTickets, promoNote }) =>
+      ({ key, displayName, roleId, nickPrefix, channelSuffix, categoryId, level, minDaysForPromo, minReports, minTickets, promoNote })),
     settings: await getSettings(),
   };
 }

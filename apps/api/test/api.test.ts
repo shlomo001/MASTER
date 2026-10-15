@@ -92,6 +92,15 @@ describe("login and roles", () => {
     });
     expect((await patchSettings(manager)).status).toBe(403);
     expect((await patchSettings(owner)).status).toBe(200);
+    // הערת קידום לדרגה (מידע בלבד): נשמרת ומוצגת לכל ההנהלה; ריקה = בלי הערה
+    const patchRank = (cookie: string, promoNote: string | null) => app.request("/api/admin/config/ranks/admin", {
+      method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify({ promoNote }),
+    });
+    expect((await patchRank(manager, "x")).status).toBe(403);
+    expect((await patchRank(owner, "דורש אישור מיוחד")).status).toBe(200);
+    const cfg = await (await get("/admin/config", manager)).json() as { ranks: { key: string; promoNote: string | null }[] };
+    expect(cfg.ranks.find((r) => r.key === "admin")?.promoNote).toBe("דורש אישור מיוחד");
+    await patchRank(owner, null);
     // רשימת הדרגות (לטופס הצירוף) והדוח השבועי נשארים לכל ההנהלה
     expect((await get("/admin/config", manager)).status).toBe(200);
     expect((await get("/admin/report", manager)).status).toBe(200);

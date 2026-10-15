@@ -13,7 +13,12 @@ export interface PromoCandidate {
   rankKey: string;
   daysInRank: number;
   nextRank: string;
+  /** הערה לקידום לדרגה הבאה, למשל "דורש אישור של הנהלת קהילה ומעלה". מידע בלבד, לא חוסם */
+  note: string | null;
 }
+
+/** קידום לפני זמן המינימום: לפי נוהל ההנהלה, רק באישור חריג (מחוץ לבוט). מידע בלבד. */
+export const EARLY_PROMO_NOTE = "קידום לפני הזמן הנדרש: רק באישור חריג של ההנהלה";
 
 /** זכאי לקידום: פעיל, לא בהיעדרות, לא "לא סלוט", אין אזהרות פעילות, אין עיכוב דרגה, עבר זמן מינימום, ויש דרגה גבוהה יותר. */
 export async function eligibleForPromotion(now = new Date()): Promise<PromoCandidate[]> {
@@ -34,7 +39,7 @@ export async function eligibleForPromotion(now = new Date()): Promise<PromoCandi
     if (warningWeight(m.warnings, settings, now) > 0) continue;
     if (m.rankHolds.length) continue;
     if (await isOnLeave(m.id, now)) continue;
-    out.push({ discordId: m.discordId, niceName: m.niceName, rankKey: m.rankKey, daysInRank: days, nextRank: next.key });
+    out.push({ discordId: m.discordId, niceName: m.niceName, rankKey: m.rankKey, daysInRank: days, nextRank: next.key, note: next.promoNote });
   }
   return out;
 }
@@ -104,6 +109,9 @@ export async function rankTimeline(discordId: string, now = new Date()) {
       daysLeft: Math.max(0, minDays - daysInRank),
       eligibleAt: new Date(+m.rankSince + minDays * DAY),
       blockers,
+      // הערות בלבד, לא חוסמות: אישור נדרש לדרגה הבאה, וקידום מוקדם רק בחריג
+      note: next?.promoNote ?? null,
+      earlyNote: next && daysInRank < minDays ? EARLY_PROMO_NOTE : null,
     },
   };
 }

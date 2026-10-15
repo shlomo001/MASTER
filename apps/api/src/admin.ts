@@ -250,6 +250,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       displayName: text(40).optional(), roleId: snowflake.nullable().optional(), categoryId: snowflake.nullable().optional(),
       nickPrefix: z.string().max(10).optional(), channelSuffix: z.string().max(30).optional(),
       minDaysForPromo: z.number().int().min(0).max(100000).optional(),
+      // הערה למי שמתקדם לדרגה הזו (מידע בלבד). ריק = בלי הערה
+      promoNote: z.string().trim().max(200).nullable().optional().transform((v) => (v === "" ? null : v)),
       minReports: z.number().int().min(0).max(100000).optional(), minTickets: z.number().int().min(0).max(100000).optional(),
     }));
     return c.json(await updateRank(c.get("actor"), c.req.param("key"), b));

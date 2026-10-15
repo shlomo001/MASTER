@@ -26,6 +26,8 @@ describe("config file", () => {
     expect(s.logChannels.join).toBeNull(); // מוזג, לא נדרס
     const out = await exportConfig();
     expect(out.ranks).toHaveLength(4);
+    // הערת הקידום יוצאת בקובץ (ונטענת בחזרה)
+    expect(out.ranks.find((r) => r.key === "senior_admin")?.promoNote).toBe("דורש אישור של הנהלת קהילה ומעלה");
     expect(out.settings.managerRoleId).toBe("m1");
   });
 

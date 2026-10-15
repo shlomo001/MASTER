@@ -18,7 +18,11 @@ export interface Warning {
 
 export interface Timeline {
   segments: { rankName: string; from: string; to: string | null; days: number; current: boolean; by?: string; source?: string }[];
-  promo: { nextRankName: string | null; minDays: number; daysInRank: number; daysLeft: number; eligibleAt: string; blockers: string[] };
+  promo: {
+    nextRankName: string | null; minDays: number; daysInRank: number; daysLeft: number; eligibleAt: string; blockers: string[];
+    /** הערות בלבד, לא חוסמות: אישור נדרש לדרגה הבאה, וקידום לפני הזמן רק בחריג */
+    note: string | null; earlyNote: string | null;
+  };
 }
 
 export interface Numbers { reports: number | null; questions: number | null; tickets: number | null }
@@ -53,6 +57,8 @@ export interface StaffProfile extends Omit<MyProfile, "hold" | "absences" | "tim
 export interface Rank {
   key: string; displayName: string; roleId: string | null; nickPrefix: string; channelSuffix: string; categoryId: string | null;
   level: number; minDaysForPromo: number; minReports: number; minTickets: number;
+  /** הערה למי שמתקדם לדרגה הזו (מידע בלבד) */
+  promoNote: string | null;
 }
 
 export interface Notice {

@@ -8,7 +8,7 @@ import {
   NgError, parseLooseDate, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
   setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
   parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
-  activeBlacklist, activeWhere, addToBlacklist, DURATIONS, notifyRankChange, untilText,
+  activeBlacklist, activeWhere, addToBlacklist, DURATIONS, EARLY_PROMO_NOTE, notifyRankChange, untilText,
 } from "@ng/core";
 import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
@@ -475,7 +475,9 @@ async function leaveList(): Promise<Reply> {
 
 async function promoList(): Promise<Reply> {
   const c = await eligibleForPromotion();
-  return c.length ? c.map((x) => `⬆️ <@${x.discordId}> ${x.niceName}: ${x.rankKey} ← ${x.nextRank} (${x.daysInRank} ימים)`).join("\n") : "אין כרגע חברי צוות שזכאים לקידום.";
+  if (!c.length) return "אין כרגע חברי צוות שזכאים לקידום.";
+  return c.map((x) => `⬆️ <@${x.discordId}> ${x.niceName}: ${x.rankKey} ← ${x.nextRank} (${x.daysInRank} ימים)${x.note ? ` · ⚠️ ${x.note}` : ""}`).join("\n")
+    + `\n\n-# ${EARLY_PROMO_NOTE}.`;
 }
 
 async function promoHistory(discordId: string): Promise<Reply> {
@@ -488,7 +490,7 @@ async function configShow(): Promise<Reply> {
   const rs = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });
   const { channelAccessRoleIds, staffBaseRoleIds } = await getSettings();
   return `**רול לכל הצוות:** ${staffBaseRoleIds.length ? staffBaseRoleIds.map((id) => `<@&${id}>`).join(", ") : "לא הוגדר"}\n`
-    + `**גישה לחדרים אישיים:** בעל החדר + ${channelAccessRoleIds.length ? channelAccessRoleIds.map((id) => `<@&${id}>`).join(", ") : "רול הניהול (לא הוגדר רול)"}\n\n` + rs.map((r) => `**${r.displayName}** (\`${r.key}\`)\nרול: ${r.roleId ? `<@&${r.roleId}>` : "לא הוגדר"} · קטגוריה: ${r.categoryId ? `<#${r.categoryId}>` : "לא הוגדרה"}\nקידומת כינוי: \`${r.nickPrefix}\` · סיומת חדר: \`${r.channelSuffix}\` · ימים לקידום: ${r.minDaysForPromo}\nמינימום שבועי: ${r.minReports} R · ${r.minTickets} טיקטים`).join("\n\n");
+    + `**גישה לחדרים אישיים:** בעל החדר + ${channelAccessRoleIds.length ? channelAccessRoleIds.map((id) => `<@&${id}>`).join(", ") : "רול הניהול (לא הוגדר רול)"}\n\n` + rs.map((r) => `**${r.displayName}** (\`${r.key}\`)\nרול: ${r.roleId ? `<@&${r.roleId}>` : "לא הוגדר"} · קטגוריה: ${r.categoryId ? `<#${r.categoryId}>` : "לא הוגדרה"}\nקידומת כינוי: \`${r.nickPrefix}\` · סיומת חדר: \`${r.channelSuffix}\` · ימים לקידום: ${r.minDaysForPromo}${r.promoNote ? `\nקידום לדרגה הזו: ⚠️ ${r.promoNote}` : ""}\nמינימום שבועי: ${r.minReports} R · ${r.minTickets} טיקטים`).join("\n\n");
 }
 
 async function configRank(i: ChatInputCommandInteraction, actor: Actor): Promise<Reply> {

@@ -55,6 +55,7 @@ model RankConfig {
   minDaysForPromo Int      @default(30)
   minReports      Int      @default(0) // מינימום רפורטים (R) בשבוע
   minTickets      Int      @default(0) // מינימום טיקטים בשבוע
+  promoNote       String? // הערה למי שמתקדם אל הדרגה הזו, למשל "דורש אישור של הנהלת קהילה ומעלה" (מידע בלבד, לא חוסם)
   staff           StaffMember[]
 }
 

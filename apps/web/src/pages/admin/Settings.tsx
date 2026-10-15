@@ -79,6 +79,9 @@ function RankCard({ rank, roles, cats }: { rank: Rank; roles: Role[]; cats: Chan
           <label className="lbl">מינימום רפורטים בשבוע<input type="number" min={0} value={r.minReports} onChange={num("minReports")} /></label>
           <label className="lbl">מינימום טיקטים בשבוע<input type="number" min={0} value={r.minTickets} onChange={num("minTickets")} /></label>
         </div>
+        <label className="lbl">הערה לקידום לדרגה הזו (מידע בלבד, לא חוסם)
+          <input maxLength={200} value={r.promoNote ?? ""} onChange={(e) => setR({ ...r, promoNote: e.target.value })} placeholder="למשל: דורש אישור של הנהלת קהילה ומעלה" />
+        </label>
         <div className="btns"><button className="btn primary">שמירה</button></div>
       </form>
     </Card>

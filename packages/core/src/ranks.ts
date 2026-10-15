@@ -9,6 +9,8 @@ export interface RankPatch {
   channelSuffix?: string;
   categoryId?: string | null;
   minDaysForPromo?: number;
+  /** הערה למי שמתקדם אל הדרגה הזו (מידע בלבד). null = בלי הערה */
+  promoNote?: string | null;
   /** מינימום שבועי */
   minReports?: number;
   minTickets?: number;
