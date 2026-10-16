@@ -92,6 +92,13 @@ describe("login and roles", () => {
     });
     expect((await patchSettings(manager)).status).toBe(403);
     expect((await patchSettings(owner)).status).toBe(200);
+    // רול התיוג באישורים: נשמר רק דרך הבעלים
+    const patchApproval = (cookie: string) => app.request("/api/admin/config/settings", {
+      method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify({ approvalRoleId: "1485705892157591754" }),
+    });
+    expect((await patchApproval(manager)).status).toBe(403);
+    expect((await patchApproval(owner)).status).toBe(200);
+    expect((await (await get("/admin/config", owner)).json() as { settings: { approvalRoleId: string } }).settings.approvalRoleId).toBe("1485705892157591754");
     // הערת קידום לדרגה (מידע בלבד): נשמרת ומוצגת לכל ההנהלה; ריקה = בלי הערה
     const patchRank = (cookie: string, promoNote: string | null) => app.request("/api/admin/config/ranks/admin", {
       method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify({ promoNote }),

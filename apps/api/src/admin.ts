@@ -259,7 +259,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   // רול הניהול וערוצי ההתראות והדוחות לא נערכים מהאתר (נקבעים ב-/setup)
   const settingsPatch = z.object({
-    activityChannelId: snowflake.nullable(), archiveCategoryId: snowflake.nullable(),
+    activityChannelId: snowflake.nullable(), archiveCategoryId: snowflake.nullable(), approvalRoleId: snowflake.nullable(),
     staffBaseRoleIds: z.array(snowflake).max(5), channelAccessRoleIds: z.array(snowflake).max(5),
     logChannels: z.object(Object.fromEntries(LOG_KINDS.map((k) => [k, snowflake.nullable()]))).partial(),
     dm: z.object({ warnGiven: z.boolean(), warnRemoved: z.boolean(), warnExpired: z.boolean(), rankChanged: z.boolean(), rankHold: z.boolean() }).partial(),

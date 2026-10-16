@@ -10,6 +10,7 @@ import {
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
 import { canManage } from "./access.js";
+import { approvalPing } from "./approvals.js";
 import { decorate, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 
 type FullRequest = LeaveRequest & { staff: StaffMember & { rank: RankConfig } };
@@ -54,7 +55,8 @@ export async function postLeaveRequest(client: Client, req: FullRequest): Promis
     await reportError(`בקשת היעדרות #${req.number}`, `אין גישה לערוץ בקשות ההיעדרות ${id}`);
     return false;
   }
-  const msg = await ch.send(withBrandFiles({ embeds: [requestEmbed(req)], components: [buttons(req.id)], allowedMentions: { parse: [] } }));
+  // מחכה להחלטת הנהלה: מתייג את רול האחראים (אם הוגדר)
+  const msg = await ch.send(withBrandFiles({ embeds: [requestEmbed(req)], components: [buttons(req.id)], ...(await approvalPing()) }));
   await prisma.leaveRequest.update({ where: { id: req.id }, data: { messageId: msg.id, channelId: msg.channelId } });
   return true;
 }

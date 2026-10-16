@@ -10,6 +10,7 @@ import { detectDates } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
 import { expelMember, removeRankRoles } from "./removal.js";
 import { canManage } from "./access.js";
+import { approvalPing } from "./approvals.js";
 import { brandEmbed, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 import { EmbedBuilder } from "discord.js";
 
@@ -176,7 +177,7 @@ export async function promptChannelDecision(client: Client, discordId: string) {
       title: "📁 חדר אישי של חבר צוות שהוסר",
       description: `<@${discordId}> (**${staff.niceName}**) הוסר מהצוות.\n${hasCh ? `מה לעשות עם החדר האישי <#${staff.personalChannelId}>?` : "לחבר הצוות לא היה חדר אישי."}`,
     })],
-    components: [row], allowedMentions: { parse: [] },
+    components: [row], ...(await approvalPing()),
   }));
 }
 

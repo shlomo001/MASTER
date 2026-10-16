@@ -5,7 +5,7 @@ import type { Rank } from "../../lib/types";
 import { Card, PageHead, useAction } from "../../ui";
 
 interface Settings {
-  activityChannelId: string | null; archiveCategoryId: string | null;
+  activityChannelId: string | null; archiveCategoryId: string | null; approvalRoleId: string | null;
   staffBaseRoleIds: string[]; channelAccessRoleIds: string[];
   logChannels: Record<string, string | null>;
   dm: Record<"warnGiven" | "warnRemoved" | "warnExpired" | "rankChanged" | "rankHold", boolean>;
@@ -97,11 +97,12 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
   return (
     <div className="grid-2 mt">
       <Card tone="info" title="ערוצים ורולים">
-        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityChannelId: s.activityChannelId, archiveCategoryId: s.archiveCategoryId, staffBaseRoleIds: s.staffBaseRoleIds, channelAccessRoleIds: s.channelAccessRoleIds }, "ההגדרות נשמרו."); }}>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityChannelId: s.activityChannelId, archiveCategoryId: s.archiveCategoryId, staffBaseRoleIds: s.staffBaseRoleIds, channelAccessRoleIds: s.channelAccessRoleIds, approvalRoleId: s.approvalRoleId }, "ההגדרות נשמרו."); }}>
           <label className="lbl">ערוץ טבלאות הפעילות<Pick value={s.activityChannelId} onChange={(v) => setS({ ...s, activityChannelId: v })} items={textItems} /></label>
           <label className="lbl">קטגוריית ארכיון לחדרים<Pick value={s.archiveCategoryId} onChange={(v) => setS({ ...s, archiveCategoryId: v })} items={props.cats} /></label>
           <label className="lbl">רול שכל חבר צוות מקבל<Pick value={s.staffBaseRoleIds[0] ?? null} onChange={(v) => setS({ ...s, staffBaseRoleIds: v ? [v] : [] })} items={props.roles} /></label>
-          <label className="lbl">רול שרואה את כל החדרים האישיים<Pick value={s.channelAccessRoleIds[0] ?? null} onChange={(v) => setS({ ...s, channelAccessRoleIds: v ? [v] : [] })} items={props.roles} empty="רול הניהול של הבוט" /></label>
+          <label className="lbl">רול שרואה את כל החדרים האישיים<Pick value={s.channelAccessRoleIds[0] ?? null} onChange={(v) => setS({ ...s, channelAccessRoleIds: v ? [v] : [] })} items={props.roles} empty="בלי רול נוסף" /></label>
+          <label className="lbl">רול שמתויג בכל מה שמחכה לאישור הנהלה<Pick value={s.approvalRoleId} onChange={(v) => setS({ ...s, approvalRoleId: v })} items={props.roles} empty="בלי תיוג" /></label>
           <div className="btns"><button className="btn primary">שמירה</button></div>
         </form>
       </Card>
