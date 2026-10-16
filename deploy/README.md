@@ -44,7 +44,7 @@ INSTANCE_NAME=server
 `deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 14 ימים ב-`~/backups/newgamers-*.dump`.
 
 ## האתר (ניהול צוות)
-- **הדפים:** ב-Netlify, `https://ng-staff-manager.netlify.app`. נבנים מהמאגר לפי `netlify.toml`: `main` הוא האתר הראשי ו-`dev` כתובת בדיקה (`dev--ng-staff-manager.netlify.app`).
+- **הדפים:** ב-Netlify, בכתובת `https://staff.new-gamers.co.il` (רשומת CNAME `staff` ← `ng-staff-manager.netlify.app` אצל mynames.co.il; הכתובת `ng-staff-manager.netlify.app` מפנה אליה). נבנים מהמאגר לפי `netlify.toml`: `main` הוא האתר הראשי ו-`dev` כתובת בדיקה (`dev--ng-staff-manager.netlify.app`).
   - האתר מחובר לגיטהאב דרך האפליקציה של Netlify, וכל דחיפה ל-`main` או ל-`dev` בונה ומעלה לבד. אין מה להריץ.
   - ב-Netlify הנעילה ל"צוות Netlify" כבויה לאתר הזה. הגישה לנתונים נבדקת ב-API לפי התחברות דיסקורד.
 - **ה-API:** השירות `api` כאן, מאותו אימג' של הבוט. נגיש רק דרך ה-Caddy של family-bot בכתובת `https://ng.2-28-15-125.sslip.io`, בלי פורט פתוח בשרת.
@@ -54,9 +54,9 @@ INSTANCE_NAME=server
 - **הגדרות ב-.env:**
   ```
   DISCORD_CLIENT_SECRET=...        # Developer Portal ← OAuth2
-  WEB_ORIGINS=https://ng-staff-manager.netlify.app,https://dev--ng-staff-manager.netlify.app
+  WEB_ORIGINS=https://staff.new-gamers.co.il,https://ng-staff-manager.netlify.app,https://dev--ng-staff-manager.netlify.app   # הראשונה = ברירת המחדל
   OWNER_IDS=1379211585104511044    # רק הם רואים באתר הגדרות ומצב המערכת (שאר ההנהלה לא)
-  BRAND_IMAGE_URL=https://ng-staff-manager.netlify.app/brand.gif   # הלוגו מהאתר במקום קובץ מצורף לכל הודעה
+  BRAND_IMAGE_URL=https://staff.new-gamers.co.il/brand.gif   # הלוגו מהאתר במקום קובץ מצורף לכל הודעה
   ```
 - **פיתוח במחשב:**
   - `pnpm --filter @ng/api dev-seed` (נתוני דוגמה במסד המקומי).
