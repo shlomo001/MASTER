@@ -31,6 +31,8 @@ export interface Settings {
   staffBaseRoleIds: string[];
   /** ערוץ שאליו מעבירים את טבלאות הרפורטים והטיקטים */
   activityChannelId: string | null;
+  /** רול שמתויג בכל מה שמחכה להחלטת הנהלה (בקשות היעדרות, החלטה על חדר). null = בלי תיוג */
+  approvalRoleId: string | null;
   /** אחוז משולב: מעל active = פעיל, מעל partial = פעיל חלקית */
   activityThresholds: { active: number; partial: number };
   /** ערוצי לוג לפי נושא */
@@ -57,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   channelAccessRoleIds: [],
   staffBaseRoleIds: [],
   activityChannelId: null,
+  approvalRoleId: null,
   activityThresholds: { active: 100, partial: 70 },
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
 };
