@@ -86,6 +86,9 @@ describe("login and roles", () => {
       expect((await get(path, owner)).status, path).toBe(200);
     }
     expect((await post("/admin/sync", {}, manager)).status).toBe(403);
+    // סנכרון ידני מהאתר: הבוט גם מעדכן דרגה לפי דיסקורד
+    expect((await post("/admin/sync", {}, owner)).status).toBe(202);
+    expect((await queued("sync_member")).every((q) => (q.payload as { reconcile?: boolean }).reconcile === true)).toBe(true);
     expect((await post("/admin/report/send", {}, manager)).status).toBe(403);
     const patchSettings = (cookie: string) => app.request("/api/admin/config/settings", {
       method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify({}),

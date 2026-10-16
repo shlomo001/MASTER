@@ -9,6 +9,7 @@ import { applyChannelDecision, roomAfterRemoval, type ChannelAction } from "./ev
 import { importLeaderboardMessage } from "./leaderboard.js";
 import { postLeaveRequest, refreshRequestMessage } from "./leaveRequests.js";
 import { expelMember } from "./removal.js";
+import { reconcileRank } from "./reconcile.js";
 
 /** תור הפעולות שהאתר רושם (packages/core/src/queue.ts), והבוט מבצע בדיסקורד. */
 
@@ -42,7 +43,11 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     prisma.leaveRequest.findUnique({ where: { id }, include: { staff: { include: { rank: true } } } });
 
   return {
-    sync_member: async (p) => { await gw.syncMember(str(p, "discordId")); },
+    sync_member: async (p) => {
+      // סנכרון ידני מהאתר: קודם הדרגה לפי דיסקורד (אם שונתה שם), ואז הסנכרון הרגיל
+      if (p.reconcile === true) await reconcileRank(await guild(), str(p, "discordId"));
+      await gw.syncMember(str(p, "discordId"));
+    },
     dm: async (p) => {
       const message = p.message as string | Notice;
       const ok = await gw.dm(str(p, "discordId"), message);

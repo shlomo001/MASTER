@@ -16,6 +16,7 @@ import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
 import { canManage } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
+import { reconcileRank } from "./reconcile.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
@@ -557,7 +558,10 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   const names = new Map((await prisma.staffMember.findMany({ where: { discordId: { in: targets } }, select: { discordId: true, niceName: true } }))
     .map((m) => [m.discordId, m.niceName]));
   for (const id of targets) {
+    // קודם: אם הדרגה שונתה בדיסקורד (למשל הורידו לו את הרול הגבוה), המסד מתעדכן לפיה
+    const rankNote = await reconcileRank(i.guild!, id);
     const r = await gw.syncMember(id);
+    if (rankNote) r.notes.unshift(rankNote);
     const bad = [r.nickname, r.role, r.channel].includes("failed") || r.notes.length;
     if (user || bad) lines.push(`<@${id}> (${names.get(id) ?? id}): ${syncText(r)}`);
   }

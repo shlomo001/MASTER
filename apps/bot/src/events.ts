@@ -10,6 +10,7 @@ import { detectDates } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
 import { expelMember, removeRankRoles } from "./removal.js";
 import { canManage } from "./access.js";
+import { reconcileRank } from "./reconcile.js";
 import { approvalPing } from "./approvals.js";
 import { brandEmbed, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 import { EmbedBuilder } from "discord.js";
@@ -91,6 +92,13 @@ export async function onMemberUpdate(
     } else {
       await gw.syncMember(newM.id);
     }
+    return;
+  }
+
+  // הורידו רול דרגה אבל נשאר לו רול דרגה אחר: הדרגה מתעדכנת לפי מה שנשאר (זו לא הסרה מהצוות)
+  if (lostAny && stillHas.length > 0 && staff && staff.status !== "REMOVED") {
+    if (env.dryRun()) return console.log(`[dry-run] ${newM.id} lost a rank role, still has another`);
+    if (await reconcileRank(newM.guild, newM.id)) await gw.syncMember(newM.id);
     return;
   }
 

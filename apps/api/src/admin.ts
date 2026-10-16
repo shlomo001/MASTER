@@ -308,7 +308,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   app.post("/admin/sync", async (c) => {
     const staff = await prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, select: { discordId: true } });
-    for (const s of staff) await enqueue("sync_member", { discordId: s.discordId });
+    // סנכרון ידני: הבוט גם מעדכן דרגה לפי רול הדרגה בדיסקורד, אם השתנתה שם
+    for (const s of staff) await enqueue("sync_member", { discordId: s.discordId, reconcile: true });
     await audit(c.get("actor"), "cmd.sync", undefined, { count: staff.length });
     return c.json({ queued: staff.length }, 202);
   });
