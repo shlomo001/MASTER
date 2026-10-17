@@ -402,7 +402,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   app.get("/admin/log", async (c) => {
     const limit = Math.min(Number(c.req.query("limit")) || 50, 200);
     const before = c.req.query("before");
-    const rows = await logRows({ member: c.req.query("member"), group: c.req.query("group"), before: before ? new Date(before) : undefined, limit });
+    const rows = await logRows(deps, { member: c.req.query("member"), group: c.req.query("group"), before: before ? new Date(before) : undefined, limit });
     return c.json({ rows, next: rows.length === limit ? rows[rows.length - 1]!.at : null });
   });
 
@@ -450,7 +450,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     } else {
       // kind === "log" (הנתיב מוגבל ב-routePerms). יומן הפעולות דורש גם את הרשאת היומן
       if (!c.get("perms").has("log")) throw new NgError("אין לך הרשאה ליומן הפעולות", "FORBIDDEN");
-      const rows = await logRows({ limit: 5000 });
+      const rows = await logRows(deps, { limit: 5000 });
       csv = toCsv(
         ["תאריך", "פעולה", "חבר צוות", "Discord ID", "בוצע על ידי", "מקור", "פרטים"],
         rows.map((r) => [new Date(r.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }), r.title, r.target?.name, r.target?.id,
@@ -476,8 +476,40 @@ const LOG_GROUPS: Record<string, string[]> = {
   system: ["config.", "cmd.", "setup.", "activity.", "rank."],
 };
 
+/** שמות של מי שלא בצוות (בעלים, הנהלה), מדיסקורד. נשמרים לכמה דקות כדי לא לפנות לדיסקורד בכל טעינה */
+const NAME_TTL = 10 * 60_000;
+const nameCache = new Map<string, { name: string | null; at: number }>();
+
+/**
+ * שם לכל ID: חבר צוות ← השם בשרת הדיסקורד ← השם מהכניסה לאתר ← השם שנשמר בחסימה. אחרת null.
+ */
+async function displayNames(deps: Deps, ids: string[]): Promise<Map<string, string>> {
+  const ids2 = [...new Set(ids.filter((x) => /^\d{17,20}$/.test(x)))];
+  const out = new Map<string, string>();
+  for (const s of await prisma.staffMember.findMany({ where: { discordId: { in: ids2 } }, select: { discordId: true, niceName: true } })) {
+    out.set(s.discordId, s.niceName);
+  }
+  const rest = ids2.filter((x) => !out.has(x));
+  await Promise.all(rest.map(async (x) => {
+    const hit = nameCache.get(x);
+    if (hit && Date.now() - hit.at < NAME_TTL) { if (hit.name) out.set(x, hit.name); return; }
+    const m = await deps.discord.member(x).catch(() => null);
+    const name = m ? extractNiceName(m.displayName) : null;
+    nameCache.set(x, { name, at: Date.now() });
+    if (name) out.set(x, name);
+  }));
+  const still = ids2.filter((x) => !out.has(x));
+  if (still.length) {
+    const sessions = await prisma.webSession.findMany({ where: { discordId: { in: still } }, orderBy: { lastSeenAt: "desc" }, select: { discordId: true, name: true } });
+    for (const s of sessions) if (!out.has(s.discordId)) out.set(s.discordId, s.name);
+    const blocked = await prisma.blacklist.findMany({ where: { discordId: { in: still }, name: { not: null } }, select: { discordId: true, name: true } });
+    for (const b of blocked) if (!out.has(b.discordId)) out.set(b.discordId, b.name!);
+  }
+  return out;
+}
+
 /** שורות יומן הפעולות עם שמות ונוסח בעברית (כמו בערוצי הלוג), מהחדשה לישנה */
-async function logRows(q: { member?: string; group?: string; before?: Date; limit: number }) {
+async function logRows(deps: Deps, q: { member?: string; group?: string; before?: Date; limit: number }) {
   const prefixes = q.group ? LOG_GROUPS[q.group] ?? [] : null;
   const member = q.member && /^\d{17,20}$/.test(q.member) ? q.member : undefined;
   const rows = await prisma.auditLog.findMany({
@@ -491,22 +523,12 @@ async function logRows(q: { member?: string; group?: string; before?: Date; limi
     orderBy: { createdAt: "desc" },
     take: q.limit,
   });
-  const [ranks, staff] = await Promise.all([
+  const [ranks, name] = await Promise.all([
     prisma.rankConfig.findMany(),
-    prisma.staffMember.findMany({
-      where: { discordId: { in: [...new Set(rows.flatMap((r) => [r.actor, r.target ?? ""]))] } }, select: { discordId: true, niceName: true },
-    }),
+    displayNames(deps, rows.flatMap((r) => [r.actor, r.target ?? ""])),
   ]);
   const levels = Object.fromEntries(ranks.map((r) => [r.key, r.level]));
   const rankName = Object.fromEntries(ranks.map((r) => [r.key, r.displayName]));
-  const name = new Map(staff.map((s) => [s.discordId, s.niceName]));
-  // מי שלא בצוות (למשל נחסם מבחוץ): השם שנשמר ברשימה השחורה
-  const missing = [...new Set(rows.map((r) => r.target).filter((t): t is string => !!t && /^\d{17,20}$/.test(t) && !name.has(t)))];
-  if (missing.length) {
-    for (const b of await prisma.blacklist.findMany({ where: { discordId: { in: missing }, name: { not: null } }, select: { discordId: true, name: true } })) {
-      if (!name.has(b.discordId)) name.set(b.discordId, b.name!);
-    }
-  }
   return rows.map((r) => {
     const { title, fields } = describeAudit(r, routeAudit(r, levels), rankName);
     const target = r.target && /^\d{17,20}$/.test(r.target) ? { id: r.target, name: name.get(r.target) ?? null } : null;

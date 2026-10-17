@@ -23,6 +23,15 @@ describe("action wording (Discord log and the website's action log)", () => {
     expect(d.fields).toEqual([{ name: "ההודעה", value: "שלום, תעדכן אותנו" }]);
   });
 
+  it("permission and settings changes are readable, not a dump of IDs", () => {
+    const perms = describeAudit({ action: "config.permissions", payload: { view: ["1", "2"], log: ["1"], export: [] } }, "maintenance", ranks);
+    expect(perms.title).toBe("🔐 ההרשאות עודכנו");
+    expect(perms.fields).toEqual([{ name: "פעולות בטבלה", value: "3" }]);
+    const settings = describeAudit({ action: "config.settings", payload: { exceptionsChannelId: "1", weeklyReport: { day: 0 } } }, "maintenance", ranks);
+    expect(settings.title).toBe("⚙️ ההגדרות עודכנו");
+    expect(settings.fields[0]!.value).toBe("exceptionsChannelId, weeklyReport");
+  });
+
   it("unknown actions still show their details", () => {
     const d = describeAudit({ action: "cmd.sync", payload: { count: 3 } }, "maintenance", ranks);
     expect(d.title).toBe("⚙️ /sync");
