@@ -42,9 +42,10 @@ describe("what each command needs", () => {
   it.each([
     ["staff", "list", "view"], ["staff", "add", "staff.add"], ["staff", "setrank", "staff.rank"], ["staff", "note", "staff.edit"],
     ["staff", "remove", "staff.remove"], ["warn", "give", "warnings"], ["warn", "list", "view"], ["leave", "add", "absences"],
-    ["leave", "request", null], ["leave", "requests", "view"], ["blacklist", "add", "blacklist"], ["blacklist", "remove", "blacklist.lift"],
-    ["blacklist", "list", ["blacklist", "blacklist.lift"]], ["blacklist", "check", ["blacklist", "blacklist.lift"]],
-    ["rankhold", "add", "rankhold"], ["rankhold", "remove", "rankhold.lift"],
+    ["leave", "request", null], ["leave", "requests", "view"], ["blacklist", "add", "blacklist"], ["blacklist", "remove", "blacklist"],
+    ["blacklist", "lock", "blacklist.lock"], ["blacklist", "unlock", "blacklist.lock"],
+    ["blacklist", "list", ["blacklist", "blacklist.lock"]], ["blacklist", "check", ["blacklist", "blacklist.lock"]],
+    ["rankhold", "add", "rankhold"], ["rankhold", "remove", "rankhold"], ["rankhold", "lock", "rankhold.lock"], ["rankhold", "unlock", "rankhold.lock"],
     ["rankhold", "list", "view"], ["config", "show", "view"], ["config", "rank", "settings"], ["activity", "import", "activity"],
     ["activity", "status", "view"], ["promo", "eligible", "view"], ["sync", null, "maintenance"], ["status", null, "system"],
     ["report", null, "view"], ["help", null, "view"],
@@ -52,8 +53,8 @@ describe("what each command needs", () => {
 
   it("a list of keys means any one of them", async () => {
     setOverrides({ managerRoleId: "MGR" });
-    await updateSettings({ permissions: { blacklist: [], "blacklist.lift": [SUP] } });
-    expect(await can(member("3", [SUP]), ["blacklist", "blacklist.lift"])).toBe(true);
-    expect(await can(member("1", ["MGR"]), ["blacklist", "blacklist.lift"])).toBe(false);
+    await updateSettings({ permissions: { blacklist: [], "blacklist.lock": [SUP] } });
+    expect(await can(member("3", [SUP]), ["blacklist", "blacklist.lock"])).toBe(true);
+    expect(await can(member("1", ["MGR"]), ["blacklist", "blacklist.lock"])).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ng/db";
 import {
@@ -8,6 +8,7 @@ import {
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
   OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
+  setBlacklistLock, setRankHoldLock, type RoleLevel,
   activityHistory, describeAudit, formatDate, getReport, listReports, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
 } from "@ng/core";
 import type { Deps } from "./app.js";
@@ -19,6 +20,31 @@ const snowflake = z.string().regex(/^\d{17,20}$/);
 
 /** כל נתיבי ההנהלה (/api/admin/*). ההרשאה נבדקת פעם אחת ב-app.ts. */
 export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
+  /**
+   * הדרגה של המחובר לפי הרולים שלו בדיסקורד, לנעילת חסימות ועיכובים.
+   * רול שנמחק מדיסקורד נחשב לנמוך ביותר (הנעילה שלו כבר לא שייכת לאף דרגה).
+   */
+  async function roleLevel(c: Context<Env>): Promise<RoleLevel> {
+    const [m, roles] = await Promise.all([deps.discord.member(c.get("actor").id), deps.discord.roles()]);
+    const pos = new Map(roles.map((r) => [r.id, r.position]));
+    const mine = (m?.roles ?? []).filter((r) => pos.has(r)).sort((a, b) => pos.get(b)! - pos.get(a)!);
+    const top = mine[0] ?? null;
+    const topPos = top ? pos.get(top)! : 0;
+    return { owner: c.get("owner"), topRoleId: top, atLeast: (roleId) => topPos >= (pos.get(roleId) ?? 0) };
+  }
+  /** נעילה כבר בהוספה: רק למי שמורשה לנעול */
+  async function lockOnAdd(c: Context<Env>, lock: boolean | undefined, key: "blacklist.lock" | "rankhold.lock") {
+    if (!lock) return undefined;
+    if (!c.get("perms").has(key)) throw new NgError("אין לך הרשאה לנעול", "FORBIDDEN");
+    return roleLevel(c);
+  }
+  /** שם הרול של מי שנעל, להצגה */
+  async function withLockNames<T extends { locked: boolean; lockedRoleId: string | null }>(rows: T[]) {
+    if (!rows.some((r) => r.locked)) return rows.map((r) => ({ ...r, lockedRoleName: null as string | null }));
+    const names = new Map((await deps.discord.roles()).map((r) => [r.id, r.name]));
+    return rows.map((r) => ({ ...r, lockedRoleName: r.lockedRoleId ? names.get(r.lockedRoleId) ?? null : null }));
+  }
+
   // ---------- צוות ----------
 
   app.get("/admin/staff", async (c) => {
@@ -196,7 +222,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   // ---------- רשימה שחורה ----------
 
-  app.get("/admin/blacklist", async (c) => c.json(await listBlacklist()));
+  app.get("/admin/blacklist", async (c) => c.json(await withLockNames(await listBlacklist())));
 
   app.get("/admin/blacklist/:id", async (c) => {
     const id = discordId.parse(c.req.param("id"));
@@ -206,11 +232,12 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   // לפי Discord ID, גם של מי שלא בשרת. ה-ID נבדק מול דיסקורד, והשם נשמר
   app.post("/admin/blacklist", async (c) => {
-    const b = await body(c, durationSchema.extend({ discordId, reason: text(300) }));
+    const b = await body(c, durationSchema.extend({ discordId, reason: text(300), lock: z.boolean().optional() }));
+    const lock = await lockOnAdd(c, b.lock, "blacklist.lock");
     const u = await deps.discord.user(b.discordId);
     if (!u) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${b.discordId}. כדאי לבדוק שהמספר הועתק נכון`);
     const actor = c.get("actor");
-    const e = await addToBlacklist(actor, b.discordId, b.reason, expiryOf(b), { name: u.name });
+    const e = await addToBlacklist(actor, b.discordId, b.reason, expiryOf(b), { name: u.name, lock });
     // חבר צוות: החסימה נרשמה כשהוא עוד בצוות. עכשיו הסרה מלאה ו-Kick
     if (e.staffRank) {
       await removeStaff(actor, b.discordId);
@@ -221,23 +248,37 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   app.post("/admin/blacklist/:id/lift", async (c) => {
     const b = await body(c, z.object({ why: z.string().max(300).optional() }));
-    const e = await liftBlacklist(c.get("actor"), c.req.param("id"), b.why?.trim() || undefined);
+    const e = await liftBlacklist(c.get("actor"), c.req.param("id"), b.why?.trim() || undefined, await roleLevel(c));
     return c.json({ number: e.number });
+  });
+
+  // נעילה / פתיחה של חסימה קיימת
+  app.post("/admin/blacklist/:id/lock", async (c) => {
+    const b = await body(c, z.object({ locked: z.boolean() }));
+    await setBlacklistLock(c.get("actor"), c.req.param("id"), b.locked, await roleLevel(c));
+    return c.json({ ok: true });
   });
 
   // ---------- עיכוב דרגה ----------
 
-  app.get("/admin/rankholds", async (c) => c.json(await listRankHolds()));
+  app.get("/admin/rankholds", async (c) => c.json(await withLockNames(await listRankHolds())));
 
   app.post("/admin/rankholds", async (c) => {
-    const b = await body(c, durationSchema.extend({ discordId, reason: text(300) }));
-    const h = await addRankHold(c.get("actor"), b.discordId, b.reason, expiryOf(b), gw);
+    const b = await body(c, durationSchema.extend({ discordId, reason: text(300), lock: z.boolean().optional() }));
+    const lock = await lockOnAdd(c, b.lock, "rankhold.lock");
+    const h = await addRankHold(c.get("actor"), b.discordId, b.reason, expiryOf(b), gw, { lock });
     return c.json({ number: h.number, expiresAt: h.expiresAt }, 201);
   });
 
   app.post("/admin/rankholds/:id/lift", async (c) => {
     const b = await body(c, z.object({ why: z.string().max(300).optional() }));
-    await liftRankHold(c.get("actor"), c.req.param("id"), b.why?.trim() || undefined, gw);
+    await liftRankHold(c.get("actor"), c.req.param("id"), b.why?.trim() || undefined, gw, await roleLevel(c));
+    return c.json({ ok: true });
+  });
+
+  app.post("/admin/rankholds/:id/lock", async (c) => {
+    const b = await body(c, z.object({ locked: z.boolean() }));
+    await setRankHoldLock(c.get("actor"), c.req.param("id"), b.locked, await roleLevel(c));
     return c.json({ ok: true });
   });
 

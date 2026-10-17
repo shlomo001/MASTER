@@ -238,6 +238,9 @@ model Blacklist {
   liftedAt  DateTime? // הורד מוקדם
   liftedBy  String?
   liftWhy   String?
+  lockedAt     DateTime? // נעול: רק מי שבדרגה של הנועל ומעלה מוריד / פותח
+  lockedBy     String?
+  lockedRoleId String? // הרול הכי גבוה של הנועל בדיסקורד ברגע הנעילה
 
   @@index([discordId])
 }
@@ -255,6 +258,9 @@ model RankHold {
   liftedAt  DateTime?
   liftedBy  String?
   liftWhy   String?
+  lockedAt     DateTime? // נעול: רק מי שבדרגה של הנועל ומעלה מוריד / פותח
+  lockedBy     String?
+  lockedRoleId String? // הרול הכי גבוה של הנועל בדיסקורד ברגע הנעילה
 
   @@index([staffId])
 }

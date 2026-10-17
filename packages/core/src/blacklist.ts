@@ -2,6 +2,7 @@ import { prisma } from "@ng/db";
 import { audit } from "./audit.js";
 import { activeWhere, daysLeft, untilText } from "./duration.js";
 import { notifyOnce } from "./notifications.js";
+import { assertCanPassLock, lockFields, lockView, unlockFields, type RoleLevel } from "./lock.js";
 import { assertCanActOn } from "./permissions.js";
 import { NgError, type Actor } from "./types.js";
 
@@ -18,27 +19,46 @@ export function activeBlacklist(discordId: string, now = new Date()) {
  * חבר צוות נחסם כשהוא עוד בצוות (נשמרת הדרגה שלו). ההסרה וההעפה באות אחר כך, בבוט.
  */
 export async function addToBlacklist(
-  actor: Actor, discordId: string, reason: string, expiresAt: Date | null, opts: { name?: string } = {},
+  actor: Actor, discordId: string, reason: string, expiresAt: Date | null, opts: { name?: string; lock?: RoleLevel } = {},
 ) {
   await assertCanActOn(actor, discordId);
   const cur = await activeBlacklist(discordId);
   if (cur) throw new NgError(`<@${discordId}> כבר ברשימה השחורה (#${cur.number}) ${untilText(cur.expiresAt)}`, "CONFLICT");
   const staff = await prisma.staffMember.findUnique({ where: { discordId } });
   const staffRank = staff && staff.status !== "REMOVED" ? staff.rankKey : null;
-  const entry = await prisma.blacklist.create({ data: { discordId, name: opts.name, staffRank, reason, by: actor.id, expiresAt } });
-  await audit(actor, "blacklist.add", discordId, { number: entry.number, reason, expiresAt, ...(staffRank ? { rank: staffRank } : {}) });
+  const entry = await prisma.blacklist.create({
+    data: { discordId, name: opts.name, staffRank, reason, by: actor.id, expiresAt, ...(opts.lock ? lockFields(actor, opts.lock) : {}) },
+  });
+  await audit(actor, "blacklist.add", discordId, {
+    number: entry.number, reason, expiresAt, ...(staffRank ? { rank: staffRank } : {}), ...(opts.lock ? { locked: true } : {}),
+  });
   return entry;
 }
 
-/** הורדה מוקדמת (גם מחסימה לתמיד). הרשומה נשמרת עם מי הוריד ולמה. */
-export async function liftBlacklist(actor: Actor, discordId: string, why?: string) {
+/**
+ * הורדה מוקדמת (גם מחסימה לתמיד). הרשומה נשמרת עם מי הוריד ולמה.
+ * חסימה נעולה: רק מי שבדרגה של הנועל ומעלה (level).
+ */
+export async function liftBlacklist(actor: Actor, discordId: string, why?: string, level?: RoleLevel) {
   const cur = await activeBlacklist(discordId);
   if (!cur) throw new NgError(`<@${discordId}> לא ברשימה השחורה`, "NOT_FOUND");
+  assertCanPassLock(cur, level, `החסימה #${cur.number}`);
   const updated = await prisma.blacklist.update({
     where: { id: cur.id },
     data: { liftedAt: new Date(), liftedBy: actor.id, liftWhy: why },
   });
   await audit(actor, "blacklist.lift", discordId, { number: cur.number, reason: cur.reason, why });
+  return updated;
+}
+
+/** נעילה / פתיחה של חסימה קיימת. פתיחה (או נעילה מחדש של נעולה): רק מי שבדרגה של הנועל ומעלה. */
+export async function setBlacklistLock(actor: Actor, discordId: string, locked: boolean, level: RoleLevel) {
+  const cur = await activeBlacklist(discordId);
+  if (!cur) throw new NgError(`<@${discordId}> לא ברשימה השחורה`, "NOT_FOUND");
+  assertCanPassLock(cur, level, `החסימה #${cur.number}`);
+  if (!locked && !cur.lockedAt) throw new NgError(`החסימה #${cur.number} לא נעולה`, "CONFLICT");
+  const updated = await prisma.blacklist.update({ where: { id: cur.id }, data: locked ? lockFields(actor, level) : unlockFields });
+  await audit(actor, locked ? "blacklist.lock" : "blacklist.unlock", discordId, { number: cur.number, reason: cur.reason });
   return updated;
 }
 
@@ -64,7 +84,7 @@ export async function listBlacklist(now = new Date()) {
   return rows.map((r) => ({
     // שם: מהמערכת אם היה בצוות, אחרת השם מדיסקורד שנשמר בחסימה
     id: r.id, number: r.number, discordId: r.discordId, name: names.get(r.discordId) ?? r.name ?? null, staffRank: r.staffRank,
-    reason: r.reason, by: r.by, createdAt: r.createdAt, expiresAt: r.expiresAt, daysLeft: daysLeft(r.expiresAt, now),
+    reason: r.reason, by: r.by, createdAt: r.createdAt, expiresAt: r.expiresAt, daysLeft: daysLeft(r.expiresAt, now), ...lockView(r),
   }));
 }
 

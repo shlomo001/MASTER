@@ -16,7 +16,9 @@ const discord: DiscordApi = {
   login: vi.fn(async () => ({ id: id.me, name: "Me", avatar: null })),
   member: vi.fn(async (u: string) => (u in inGuild ? { roles: inGuild[u]!, displayName: `• HP | Name${u.slice(-1)} •` } : null)),
   user: vi.fn(async (u: string) => (u === id.stranger || u in inGuild ? { id: u, name: `user${u.slice(-1)}` } : null)),
-  roles: vi.fn(async () => []),
+  roles: vi.fn(async () => [
+    { id: MGR, name: "Manager", position: 10, managed: false }, { id: SUP, name: "Supervisor", position: 5, managed: false },
+  ]),
   channels: vi.fn(async () => []),
 };
 const app = createApp({
@@ -218,29 +220,30 @@ describe("permission matrix", () => {
     }
   });
 
-  it("blocking and lifting are separate: each needs its own permission", async () => {
-    const boss = await as(id.boss);
-    await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "x" }, boss);
-    await post("/admin/rankholds", { discordId: id.me, duration: "week", reason: "x" }, boss);
-    // רק חסימה ועיכוב, בלי ההסרות
-    await updateSettings({ permissions: { view: [SUP], blacklist: [SUP], "blacklist.lift": [], rankhold: [SUP], "rankhold.lift": [] } });
+  it("lock: anyone allowed can remove an unlocked entry; a locked one only from the locker's rank up", async () => {
+    // רול הניהול (MGR) מעל המפקח (SUP) בדיסקורד
+    await updateSettings({ permissions: { view: [MGR, SUP], blacklist: [MGR, SUP], "blacklist.lock": [MGR, SUP], rankhold: [MGR, SUP], "rankhold.lock": [MGR] } });
+    const mgr = await as(id.mgr2);
     const sup = await as(id.sup);
-    await get("/me", sup); // רענון הדף: ההרשאות נקראות מחדש
-    expect((await get("/admin/blacklist", sup)).status).toBe(200);
-    expect((await post(`/admin/blacklist/${id.stranger}/lift`, {}, sup)).status).toBe(403);
-    expect((await post(`/admin/rankholds/${id.me}/lift`, {}, sup)).status).toBe(403);
-    expect((await post("/admin/rankholds", { discordId: id.other, duration: "week", reason: "x" }, sup)).status).toBe(201);
-    // רק ההסרות, בלי חסימה ועיכוב: רואה את הרשימה ומסיר, אבל לא חוסם
-    await updateSettings({ permissions: { view: [SUP], blacklist: [], "blacklist.lift": [SUP], rankhold: [], "rankhold.lift": [SUP] } });
     await get("/me", sup);
-    expect((await get("/admin/blacklist", sup)).status).toBe(200);
-    expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x" }, sup)).status).toBe(403);
-    expect((await post("/admin/rankholds", { discordId: id.other, duration: "week", reason: "x" }, sup)).status).toBe(403);
+    await get("/me", mgr);
+    // נעל מי שגבוה יותר: הנמוך לא מוריד ולא פותח
+    expect((await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "x", lock: true }, mgr)).status).toBe(201);
+    expect((await post(`/admin/blacklist/${id.stranger}/lift`, {}, sup)).status).toBe(403);
+    expect((await post(`/admin/blacklist/${id.stranger}/lock`, { locked: false }, sup)).status).toBe(403);
+    const list = await (await get("/admin/blacklist", sup)).json() as { locked: boolean; lockedRoleName: string | null }[];
+    expect(list[0]).toMatchObject({ locked: true, lockedRoleName: "Manager" });
+    // נעל מי שנמוך יותר: הגבוה מוריד
+    expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x", lock: true }, sup)).status).toBe(201);
+    expect((await post(`/admin/blacklist/${id.outsider}/lift`, {}, mgr)).status).toBe(200);
+    // לא נעול: כל מי שמורשה מוריד
+    expect((await post(`/admin/blacklist/${id.stranger}/lock`, { locked: false }, mgr)).status).toBe(200);
     expect((await post(`/admin/blacklist/${id.stranger}/lift`, {}, sup)).status).toBe(200);
-    expect((await post(`/admin/rankholds/${id.me}/lift`, {}, sup)).status).toBe(200);
-    const me = await (await get("/me", sup)).json() as { perms: string[] };
-    expect(me.perms).toEqual(expect.arrayContaining(["blacklist.lift", "rankhold.lift"]));
-    expect(me.perms).not.toContain("blacklist");
+    // עיכוב דרגה: נעילה רק למי שמורשה לנעול
+    expect((await post("/admin/rankholds", { discordId: id.me, duration: "week", reason: "x", lock: true }, sup)).status).toBe(403);
+    expect((await post("/admin/rankholds", { discordId: id.me, duration: "week", reason: "x", lock: true }, mgr)).status).toBe(201);
+    expect((await post(`/admin/rankholds/${id.me}/lift`, {}, sup)).status).toBe(403);
+    expect((await post(`/admin/rankholds/${id.me}/lift`, {}, mgr)).status).toBe(200);
   });
 
   it("removal with a blacklist needs the blacklist permission too", async () => {

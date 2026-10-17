@@ -1,5 +1,6 @@
 import { prisma, type Activity } from "@ng/db";
 import { latestNumbers } from "./activity.js";
+import { lockView } from "./lock.js";
 import { activeWhere, daysLeft } from "./duration.js";
 import { myLeaves } from "./leave.js";
 import { rankTimeline } from "./promo.js";
@@ -60,7 +61,7 @@ export async function staffProfile(discordId: string) {
     score: summary.score, weight: summary.weight,
     warnings: summary.active.map((w) => ({ ...warningView(w), issuedBy: w.issuedBy })),
     notes: m.staffNotes.map((n) => ({ text: n.text, by: n.by, createdAt: n.createdAt })),
-    hold: hold ? { number: hold.number, reason: hold.reason, by: hold.by, createdAt: hold.createdAt, expiresAt: hold.expiresAt, daysLeft: daysLeft(hold.expiresAt, now) } : null,
+    hold: hold ? { number: hold.number, reason: hold.reason, by: hold.by, createdAt: hold.createdAt, expiresAt: hold.expiresAt, daysLeft: daysLeft(hold.expiresAt, now), ...lockView(hold) } : null,
     absences,
     numbers,
     timeline,
