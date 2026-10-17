@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON } from "../../lib/format";
 import type { Activity, Rank, StaffRow } from "../../lib/types";
-import { Card, Empty, PageHead, Tag, useAction } from "../../ui";
+import { Card, Empty, PageHead, Tag, useAction, useCan } from "../../ui";
 
 export const useRanks = () =>
   useQuery({ queryKey: ["config"], queryFn: () => api<{ ranks: Rank[] }>("/admin/config"), select: (d) => d.ranks });
@@ -15,10 +15,11 @@ export function StaffList() {
   const ranks = useRanks();
   const qs = new URLSearchParams({ ...(rank ? { rank } : {}), ...(activity ? { activity } : {}) }).toString();
   const staff = useQuery({ queryKey: ["staff", { rank, activity }], queryFn: () => api<StaffRow[]>(`/admin/staff${qs ? `?${qs}` : ""}`) });
+  const can = useCan();
   return (
     <>
       <PageHead title="צוות" sub={staff.data ? `${staff.data.length} חברי צוות` : undefined} />
-      <AddStaff ranks={ranks.data ?? []} />
+      {can("staff.add") && <AddStaff ranks={ranks.data ?? []} />}
       <Card className="mt" title="רשימת הצוות" actions={
         <>
           <select aria-label="סינון לפי דרגה" value={rank} onChange={(e) => setRank(e.target.value)}>
@@ -34,7 +35,7 @@ export function StaffList() {
         {staff.data?.length ? (
           <ul className="rows">
             {staff.data.map((m) => (
-              <li className="row" key={m.discordId}>
+              <li className="row row-link" key={m.discordId}>
                 <span aria-label={ACTIVITY[m.activity]} title={ACTIVITY[m.activity]}>{ACTIVITY_ICON[m.activity]}</span>
                 <div className="grow">
                   <Link className="title" to={`/admin/staff/${m.discordId}`}>{m.niceName}</Link>

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api, ApiError, post } from "./lib/api";
-import type { Me } from "./lib/types";
+import type { Me, Perm } from "./lib/types";
 import { MePage } from "./pages/Me";
 import { Overview } from "./pages/admin/Overview";
 import { StaffList } from "./pages/admin/StaffList";
@@ -15,6 +15,8 @@ import { BlacklistPage } from "./pages/admin/Blacklist";
 import { RankHoldsPage } from "./pages/admin/RankHolds";
 import { SettingsPage } from "./pages/admin/Settings";
 import { SystemPage } from "./pages/admin/System";
+import { PermissionsPage } from "./pages/admin/Permissions";
+import { MeContext, StaffSearch } from "./ui";
 
 export function App() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
@@ -59,18 +61,19 @@ function LogoutButton() {
   return <button className="btn small" onClick={async () => { await post("/auth/logout"); qc.clear(); location.href = "/"; }}>יציאה</button>;
 }
 
-/** ownerOnly: רק לבעלים של המערכת (גם ה-API חוסם) */
-const NAV: { to: string; label: string; icon: string; group?: string; ownerOnly?: boolean }[] = [
-  { to: "/admin", label: "סקירה", icon: "📊", group: "הנהלה" },
-  { to: "/admin/staff", label: "צוות", icon: "👥" },
-  { to: "/admin/absences", label: "היעדרויות", icon: "🗓️" },
-  { to: "/admin/warnings", label: "אזהרות", icon: "⚠️" },
-  { to: "/admin/activity", label: "פעילות", icon: "📈" },
-  { to: "/admin/promo", label: "קידומים", icon: "⬆️" },
-  { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️" },
-  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔" },
-  { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", ownerOnly: true },
-  { to: "/admin/system", label: "מצב המערכת", icon: "🩺", ownerOnly: true },
+/** כל פריט בתפריט: ההרשאה שהוא דורש (השרת אוכף בכל מקרה). "owner" = רק הבעלים */
+const NAV: { to: string; label: string; icon: string; group?: string; need: Perm | "owner" }[] = [
+  { to: "/admin", label: "סקירה", icon: "📊", group: "הנהלה", need: "view" },
+  { to: "/admin/staff", label: "צוות", icon: "👥", need: "view" },
+  { to: "/admin/absences", label: "היעדרויות", icon: "🗓️", need: "view" },
+  { to: "/admin/warnings", label: "אזהרות", icon: "⚠️", need: "view" },
+  { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
+  { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
+  { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
+  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: "blacklist" },
+  { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
+  { to: "/admin/system", label: "מצב המערכת", icon: "🩺", need: "system" },
+  { to: "/admin/permissions", label: "הרשאות", icon: "🔐", need: "owner" },
 ];
 
 function Shell({ me }: { me: Me }) {
@@ -78,55 +81,76 @@ function Shell({ me }: { me: Me }) {
   const loc = useLocation();
   const manager = me.role === "manager";
   const home = manager ? "/admin" : "/me";
+  const can = (need: Perm | "owner") => me.owner || (need !== "owner" && me.perms.includes(need));
+  const pending = usePendingRequests(manager && can("absences"));
+  const allowed = (path: string) => NAV.some((n) => n.to === path && can(n.need));
   return (
-    <div className="shell">
-      <aside className={`rail ${open ? "open" : ""}`}>
-        <div className="brand">
-          <img src="/brand.gif" alt="" />
-          <div>
-            <div className="brand-name">ניהול צוות</div>
-            <div className="brand-sub">New Gamers</div>
+    <MeContext.Provider value={me}>
+      <div className="shell">
+        <aside className={`rail ${open ? "open" : ""}`}>
+          <div className="brand">
+            <img src="/brand.gif" alt="" />
+            <div>
+              <div className="brand-name">ניהול צוות</div>
+              <div className="brand-sub">New Gamers</div>
+            </div>
           </div>
-        </div>
-        <button className="btn small menu-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "סגירה" : "תפריט"}</button>
-        <nav className="nav" onClick={() => setOpen(false)}>
-          <NavLink to="/me">🙋 העמוד שלי</NavLink>
-          {manager && NAV.filter((n) => !n.ownerOnly || me.owner).map((n) => (
-            <Group key={n.to} group={n.group}>
-              <NavLink to={n.to} end={n.to === "/admin"}>{n.icon} {n.label}</NavLink>
-            </Group>
-          ))}
-        </nav>
-        <div className="me-chip">
-          {me.user.avatar ? <img src={me.user.avatar} alt="" /> : <span className="avatar" />}
-          <div className="who">{me.user.name}<small>{manager ? "הנהלה" : "חבר צוות"}</small></div>
-          <LogoutButton />
-        </div>
-      </aside>
-      <main className="main" key={loc.pathname}>
-        <Routes>
-          <Route path="/" element={<Navigate to={home} replace />} />
-          <Route path="/me" element={<MePage />} />
-          {manager && (
-            <>
-              <Route path="/admin" element={<Overview owner={me.owner} />} />
-              <Route path="/admin/staff" element={<StaffList />} />
-              <Route path="/admin/staff/:id" element={<StaffProfilePage />} />
-              <Route path="/admin/absences" element={<AbsencesPage />} />
-              <Route path="/admin/warnings" element={<WarningsPage />} />
-              <Route path="/admin/activity" element={<ActivityPage />} />
-              <Route path="/admin/promo" element={<PromoPage />} />
-              <Route path="/admin/rankholds" element={<RankHoldsPage />} />
-              <Route path="/admin/blacklist" element={<BlacklistPage />} />
-              {me.owner && <Route path="/admin/settings" element={<SettingsPage />} />}
-              {me.owner && <Route path="/admin/system" element={<SystemPage />} />}
-            </>
-          )}
-          <Route path="*" element={<Navigate to={home} replace />} />
-        </Routes>
-      </main>
-    </div>
+          <button className="btn small menu-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "סגירה" : "תפריט"}{!open && pending > 0 && <span className="badge" aria-label={`${pending} בקשות ממתינות`}>{pending}</span>}
+          </button>
+          <nav className="nav" onClick={() => setOpen(false)}>
+            <NavLink to="/me">🙋 העמוד שלי</NavLink>
+            {manager && NAV.filter((n) => can(n.need)).map((n) => (
+              <Group key={n.to} group={n.group}>
+                <NavLink to={n.to} end={n.to === "/admin"}>
+                  {n.icon} {n.label}
+                  {n.to === "/admin/absences" && pending > 0 && <span className="badge" aria-label={`${pending} בקשות ממתינות`}>{pending}</span>}
+                </NavLink>
+              </Group>
+            ))}
+          </nav>
+          <div className="me-chip">
+            {me.user.avatar ? <img src={me.user.avatar} alt="" /> : <span className="avatar" />}
+            <div className="who">{me.user.name}<small>{me.owner ? "בעלים" : manager ? "הנהלה" : "חבר צוות"}</small></div>
+            <LogoutButton />
+          </div>
+        </aside>
+        <main className="main" key={loc.pathname}>
+          {manager && can("view") && <StaffSearch />}
+          <Routes>
+            <Route path="/" element={<Navigate to={home} replace />} />
+            <Route path="/me" element={<MePage />} />
+            {manager && (
+              <>
+                {allowed("/admin") && <Route path="/admin" element={<Overview owner={can("system")} />} />}
+                {allowed("/admin/staff") && <Route path="/admin/staff" element={<StaffList />} />}
+                {allowed("/admin/staff") && <Route path="/admin/staff/:id" element={<StaffProfilePage />} />}
+                {allowed("/admin/absences") && <Route path="/admin/absences" element={<AbsencesPage />} />}
+                {allowed("/admin/warnings") && <Route path="/admin/warnings" element={<WarningsPage />} />}
+                {allowed("/admin/activity") && <Route path="/admin/activity" element={<ActivityPage />} />}
+                {allowed("/admin/promo") && <Route path="/admin/promo" element={<PromoPage />} />}
+                {allowed("/admin/rankholds") && <Route path="/admin/rankholds" element={<RankHoldsPage />} />}
+                {allowed("/admin/blacklist") && <Route path="/admin/blacklist" element={<BlacklistPage />} />}
+                {allowed("/admin/settings") && <Route path="/admin/settings" element={<SettingsPage />} />}
+                {allowed("/admin/system") && <Route path="/admin/system" element={<SystemPage />} />}
+                {allowed("/admin/permissions") && <Route path="/admin/permissions" element={<PermissionsPage />} />}
+              </>
+            )}
+            <Route path="*" element={<Navigate to={home} replace />} />
+          </Routes>
+        </main>
+      </div>
+    </MeContext.Provider>
   );
+}
+
+/** כמה בקשות היעדרות ממתינות (למספר האדום בתפריט). מתעדכן כל 30 שניות */
+function usePendingRequests(enabled: boolean): number {
+  const q = useQuery({
+    queryKey: ["absences"], enabled, refetchInterval: 30_000,
+    queryFn: () => api<{ pending: unknown[] }>("/admin/absences"),
+  });
+  return enabled ? q.data?.pending.length ?? 0 : 0;
 }
 
 const Group = ({ group, children }: { group?: string; children: ReactNode }) => (

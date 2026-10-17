@@ -1,8 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "./lib/api";
 import { day, relative } from "./lib/format";
-import type { Duration, Notice, StaffRow, Tone } from "./lib/types";
+import type { Duration, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
+
+/** המחובר והרשאותיו, לכל העמודים */
+export const MeContext = createContext<Me | null>(null);
+
+/** האם מותר למחובר לבצע פעולה (מסתיר כפתורים; השרת אוכף בכל מקרה). */
+export function useCan(): (key: Perm) => boolean {
+  const me = useContext(MeContext);
+  return (key) => !!me && (me.owner || me.perms.includes(key));
+}
 
 /** כרטיס בשפה של הבוט: פס צבע לפי סטטוס, כותרת, תיאור ושדות. */
 export function Card(props: { tone?: Tone | "gold"; title?: ReactNode; actions?: ReactNode; desc?: ReactNode; children?: ReactNode; className?: string }) {
@@ -190,4 +200,43 @@ export function useAction() {
       return false;
     }
   };
+}
+
+/** חיפוש חבר צוות לפי שם או Discord ID, מכל עמוד הנהלה. חיצים ו-Enter לבחירה */
+export function StaffSearch() {
+  const staff = useStaff();
+  const nav = useNavigate();
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState(0);
+  const term = q.trim().toLowerCase();
+  const results = term
+    ? (staff.data ?? []).filter((m) => m.niceName.toLowerCase().includes(term) || m.discordId.includes(term)).slice(0, 8)
+    : [];
+  const go = (id: string) => { setQ(""); setOpen(false); nav(`/admin/staff/${id}`); };
+  return (
+    <div className="search" role="search">
+      <input type="search" value={q} placeholder="🔎 חיפוש חבר צוות לפי שם או ID" aria-label="חיפוש חבר צוות"
+        aria-expanded={open && results.length > 0} aria-controls="staff-search-results"
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setPick(0); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); setPick(Math.min(pick + 1, results.length - 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setPick(Math.max(pick - 1, 0)); }
+          else if (e.key === "Enter" && results[pick]) { e.preventDefault(); go(results[pick]!.discordId); }
+          else if (e.key === "Escape") setOpen(false);
+        }} />
+      {open && term && (
+        <ul className="search-results" id="staff-search-results" role="listbox">
+          {results.length ? results.map((m, k) => (
+            <li key={m.discordId} role="option" aria-selected={k === pick} className={k === pick ? "active" : ""}
+              onMouseDown={(e) => { e.preventDefault(); go(m.discordId); }} onMouseEnter={() => setPick(k)}>
+              <strong>{m.niceName}</strong> <span className="meta">{m.rankName}{m.onLeave ? " · בהיעדרות" : ""}{m.held ? " · מעוכב" : ""}</span>
+            </li>
+          )) : <li className="empty">לא נמצא חבר צוות בשם הזה</li>}
+        </ul>
+      )}
+    </div>
+  );
 }

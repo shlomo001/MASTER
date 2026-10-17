@@ -7,9 +7,15 @@ export type Duration = "week" | "2weeks" | "month" | "3months" | "forever" | "cu
 export interface Me {
   user: { discordId: string; name: string; avatar: string | null };
   role: Role;
-  /** הבעלים: רק הם רואים הגדרות ומצב המערכת */
+  /** הבעלים: תמיד מורשים להכול, והם היחידים שעורכים את ההרשאות */
   owner: boolean;
+  /** מה מותר למחובר לפי מטריצת ההרשאות (השרת אוכף; האתר רק מסתיר) */
+  perms: Perm[];
 }
+
+export type Perm =
+  | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold"
+  | "blacklist" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system";
 
 export interface Warning {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;

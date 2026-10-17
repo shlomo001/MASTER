@@ -4,13 +4,14 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, moment } from "../../lib/format";
 import type { Evaluation, MemberActivity } from "../../lib/types";
-import { Card, Empty, PageHead, useAction } from "../../ui";
+import { Card, Empty, PageHead, useAction, useCan } from "../../ui";
 
 /**
  * פעילות שבועית: עמודה לכל חבר צוות (אחוז מול המינימום של הדרגה, עד 100%).
  * הצבע לפי סטטוס, ותמיד גם אייקון ומילה, כך שלא נשענים על צבע בלבד.
  */
 export function ActivityPage() {
+  const can = useCan();
   const q = useQuery({ queryKey: ["activity"], queryFn: () => api<Evaluation>("/admin/activity") });
   const [onlyMissing, setOnlyMissing] = useState(false);
   const ev = q.data;
@@ -32,7 +33,7 @@ export function ActivityPage() {
           {ev && ev.skipped.length > 0 && <p className="hint mt">לא נספרו: {ev.skipped.map((s) => `${s.niceName}: ${s.why}`).join(" · ")}</p>}
         </Card>
       )}
-      <ImportCard />
+      {can("activity") && <ImportCard />}
     </>
   );
 }
@@ -41,8 +42,8 @@ function BarRow({ r }: { r: MemberActivity }) {
   const parts = r.parts.map((p) => `${p.label} ${p.value}/${p.min}`).join(" · ");
   const label = r.onLeave ? "בהיעדרות (נחשב פעיל)" : `${ACTIVITY_ICON[r.status]} ${ACTIVITY[r.status]}`;
   return (
-    <li className="bar-row" tabIndex={0} aria-label={`${r.niceName}: ${r.pct}%, ${label}. ${parts}`}>
-      <span className="bar-label"><span aria-hidden="true">{r.onLeave ? "🗓️" : ACTIVITY_ICON[r.status]}</span> <Link to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <small>· {r.rankName}</small></span>
+    <li className="bar-row row-link" tabIndex={0} aria-label={`${r.niceName}: ${r.pct}%, ${label}. ${parts}`}>
+      <span className="bar-label"><span aria-hidden="true">{r.onLeave ? "🗓️" : ACTIVITY_ICON[r.status]}</span> <Link className="stretch" to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <small>· {r.rankName}</small></span>
       <span className="bar-track">
         <span className={`bar-fill ${r.onLeave ? "leave" : ACTIVITY_TONE[r.status]}`} style={{ width: `${Math.max(1, r.pct)}%` }} />
       </span>

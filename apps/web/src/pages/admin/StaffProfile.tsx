@@ -4,13 +4,14 @@ import { useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, SCORE } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, PageHead, Tag, useAction, type DurationValue } from "../../ui";
+import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, PageHead, Tag, useAction, useCan, type DurationValue } from "../../ui";
 import { TimelineCard } from "../Me";
 import { useRanks } from "./StaffList";
 
 /** עמוד חבר צוות להנהלה: כל הפעולות שיש בבוט, במקום אחד. */
 export function StaffProfilePage() {
   const id = useParams().id!;
+  const can = useCan();
   const q = useQuery({ queryKey: ["staff-profile", id], queryFn: () => api<StaffProfile>(`/admin/staff/${id}`) });
   if (q.isLoading) return <PageHead title="חבר צוות" />;
   if (q.error) return (<><PageHead title="חבר צוות" /><Card desc={errText(q.error)} /></>);
@@ -19,10 +20,10 @@ export function StaffProfilePage() {
   return (
     <>
       <PageHead title={p.niceName} sub={<>{p.rankName} · {removed ? "הוסר מהצוות" : p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"} · בצוות מאז {day(p.joinedAt)}</>} />
-      {removed ? <RemovedActions p={p} /> : (
+      {removed ? (can("staff.remove") ? <RemovedActions p={p} /> : <Card desc="הוא הוסר מהצוות." />) : (
         <div className="grid-2">
           <div className="stack">
-            <Manage p={p} />
+            {(can("staff.rank") || can("staff.edit")) && <Manage p={p} />}
             <WarningsCard p={p} />
             <HoldCard p={p} />
           </div>
@@ -31,7 +32,7 @@ export function StaffProfilePage() {
             <AbsenceCard p={p} />
             <TimelineCard t={p.timeline} />
             <NotesCard p={p} />
-            <DangerZone p={p} />
+            {can("staff.remove") && <DangerZone p={p} />}
           </div>
         </div>
       )}
@@ -54,6 +55,7 @@ function Summary({ p }: { p: StaffProfile }) {
 
 function Manage({ p }: { p: StaffProfile }) {
   const act = useAction();
+  const can = useCan();
   const ranks = useRanks();
   const [rank, setRank] = useState(p.rankKey);
   const [name, setName] = useState(p.niceName);
@@ -62,7 +64,7 @@ function Manage({ p }: { p: StaffProfile }) {
   const base = `/admin/staff/${p.discordId}`;
   return (
     <Card tone="gold" title="ניהול">
-      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => post(`${base}/rank`, { rankKey: rank }), "הדרגה עודכנה. נשלחה לו הודעה פרטית, והרול, הכינוי והחדר יתעדכנו בדיסקורד."); }}>
+      {can("staff.rank") && <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => post(`${base}/rank`, { rankKey: rank }), "הדרגה עודכנה. נשלחה לו הודעה פרטית, והרול, הכינוי והחדר יתעדכנו בדיסקורד."); }}>
         <label className="lbl">דרגה
           <div className="btns">
             <select value={rank} onChange={(e) => setRank(e.target.value)} style={{ flex: 1 }}>
@@ -71,7 +73,8 @@ function Manage({ p }: { p: StaffProfile }) {
             <button className="btn" disabled={rank === p.rankKey}>שינוי דרגה</button>
           </div>
         </label>
-      </form>
+      </form>}
+      {can("staff.edit") && <>
       <form className="form mt" onSubmit={(e) => { e.preventDefault(); void act(() => patch(base, { niceName: name }), "השם עודכן. הכינוי ושם החדר יתעדכנו בדיסקורד."); }}>
         <label className="lbl">שם
           <div className="btns">
@@ -95,12 +98,14 @@ function Manage({ p }: { p: StaffProfile }) {
         {notSlot.on && <input placeholder="סיבה (לא חובה)" value={notSlot.reason} maxLength={200} onChange={(e) => setNotSlot({ ...notSlot, reason: e.target.value })} />}
         <div className="btns"><button className="btn small" disabled={notSlot.on === p.notSlot && notSlot.reason === (p.notSlotReason ?? "")}>שמירה</button></div>
       </form>
+      </>}
     </Card>
   );
 }
 
 function WarningsCard({ p }: { p: StaffProfile }) {
   const act = useAction();
+  const can = useCan()("warnings");
   const [form, setForm] = useState({ reason: "", type: "SINGLE", expiry: "default", days: 30, until: "" });
   const [remove, setRemove] = useState<{ id: string; number: number } | null>(null);
   const expiry = form.expiry === "days" ? { days: form.days } : form.expiry === "until" ? { until: form.until } : form.expiry === "never" ? { days: 0 } : {};
@@ -115,12 +120,12 @@ function WarningsCard({ p }: { p: StaffProfile }) {
                 <div className="meta">{w.reason}</div>
                 <div className="meta">ניתנה {day(w.issuedAt)} · {w.expiresAt ? `בתוקף עד ${day(w.expiresAt)}` : "ללא תפוגה"}</div>
               </div>
-              <button className="btn small" onClick={() => setRemove(w)}>הסרה</button>
+              {can && <button className="btn small" onClick={() => setRemove(w)}>הסרה</button>}
             </li>
           ))}
         </ul>
       ) : <Empty>אין אזהרות פעילות.</Empty>}
-      <form className="form mt" onSubmit={async (e) => {
+      {can && <form className="form mt" onSubmit={async (e) => {
         e.preventDefault();
         if (await act(() => post(`/admin/staff/${p.discordId}/warnings`, { reason: form.reason, type: form.type, ...expiry }), "האזהרה נרשמה ונשלחה לו הודעה פרטית.")) setForm({ ...form, reason: "" });
       }}>
@@ -142,7 +147,7 @@ function WarningsCard({ p }: { p: StaffProfile }) {
           {form.expiry === "until" && <label className="lbl">עד<input type="date" required min={isoDay(1)} value={form.until} onChange={(e) => setForm({ ...form, until: e.target.value })} /></label>}
         </div>
         <div className="btns"><button className="btn primary">מתן אזהרה</button></div>
-      </form>
+      </form>}
       <ConfirmDialog open={!!remove} title={`הסרת אזהרה #${remove?.number ?? ""}`} confirm="הסרת האזהרה" reasonLabel="סיבת ההסרה (לא חובה)"
         onClose={() => setRemove(null)} onConfirm={(why) => act(() => post(`/admin/warnings/${remove!.id}/remove`, { why: why || undefined }), "האזהרה הוסרה ונשלחה לו הודעה פרטית.")} />
     </Card>
@@ -151,12 +156,13 @@ function WarningsCard({ p }: { p: StaffProfile }) {
 
 function HoldCard({ p }: { p: StaffProfile }) {
   const act = useAction();
+  const can = useCan()("rankhold");
   const [d, setD] = useState<DurationValue>({ duration: "2weeks" });
   const [reason, setReason] = useState("");
   const [lift, setLift] = useState(false);
   if (p.hold) {
     return (
-      <Card tone="warning" title={`⏸️ הקידום מעוכב · #${p.hold.number}`} actions={<button className="btn small" onClick={() => setLift(true)}>הסרת העיכוב</button>}>
+      <Card tone="warning" title={`⏸️ הקידום מעוכב · #${p.hold.number}`} actions={can && <button className="btn small" onClick={() => setLift(true)}>הסרת העיכוב</button>}>
         <div className="fields">
           <Field name="עד">{p.hold.expiresAt ? `${day(p.hold.expiresAt)} · ${daysLeft(p.hold.daysLeft)}` : "לתמיד"}</Field>
           <Field name="מאז">{day(p.hold.createdAt)}</Field>
@@ -168,6 +174,7 @@ function HoldCard({ p }: { p: StaffProfile }) {
       </Card>
     );
   }
+  if (!can) return null;
   return (
     <Card tone="neutral" title="⏸️ עיכוב דרגה" desc="חוסם קידום לתקופה. הורדה בדרגה נשארת מותרת. הוא מקבל הודעה פרטית עם הסיבה.">
       <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post("/admin/rankholds", { discordId: p.discordId, reason, ...d }), "הקידום עוכב ונשלחה לו הודעה פרטית.")) setReason(""); }}>
@@ -181,16 +188,17 @@ function HoldCard({ p }: { p: StaffProfile }) {
 
 function AbsenceCard({ p }: { p: StaffProfile }) {
   const act = useAction();
+  const can = useCan()("absences");
   const [form, setForm] = useState({ from: isoDay(), to: isoDay(), reason: "" });
   const now = new Date();
   const current = p.absences.leaves.find((l) => new Date(l.fromDate) <= now);
   return (
-    <Card tone="info" title="🗓️ היעדרויות" actions={current && <button className="btn small" onClick={() => void act(() => post(`/admin/absences/${p.discordId}/end`), "ההיעדרות הסתיימה, והסטטוס חזר לפעיל.")}>סיום ההיעדרות הנוכחית</button>}>
+    <Card tone="info" title="🗓️ היעדרויות" actions={can && current && <button className="btn small" onClick={() => void act(() => post(`/admin/absences/${p.discordId}/end`), "ההיעדרות הסתיימה, והסטטוס חזר לפעיל.")}>סיום ההיעדרות הנוכחית</button>}>
       {p.absences.leaves.length ? (
         <ul className="rows">{p.absences.leaves.map((l, i) => <li className="row" key={i}><div className="grow"><div className="title">{day(l.fromDate)} עד {day(l.toDate)}</div>{l.reason && <div className="meta">{l.reason}</div>}</div></li>)}</ul>
       ) : <Empty>אין היעדרויות קרובות.</Empty>}
       {p.absences.pending.length > 0 && <p className="hint">יש לו {p.absences.pending.length} בקשות שממתינות לאישור בעמוד ההיעדרויות.</p>}
-      <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post("/admin/absences", { discordId: p.discordId, ...form }), "ההיעדרות נרשמה.")) setForm({ from: isoDay(), to: isoDay(), reason: "" }); }}>
+      {can && <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post("/admin/absences", { discordId: p.discordId, ...form }), "ההיעדרות נרשמה.")) setForm({ from: isoDay(), to: isoDay(), reason: "" }); }}>
         <h3 className="card-title">רישום היעדרות</h3>
         <div className="inline">
           <label className="lbl">מתאריך<input type="date" required value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} /></label>
@@ -198,27 +206,29 @@ function AbsenceCard({ p }: { p: StaffProfile }) {
         </div>
         <input placeholder="סיבה (לא חובה)" maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
         <div className="btns"><button className="btn">רישום היעדרות</button></div>
-      </form>
+      </form>}
     </Card>
   );
 }
 
 function NotesCard({ p }: { p: StaffProfile }) {
   const act = useAction();
+  const can = useCan()("staff.edit");
   const [text, setText] = useState("");
   return (
     <Card tone="neutral" title="📝 הערות הנהלה" desc="רק ההנהלה רואה אותן.">
       {p.notes.length ? <ul className="rows">{p.notes.map((n, i) => <li className="row" key={i}><div className="grow"><div>{n.text}</div><div className="meta">{day(n.createdAt)}</div></div></li>)}</ul> : <Empty>אין הערות.</Empty>}
-      <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post(`/admin/staff/${p.discordId}/notes`, { text }), "ההערה נשמרה.")) setText(""); }}>
+      {can && <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post(`/admin/staff/${p.discordId}/notes`, { text }), "ההערה נשמרה.")) setText(""); }}>
         <textarea placeholder="הערה חדשה" required maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
         <div className="btns"><button className="btn small">שמירת הערה</button></div>
-      </form>
+      </form>}
     </Card>
   );
 }
 
 function DangerZone({ p }: { p: StaffProfile }) {
   const act = useAction();
+  const canBlock = useCan()("blacklist");
   const [open, setOpen] = useState(false);
   const [block, setBlock] = useState(false);
   const [d, setD] = useState<DurationValue>({ duration: "month" });
@@ -229,7 +239,7 @@ function DangerZone({ p }: { p: StaffProfile }) {
         reasonLabel={block ? "סיבת החסימה" : undefined}
         body={
           <div className="form">
-            <label className="check"><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} /> גם לחסום אותו מחזרה לצוות (רשימה שחורה)</label>
+            {canBlock && <label className="check"><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} /> גם לחסום אותו מחזרה לצוות (רשימה שחורה)</label>}
             {block && <DurationPicker value={d} onChange={setD} />}
           </div>
         }

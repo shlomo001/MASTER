@@ -4,28 +4,29 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, daysLeft } from "../../lib/format";
 import type { RankHoldRow } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, MemberSelect, PageHead, useAction, type DurationValue } from "../../ui";
+import { Card, ConfirmDialog, DurationPicker, Empty, MemberSelect, PageHead, useAction, type DurationValue, useCan } from "../../ui";
 
 /** עיכובי דרגה: טבלת המעוכבים עם זמנים, עיכוב חדש והסרה גם לפני הזמן. */
 export function RankHoldsPage() {
   const q = useQuery({ queryKey: ["rankholds"], queryFn: () => api<RankHoldRow[]>("/admin/rankholds") });
   const act = useAction();
+  const can = useCan()("rankhold");
   const [lift, setLift] = useState<RankHoldRow | null>(null);
   return (
     <>
       <PageHead title="עיכובי דרגה" sub="בזמן עיכוב אין קידום. הורדה בדרגה נשארת מותרת." />
-      <AddHold />
+      {can && <AddHold />}
       <Card className="mt" tone="warning" title={`⏸️ מעוכבים${q.data ? ` (${q.data.length})` : ""}`}>
         {q.data?.length ? (
           <ul className="rows">
             {q.data.map((h) => (
-              <li className="row" key={h.id}>
+              <li className="row row-link" key={h.id}>
                 <div className="grow">
-                  <div className="title">#{h.number} · <Link to={`/admin/staff/${h.discordId}`}>{h.niceName}</Link> <span className="meta">· {h.rankName}</span></div>
+                  <div className="title">#{h.number} · <Link className="stretch" to={`/admin/staff/${h.discordId}`}>{h.niceName}</Link> <span className="meta">· {h.rankName}</span></div>
                   <div className="meta">{h.reason}</div>
                   <div className="meta">{h.expiresAt ? <>עד {day(h.expiresAt)} · {daysLeft(h.daysLeft)}</> : "לתמיד"} · מאז {day(h.createdAt)}</div>
                 </div>
-                <button className="btn small" onClick={() => setLift(h)}>הסרת העיכוב</button>
+                {can && <button className="btn small" onClick={() => setLift(h)}>הסרת העיכוב</button>}
               </li>
             ))}
           </ul>

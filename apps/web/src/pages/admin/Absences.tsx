@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, isoDay, relative } from "../../lib/format";
-import { Card, ConfirmDialog, Empty, MemberSelect, PageHead, useAction } from "../../ui";
+import { Card, ConfirmDialog, Empty, MemberSelect, PageHead, useAction, useCan } from "../../ui";
 
 type Who = { discordId: string; niceName: string; rankName: string };
 export interface AbsencesData {
@@ -15,6 +15,7 @@ export interface AbsencesData {
 export function AbsencesPage() {
   const q = useQuery({ queryKey: ["absences"], queryFn: () => api<AbsencesData>("/admin/absences") });
   const act = useAction();
+  const can = useCan()("absences");
   const [deny, setDeny] = useState<{ id: string; number: number } | null>(null);
   const d = q.data;
   return (
@@ -25,15 +26,15 @@ export function AbsencesPage() {
         {d?.pending.length ? (
           <ul className="rows">
             {d.pending.map((r) => (
-              <li className="row" key={r.id}>
+              <li className="row row-link" key={r.id}>
                 <div className="grow">
-                  <div className="title">#{r.number} · <Link to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <span className="meta">· {r.rankName}</span></div>
+                  <div className="title">#{r.number} · <Link className="stretch" to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <span className="meta">· {r.rankName}</span></div>
                   <div className="meta">{day(r.fromDate)} עד {day(r.toDate)} · {r.reason}</div>
                   <div className="meta">נשלחה {relative(r.createdAt)}</div>
                 </div>
                 <div className="btns">
-                  <button className="btn small primary" onClick={() => void act(() => post(`/admin/absence-requests/${r.id}/decide`, { approve: true }), `בקשה #${r.number} אושרה.`)}>אישור</button>
-                  <button className="btn small danger" onClick={() => setDeny(r)}>דחייה</button>
+                  {can && <><button className="btn small primary" onClick={() => void act(() => post(`/admin/absence-requests/${r.id}/decide`, { approve: true }), `בקשה #${r.number} אושרה.`)}>אישור</button>
+                  <button className="btn small danger" onClick={() => setDeny(r)}>דחייה</button></>}
                 </div>
               </li>
             ))}
@@ -46,12 +47,12 @@ export function AbsencesPage() {
           {d?.current.length ? (
             <ul className="rows">
               {d.current.map((l) => (
-                <li className="row" key={l.discordId + l.fromDate}>
+                <li className="row row-link" key={l.discordId + l.fromDate}>
                   <div className="grow">
                     <Link className="title" to={`/admin/staff/${l.discordId}`}>{l.niceName}</Link>
                     <div className="meta">עד {day(l.toDate)}{l.reason ? ` · ${l.reason}` : ""}</div>
                   </div>
-                  <button className="btn small" onClick={() => void act(() => post(`/admin/absences/${l.discordId}/end`), `ההיעדרות של ${l.niceName} הסתיימה.`)}>סיום מוקדם</button>
+                  {can && <button className="btn small" onClick={() => void act(() => post(`/admin/absences/${l.discordId}/end`), `ההיעדרות של ${l.niceName} הסתיימה.`)}>סיום מוקדם</button>}
                 </li>
               ))}
             </ul>
@@ -61,7 +62,7 @@ export function AbsencesPage() {
           {d?.upcoming.length ? (
             <ul className="rows">
               {d.upcoming.map((l) => (
-                <li className="row" key={l.discordId + l.fromDate}>
+                <li className="row row-link" key={l.discordId + l.fromDate}>
                   <div className="grow">
                     <Link className="title" to={`/admin/staff/${l.discordId}`}>{l.niceName}</Link>
                     <div className="meta">{day(l.fromDate)} עד {day(l.toDate)}{l.reason ? ` · ${l.reason}` : ""}</div>
@@ -73,7 +74,7 @@ export function AbsencesPage() {
         </Card>
       </div>
 
-      <AddAbsence />
+      {can && <AddAbsence />}
 
       <ConfirmDialog open={!!deny} tone="danger" title={`דחיית בקשה #${deny?.number ?? ""}`} confirm="דחיית הבקשה"
         reasonLabel="סיבה (לא חובה, תישלח למבקש)" onClose={() => setDeny(null)}
@@ -84,6 +85,7 @@ export function AbsencesPage() {
 
 function AddAbsence() {
   const act = useAction();
+  const can = useCan()("absences");
   const [form, setForm] = useState({ discordId: "", from: isoDay(), to: isoDay(), reason: "" });
   return (
     <Card className="mt" tone="gold" title="רישום היעדרות ישיר" desc="בלי בקשה, למשל כשמישהו ביקש בעל פה.">
