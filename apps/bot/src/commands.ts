@@ -14,7 +14,7 @@ import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
-import { canManage } from "./access.js";
+import { can, canManage, commandPerm } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
 import { reconcileRank } from "./reconcile.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
@@ -162,13 +162,13 @@ export async function registerCommands(): Promise<number> {
   return body.length;
 }
 
-const isManager = canManage;
-
 export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordGateway) {
   const member = i.member as GuildMember | null;
-  const openToStaff = i.commandName === "leave" && i.options.getSubcommand(false) === "request";
-  if (!openToStaff && !isManager(member)) {
-    return i.reply(withBrandFiles({ embeds: [replyEmbed("permission", "❌ הפקודות האלה זמינות רק לבעלי רול הניהול של הבוט.")], flags: MessageFlags.Ephemeral }));
+  // כל פקודה לפי מטריצת ההרשאות (/leave request פתוח לכל חבר צוות)
+  const need = commandPerm(i.commandName, i.options.getSubcommand(false));
+  const blockToo = i.commandName === "staff" && i.options.getSubcommand(false) === "remove" && !!i.options.getString("blacklist");
+  if ((need && !(await can(member, need))) || (blockToo && !(await can(member, "blacklist")))) {
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("permission", "❌ אין לך הרשאה לפקודה הזו.")], flags: MessageFlags.Ephemeral }));
   }
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   await i.deferReply({ flags: MessageFlags.Ephemeral });
@@ -684,7 +684,7 @@ export function helpCmd(): Reply {
 
 /** רשימה נפתחת: האזהרות הפעילות של המשתמש שנבחר ב-/warn remove. */
 export async function handleAutocomplete(i: AutocompleteInteraction) {
-  if (!isManager(i.member as GuildMember | null)) return i.respond([]);
+  if (!(await canManage(i.member as GuildMember | null))) return i.respond([]);
   if (await holdsAutocomplete(i)) return;
   if (i.commandName !== "warn" || i.options.getSubcommand(false) !== "remove") return i.respond([]);
   const userId = i.options.get("user")?.value as string | undefined;

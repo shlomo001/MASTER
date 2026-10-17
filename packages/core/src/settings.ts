@@ -1,4 +1,5 @@
 import { prisma } from "@ng/db";
+import type { PermMatrix } from "./perms.js";
 
 export interface Settings {
   /** ימים עד תפוגה לפי סוג אזהרה, null = ללא תפוגה */
@@ -33,6 +34,12 @@ export interface Settings {
   activityChannelId: string | null;
   /** רול שמתויג בכל מה שמחכה להחלטת הנהלה (בקשות היעדרות, החלטה על חדר). null = בלי תיוג */
   approvalRoleId: string | null;
+  /** ערוץ החריגים: רשימה שחורה, עיכובי דרגה וקידום מוקדם, בנוסף ללוג הרגיל */
+  exceptionsChannelId: string | null;
+  /** הרול שמתויג בערוץ החריגים */
+  exceptionsRoleId: string | null;
+  /** מטריצת ההרשאות (פעולה ← רולים). מפתח חסר = ברירת המחדל, ראו perms.ts */
+  permissions: PermMatrix;
   /** אחוז משולב: מעל active = פעיל, מעל partial = פעיל חלקית */
   activityThresholds: { active: number; partial: number };
   /** ערוצי לוג לפי נושא */
@@ -60,6 +67,9 @@ export const DEFAULT_SETTINGS: Settings = {
   staffBaseRoleIds: [],
   activityChannelId: null,
   approvalRoleId: null,
+  exceptionsChannelId: null,
+  exceptionsRoleId: null,
+  permissions: {},
   activityThresholds: { active: 100, partial: 70 },
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
 };

@@ -1,14 +1,16 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ng/db";
-import { addStaff, createSession, leaveRange, removeStaff, requestLeave, seedRanks, type Actor } from "@ng/core";
+import { addStaff, createSession, leaveRange, removeStaff, requestLeave, seedRanks, updateSettings, type Actor } from "@ng/core";
 import { createApp } from "../src/app.js";
 import type { DiscordApi } from "../src/discord.js";
 
 const ORIGIN = "https://ng-staff-manager.netlify.app";
 const MGR = "999999999999999999";
-const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005", mgr2: "100000000000000006" };
+const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005", mgr2: "100000000000000006", sup: "100000000000000007" };
+/** רול נוסף לבדיקת מטריצת ההרשאות */
+const SUP = "888888888888888888";
 /** מי בשרת ועם אילו רולים */
-const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.mgr2]: [MGR], [id.me]: [], [id.other]: [], [id.outsider]: [] };
+const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.mgr2]: [MGR], [id.sup]: [SUP], [id.me]: [], [id.other]: [], [id.outsider]: [] };
 
 const discord: DiscordApi = {
   login: vi.fn(async () => ({ id: id.me, name: "Me", avatar: null })),
@@ -58,20 +60,20 @@ describe("login and roles", () => {
   });
 
   it("roles are checked again on every page load and every action (not only at login)", async () => {
-    const cookie = await as(id.boss);
+    const cookie = await as(id.mgr2); // לא הבעלים: לבעלים יש תמיד הכול
     expect(await (await get("/me", cookie)).json()).toMatchObject({ role: "manager" });
     expect((await get("/admin/staff", cookie)).status).toBe(200);
-    inGuild[id.boss] = []; // הורידו לו את רול ההנהלה בדיסקורד
+    inGuild[id.mgr2] = []; // הורידו לו את רול ההנהלה בדיסקורד
     try {
       // רענון הדף: מיד בלי הנהלה
       expect(await (await get("/me", cookie)).json()).toMatchObject({ role: "none" });
-      inGuild[id.boss] = [MGR];
+      inGuild[id.mgr2] = [MGR];
       await get("/me", cookie);
-      inGuild[id.boss] = [];
+      inGuild[id.mgr2] = [];
       // פעולה: נבדק מחדש גם בלי רענון
       expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, cookie)).status).toBe(403);
     } finally {
-      inGuild[id.boss] = [MGR];
+      inGuild[id.mgr2] = [MGR];
       await get("/me", cookie); // הרול חזר: רענון הדף מחזיר את ההנהלה מיד
     }
   });
@@ -186,6 +188,62 @@ describe("login and roles", () => {
     const cookie = await as(id.me);
     await post("/auth/logout", {}, cookie);
     expect((await get("/me", cookie)).status).toBe(401);
+  });
+});
+
+describe("permission matrix", () => {
+  const patch = (path: string, data: unknown, cookie: string) => app.request(`/api${path}`, {
+    method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify(data),
+  });
+
+  it("default: the management role can do everything except owner-only areas", async () => {
+    const me = await (await get("/me", await as(id.mgr2))).json() as { perms: string[] };
+    expect(me.perms).toEqual(expect.arrayContaining(["view", "warnings", "blacklist", "absences", "message"]));
+    expect(me.perms).not.toContain("settings");
+  });
+
+  it("a role given only some actions gets exactly those (server enforced)", async () => {
+    await updateSettings({ permissions: { view: [MGR, SUP], warnings: [SUP] } });
+    try {
+      const sup = await as(id.sup);
+      expect(await (await get("/me", sup)).json()).toMatchObject({ role: "manager" });
+      expect((await get("/admin/staff", sup)).status).toBe(200);
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, sup)).status).toBe(201);
+      expect((await get("/admin/blacklist", sup)).status).toBe(403);
+      expect((await post(`/admin/staff/${id.me}/remove`, {}, sup)).status).toBe(403);
+      // רול הניהול איבד את האזהרות, כי המפתח הוגדר בלעדיו
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.mgr2))).status).toBe(403);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], warnings: [MGR] } });
+    }
+  });
+
+  it("removal with a blacklist needs the blacklist permission too", async () => {
+    await updateSettings({ permissions: { view: [SUP], "staff.remove": [SUP], blacklist: [] } });
+    try {
+      const res = await post(`/admin/staff/${id.me}/remove`, { blacklist: { duration: "week" } }, await as(id.sup));
+      expect(res.status).toBe(403);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], "staff.remove": [MGR], blacklist: [MGR] } });
+    }
+  });
+
+  it("only the owner can read or change the matrix, even a role allowed to change settings", async () => {
+    await updateSettings({ permissions: { view: [MGR], settings: [MGR] } });
+    try {
+      expect((await get("/admin/permissions", await as(id.mgr2))).status).toBe(403);
+      expect((await patch("/admin/config/settings", { permissions: { warnings: [MGR] } }, await as(id.mgr2))).status).toBe(403);
+      const owner = await as(id.boss);
+      const res = await get("/admin/permissions", owner);
+      expect(res.status).toBe(200);
+      expect((await res.json() as { keys: { key: string }[] }).keys.map((k) => k.key)).toContain("blacklist");
+      expect((await app.request("/api/admin/permissions", {
+        method: "PUT", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie: owner },
+        body: JSON.stringify({ matrix: { warnings: [SUP] } }),
+      })).status).toBe(200);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], settings: [], warnings: [MGR] } });
+    }
   });
 });
 

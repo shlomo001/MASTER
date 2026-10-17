@@ -7,6 +7,7 @@ import {
   leaseHolder, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, listStaff, LOG_KINDS, NgError, notifyRankChange,
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
+  OWNER_ONLY_BY_DEFAULT, PERM_KEYS, PERM_LABELS, type PermMatrix,
 } from "@ng/core";
 import type { Deps } from "./app.js";
 import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
@@ -70,6 +71,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const b = await body(c, z.object({ blacklist: durationSchema.extend({ reason: z.string().max(300).optional() }).optional() }));
     const id = c.req.param("id");
     const actor = c.get("actor");
+    // הסרה עם חסימה: צריך גם את הרשאת הרשימה השחורה
+    if (b.blacklist && !c.get("perms").has("blacklist")) throw new NgError("אין לך הרשאה לחסום ברשימה השחורה", "FORBIDDEN");
     let blocked = b.blacklist ? await activeBlacklist(id) : null;
     if (b.blacklist && !blocked) {
       const name = (await prisma.staffMember.findUnique({ where: { discordId: id } }))?.niceName;
@@ -271,7 +274,28 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     activityThresholds: z.object({ active: z.number().int().min(1).max(100), partial: z.number().int().min(0).max(100) }).partial(),
   }).partial().strict();
 
+  // ---------- מטריצת ההרשאות (רק לבעלים, נאכף ב-routePerms) ----------
+
+  app.get("/admin/permissions", async (c) => {
+    const s = await getSettings();
+    return c.json({
+      keys: PERM_KEYS.map((key) => ({ key, label: PERM_LABELS[key], ownerOnlyByDefault: OWNER_ONLY_BY_DEFAULT.includes(key) })),
+      matrix: s.permissions,
+      managerRoleId: s.managerRoleId,
+    });
+  });
+
+  app.put("/admin/permissions", async (c) => {
+    const b = await body(c, z.object({ matrix: z.record(z.enum(PERM_KEYS), z.array(snowflake).max(25)) }));
+    await updateSettings({ permissions: b.matrix as PermMatrix });
+    await audit(c.get("actor"), "config.permissions", undefined, b.matrix);
+    return c.json({ ok: true });
+  });
+
   app.patch("/admin/config/settings", async (c) => {
+    // מטריצת ההרשאות נערכת רק בעמוד ההרשאות, ורק על ידי הבעלים
+    const raw = await c.req.raw.clone().json().catch(() => ({}));
+    if (raw && typeof raw === "object" && "permissions" in raw) throw new NgError("את ההרשאות עורכים רק בעמוד ההרשאות", "FORBIDDEN");
     const b = await body(c, settingsPatch);
     await updateSettings(b as Partial<Settings>);
     await audit(c.get("actor"), "config.settings", undefined, b);

@@ -1,17 +1,46 @@
 import type { GuildMember } from "discord.js";
+import { getSettings, permsFor, type PermKey } from "@ng/core";
 import { env } from "./env.js";
 
 /** הבעלים של המערכת (OWNER_IDS ב-.env). */
 export const isOwner = (userId: string) =>
   (process.env.OWNER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean).includes(userId);
 
-/**
- * מי משתמש בפקודות ובכפתורים של ההנהלה: מי שיש לו את רול הניהול של הבוט,
- * וגם הבעלים, כדי שאפשר יהיה להגדיר שרת חדש (במצב בדיקה) לפני שהרול נוצר.
- */
-export function canManage(m: GuildMember | null): boolean {
-  if (!m) return false;
-  if (isOwner(m.id)) return true;
-  const id = env.managerRoleId();
-  return !!id && m.roles.cache.has(id);
+/** ההרשאות של חבר בשרת לפי מטריצת ההרשאות (בלי הגדרה: רול הניהול. הבעלים: הכול). */
+async function permsOf(m: GuildMember | null): Promise<Set<PermKey>> {
+  if (!m) return new Set();
+  const { permissions } = await getSettings();
+  return permsFor([...m.roles.cache.keys()], isOwner(m.id), permissions, env.managerRoleId() || null);
+}
+
+/** מורשה לפעולה מסוימת. */
+export async function can(m: GuildMember | null, key: PermKey): Promise<boolean> {
+  return (await permsOf(m)).has(key);
+}
+
+/** מורשה לפחות לצפייה באזור ההנהלה (למשל לרשימות שנפתחות בפקודות). */
+export async function canManage(m: GuildMember | null): Promise<boolean> {
+  return can(m, "view");
+}
+
+/** איזו הרשאה צריך לכל פקודה. null = פתוח לכל חבר צוות (/leave request). */
+export function commandPerm(command: string, sub: string | null): PermKey | null {
+  const key = sub ? `${command}.${sub}` : command;
+  switch (key) {
+    case "leave.request": return null;
+    case "staff.add": return "staff.add";
+    case "staff.setrank": return "staff.rank";
+    case "staff.name": case "staff.activity": case "staff.notslot": case "staff.note": return "staff.edit";
+    case "staff.remove": return "staff.remove";
+    case "warn.give": case "warn.remove": return "warnings";
+    case "leave.add": case "leave.end": case "leave.panel": return "absences";
+    case "blacklist.add": case "blacklist.remove": case "blacklist.list": case "blacklist.check": return "blacklist";
+    case "rankhold.add": case "rankhold.remove": return "rankhold";
+    case "activity.import": return "activity";
+    case "config.show": return "view";
+    case "sync": return "maintenance";
+    case "status": return "system";
+  }
+  // שאר ההגדרות דורשות הרשאת הגדרות; כל השאר (רשימות, מעקב, דוח, עזרה) הוא צפייה
+  return command === "config" ? "settings" : "view";
 }

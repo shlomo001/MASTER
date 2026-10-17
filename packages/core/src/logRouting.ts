@@ -39,3 +39,12 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   }
   return "maintenance";
 }
+
+/** פעולות שנשלחות גם לערוץ החריגים (עם תיוג): רשימה שחורה, עיכובי דרגה, וקידום לפני זמן המינימום */
+const EXCEPTION_ACTIONS = new Set(["blacklist.add", "blacklist.lift", "blacklist.expire", "rankhold.add", "rankhold.lift", "rankhold.expire"]);
+
+export function isException(row: AuditRow): boolean {
+  if (EXCEPTION_ACTIONS.has(row.action)) return true;
+  const p = (row.payload ?? {}) as Record<string, unknown>;
+  return row.action === "staff.setrank" && !!p.early;
+}
