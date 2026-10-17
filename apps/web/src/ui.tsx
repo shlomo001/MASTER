@@ -1,8 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "./lib/api";
 import { day, relative } from "./lib/format";
-import type { Duration, Notice, StaffRow, Tone } from "./lib/types";
+import type { Duration, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
+
+/** המחובר והרשאותיו, לכל העמודים */
+export const MeContext = createContext<Me | null>(null);
+
+/** האם מותר למחובר לבצע פעולה (מסתיר כפתורים; השרת אוכף בכל מקרה). */
+export function useCan(): (key: Perm) => boolean {
+  const me = useContext(MeContext);
+  return (key) => !!me && (me.owner || me.perms.includes(key));
+}
 
 /** כרטיס בשפה של הבוט: פס צבע לפי סטטוס, כותרת, תיאור ושדות. */
 export function Card(props: { tone?: Tone | "gold"; title?: ReactNode; actions?: ReactNode; desc?: ReactNode; children?: ReactNode; className?: string }) {
@@ -89,7 +99,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // ---------- חלון אישור (עם שדה סיבה אם צריך) ----------
 
 export function ConfirmDialog(props: {
-  open: boolean; tone?: Tone; title: string; body?: ReactNode; confirm: string; reasonLabel?: string; reasonRequired?: boolean;
+  open: boolean; tone?: Tone; title: string; body?: ReactNode; confirm: string; reasonLabel?: string; reasonRequired?: boolean; reasonMax?: number;
   onConfirm: (reason: string) => Promise<unknown> | void; onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -110,7 +120,7 @@ export function ConfirmDialog(props: {
         {props.body}
         {props.reasonLabel && (
           <label className="lbl">{props.reasonLabel}
-            <textarea value={reason} onChange={(e) => setReason(e.target.value)} required={props.reasonRequired} maxLength={300} />
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} required={props.reasonRequired} maxLength={props.reasonMax ?? 300} />
           </label>
         )}
         <div className="btns">
@@ -159,11 +169,11 @@ export function useStaff() {
   return useQuery({ queryKey: ["staff", {}], queryFn: () => api<StaffRow[]>("/admin/staff") });
 }
 
-export function MemberSelect({ value, onChange, required }: { value: string; onChange: (id: string) => void; required?: boolean }) {
+export function MemberSelect({ value, onChange, required, placeholder = "בחר חבר צוות" }: { value: string; onChange: (id: string) => void; required?: boolean; placeholder?: string }) {
   const staff = useStaff();
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} required={required}>
-      <option value="">בחר חבר צוות</option>
+      <option value="">{placeholder}</option>
       {staff.data?.map((m) => <option key={m.discordId} value={m.discordId}>{m.niceName} · {m.rankName}</option>)}
     </select>
   );
@@ -189,5 +199,71 @@ export function useAction() {
       toast("danger", errText(e));
       return false;
     }
+  };
+}
+
+/** חיפוש חבר צוות לפי שם או Discord ID, מכל עמוד הנהלה. חיצים ו-Enter לבחירה */
+export function StaffSearch() {
+  const staff = useStaff();
+  const nav = useNavigate();
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState(0);
+  const term = q.trim().toLowerCase();
+  const results = term
+    ? (staff.data ?? []).filter((m) => m.niceName.toLowerCase().includes(term) || m.discordId.includes(term)).slice(0, 8)
+    : [];
+  const go = (id: string) => { setQ(""); setOpen(false); nav(`/admin/staff/${id}`); };
+  return (
+    <div className="search" role="search">
+      <input type="search" value={q} placeholder="🔎 חיפוש חבר צוות לפי שם או ID" aria-label="חיפוש חבר צוות"
+        aria-expanded={open && results.length > 0} aria-controls="staff-search-results"
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setPick(0); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); setPick(Math.min(pick + 1, results.length - 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setPick(Math.max(pick - 1, 0)); }
+          else if (e.key === "Enter" && results[pick]) { e.preventDefault(); go(results[pick]!.discordId); }
+          else if (e.key === "Escape") setOpen(false);
+        }} />
+      {open && term && (
+        <ul className="search-results" id="staff-search-results" role="listbox">
+          {results.length ? results.map((m, k) => (
+            <li key={m.discordId} role="option" aria-selected={k === pick} className={k === pick ? "active" : ""}
+              onMouseDown={(e) => { e.preventDefault(); go(m.discordId); }} onMouseEnter={() => setPick(k)}>
+              <strong>{m.niceName}</strong> <span className="meta">{m.rankName}{m.onLeave ? " · בהיעדרות" : ""}{m.held ? " · מעוכב" : ""}</span>
+            </li>
+          )) : <li className="empty">לא נמצא חבר צוות בשם הזה</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** הורדת קובץ לאקסל (CSV). מוצג רק למי שמורשה לייצא */
+export function ExportButton({ kind, label = "הורדה לאקסל" }: { kind: "staff" | "warnings" | "activity" | "log"; label?: string }) {
+  const can = useCan();
+  if (!can("export") || (kind === "log" && !can("log"))) return null;
+  return <a className="btn small" href={`/api/admin/export/${kind}`} download>⬇️ {label}</a>;
+}
+
+/**
+ * פעולה על כמה חברי צוות: כל אחד בנפרד, עם אותם כללים כמו פעולה בודדת.
+ * בסוף הודעה אחת: כמה הצליחו, ומי לא ולמה. מחזיר את מי שנכשל.
+ */
+export function useBulk() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return async (people: { id: string; name: string }[], fn: (id: string) => Promise<unknown>, ok: (n: number) => string) => {
+    const failed: string[] = [];
+    for (const p of people) {
+      try { await fn(p.id); } catch (e) { failed.push(`${p.name}: ${errText(e)}`); }
+    }
+    const done = people.length - failed.length;
+    if (done) toast("success", ok(done));
+    if (failed.length) toast("danger", `לא בוצע עבור ${failed.length}: ${failed.join(" · ")}`);
+    await qc.invalidateQueries();
+    return failed;
   };
 }

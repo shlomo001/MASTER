@@ -90,7 +90,11 @@ export async function setRank(
   await prisma.rankHistory.create({
     data: { staffId: member.id, fromRank: member.rankKey, toRank: rankKey, changedAt: at, by: actor.id, source: actor.source },
   });
-  await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey });
+  // קידום לפני זמן המינימום בדרגה הקודמת: מסומן, ונשלח גם לערוץ החריגים
+  const daysInRank = Math.floor((+at - +member.rankSince) / 86_400_000);
+  const early = rank.level > member.rank.level && daysInRank < member.rank.minDaysForPromo
+    ? { early: { daysInRank, minDays: member.rank.minDaysForPromo } } : {};
+  await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey, ...early });
   const sync = gw ? await gw.syncMember(discordId) : undefined;
   return { member: updated, rank, from: member.rank, sync };
 }

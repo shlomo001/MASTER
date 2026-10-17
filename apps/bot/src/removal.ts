@@ -8,9 +8,12 @@ import { reportError } from "./errors.js";
  * רולים מנוהלים (בוסטר, אינטגרציות) דיסקורד לא מאפשר להוריד, אז הם נשארים עד ה-Kick.
  * מחזיר הערות על מה שנכשל (למשל אין הרשאה, או בעל השרת).
  */
+/** מי שיש לו רול מעל הבוט (הנהלה): לא נוגעים ברולים שלו ולא מוציאים אותו. זו לא שגיאה. */
+export const ABOVE_BOT = "יש לו רול מעל הבוט (הנהלה), ולכן הרולים שלו לא שונו והוא לא הוצא מהשרת";
+
 export async function expelMember(guild: Guild, memberId: string, reason: string): Promise<string[]> {
   const notes = await expelNow(guild, memberId, reason);
-  const real = notes.filter((n) => !n.startsWith("[dry-run]") && n !== "האדם כבר לא בשרת");
+  const real = notes.filter((n) => !n.startsWith("[dry-run]") && n !== "האדם כבר לא בשרת" && n !== ABOVE_BOT);
   if (real.length) await reportError(`הוצאה מהצוות <@${memberId}>`, real.join("\n"));
   return notes;
 }
@@ -21,6 +24,8 @@ async function expelNow(guild: Guild, memberId: string, reason: string): Promise
   const member = await guild.members.fetch(memberId).catch(() => null);
   if (!member) return ["האדם כבר לא בשרת"];
   if (member.id === guild.ownerId) return ["אי אפשר להעיף את בעל השרת"];
+  // הנהלה (רול מעל הבוט): דיסקורד ממילא לא מאפשר, אז לא מנסים ולא מדווחים שגיאה
+  if (!member.manageable) return [ABOVE_BOT];
 
   // השינוי הזה של הבוט, כדי שהאירוע guildMemberUpdate לא יטפל בהסרה פעם נוספת
   selfRoleChanges.mark(memberId);

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, SCORE } from "../../lib/format";
 import type { Warning } from "../../lib/types";
-import { Card, ConfirmDialog, Empty, PageHead, Tag, useAction } from "../../ui";
+import { Card, ConfirmDialog, Empty, ExportButton, PageHead, Tag, useAction, useCan } from "../../ui";
 
 interface Row { discordId: string; niceName: string; rankName: string; weight: number; score: number; warnings: Warning[] }
 
@@ -12,11 +12,12 @@ interface Row { discordId: string; niceName: string; rankName: string; weight: n
 export function WarningsPage() {
   const q = useQuery({ queryKey: ["warnings"], queryFn: () => api<Row[]>("/admin/warnings") });
   const act = useAction();
+  const can = useCan()("warnings");
   const [remove, setRemove] = useState<{ id: string; number: number } | null>(null);
   const total = q.data?.reduce((n, r) => n + r.warnings.length, 0) ?? 0;
   return (
     <>
-      <PageHead title="אזהרות" sub={q.data ? `${total} אזהרות פעילות אצל ${q.data.length} חברי צוות` : undefined} />
+      <PageHead title="אזהרות" sub={q.data ? `${total} אזהרות פעילות אצל ${q.data.length} חברי צוות` : undefined} actions={<ExportButton kind="warnings" label="כל האזהרות לאקסל" />} />
       {q.data?.length ? q.data.map((r) => (
         <Card key={r.discordId} tone={r.score >= 3 ? "danger" : "warning"}
           title={<Link to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link>}
@@ -29,7 +30,7 @@ export function WarningsPage() {
                   <div className="meta">{w.reason}</div>
                   <div className="meta">ניתנה {day(w.issuedAt)} · {w.expiresAt ? `בתוקף עד ${day(w.expiresAt)}` : "ללא תפוגה"}</div>
                 </div>
-                <button className="btn small" onClick={() => setRemove(w)}>הסרה</button>
+                {can && <button className="btn small" onClick={() => setRemove(w)}>הסרה</button>}
               </li>
             ))}
           </ul>

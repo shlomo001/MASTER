@@ -1,14 +1,16 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ng/db";
-import { addStaff, createSession, leaveRange, removeStaff, requestLeave, seedRanks, type Actor } from "@ng/core";
+import { addStaff, createSession, leaveRange, removeStaff, requestLeave, seedRanks, updateSettings, type Actor } from "@ng/core";
 import { createApp } from "../src/app.js";
 import type { DiscordApi } from "../src/discord.js";
 
 const ORIGIN = "https://ng-staff-manager.netlify.app";
 const MGR = "999999999999999999";
-const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005", mgr2: "100000000000000006" };
+const id = { boss: "100000000000000001", me: "100000000000000002", other: "100000000000000003", outsider: "100000000000000004", stranger: "100000000000000005", mgr2: "100000000000000006", sup: "100000000000000007" };
+/** רול נוסף לבדיקת מטריצת ההרשאות */
+const SUP = "888888888888888888";
 /** מי בשרת ועם אילו רולים */
-const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.mgr2]: [MGR], [id.me]: [], [id.other]: [], [id.outsider]: [] };
+const inGuild: Record<string, string[]> = { [id.boss]: [MGR], [id.mgr2]: [MGR], [id.sup]: [SUP], [id.me]: [], [id.other]: [], [id.outsider]: [] };
 
 const discord: DiscordApi = {
   login: vi.fn(async () => ({ id: id.me, name: "Me", avatar: null })),
@@ -34,7 +36,7 @@ const post = (path: string, data: unknown, cookie?: string, headers: Record<stri
 const queued = (kind: string) => prisma.pendingAction.findMany({ where: { kind } });
 
 async function reset() {
-  for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "blacklist", "staffMember", "setting"] as const) {
+  for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "reportArchive", "blacklist", "staffMember", "setting"] as const) {
     await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
   }
   await seedRanks();
@@ -58,20 +60,20 @@ describe("login and roles", () => {
   });
 
   it("roles are checked again on every page load and every action (not only at login)", async () => {
-    const cookie = await as(id.boss);
+    const cookie = await as(id.mgr2); // לא הבעלים: לבעלים יש תמיד הכול
     expect(await (await get("/me", cookie)).json()).toMatchObject({ role: "manager" });
     expect((await get("/admin/staff", cookie)).status).toBe(200);
-    inGuild[id.boss] = []; // הורידו לו את רול ההנהלה בדיסקורד
+    inGuild[id.mgr2] = []; // הורידו לו את רול ההנהלה בדיסקורד
     try {
       // רענון הדף: מיד בלי הנהלה
       expect(await (await get("/me", cookie)).json()).toMatchObject({ role: "none" });
-      inGuild[id.boss] = [MGR];
+      inGuild[id.mgr2] = [MGR];
       await get("/me", cookie);
-      inGuild[id.boss] = [];
+      inGuild[id.mgr2] = [];
       // פעולה: נבדק מחדש גם בלי רענון
       expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, cookie)).status).toBe(403);
     } finally {
-      inGuild[id.boss] = [MGR];
+      inGuild[id.mgr2] = [MGR];
       await get("/me", cookie); // הרול חזר: רענון הדף מחזיר את ההנהלה מיד
     }
   });
@@ -86,6 +88,9 @@ describe("login and roles", () => {
       expect((await get(path, owner)).status, path).toBe(200);
     }
     expect((await post("/admin/sync", {}, manager)).status).toBe(403);
+    // סנכרון ידני מהאתר: הבוט גם מעדכן דרגה לפי דיסקורד
+    expect((await post("/admin/sync", {}, owner)).status).toBe(202);
+    expect((await queued("sync_member")).every((q) => (q.payload as { reconcile?: boolean }).reconcile === true)).toBe(true);
     expect((await post("/admin/report/send", {}, manager)).status).toBe(403);
     const patchSettings = (cookie: string) => app.request("/api/admin/config/settings", {
       method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify({}),
@@ -186,6 +191,62 @@ describe("login and roles", () => {
   });
 });
 
+describe("permission matrix", () => {
+  const patch = (path: string, data: unknown, cookie: string) => app.request(`/api${path}`, {
+    method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify(data),
+  });
+
+  it("default: the management role can do everything except owner-only areas", async () => {
+    const me = await (await get("/me", await as(id.mgr2))).json() as { perms: string[] };
+    expect(me.perms).toEqual(expect.arrayContaining(["view", "warnings", "blacklist", "absences", "message"]));
+    expect(me.perms).not.toContain("settings");
+  });
+
+  it("a role given only some actions gets exactly those (server enforced)", async () => {
+    await updateSettings({ permissions: { view: [MGR, SUP], warnings: [SUP] } });
+    try {
+      const sup = await as(id.sup);
+      expect(await (await get("/me", sup)).json()).toMatchObject({ role: "manager" });
+      expect((await get("/admin/staff", sup)).status).toBe(200);
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, sup)).status).toBe(201);
+      expect((await get("/admin/blacklist", sup)).status).toBe(403);
+      expect((await post(`/admin/staff/${id.me}/remove`, {}, sup)).status).toBe(403);
+      // רול הניהול איבד את האזהרות, כי המפתח הוגדר בלעדיו
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.mgr2))).status).toBe(403);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], warnings: [MGR] } });
+    }
+  });
+
+  it("removal with a blacklist needs the blacklist permission too", async () => {
+    await updateSettings({ permissions: { view: [SUP], "staff.remove": [SUP], blacklist: [] } });
+    try {
+      const res = await post(`/admin/staff/${id.me}/remove`, { blacklist: { duration: "week" } }, await as(id.sup));
+      expect(res.status).toBe(403);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], "staff.remove": [MGR], blacklist: [MGR] } });
+    }
+  });
+
+  it("only the owner can read or change the matrix, even a role allowed to change settings", async () => {
+    await updateSettings({ permissions: { view: [MGR], settings: [MGR] } });
+    try {
+      expect((await get("/admin/permissions", await as(id.mgr2))).status).toBe(403);
+      expect((await patch("/admin/config/settings", { permissions: { warnings: [MGR] } }, await as(id.mgr2))).status).toBe(403);
+      const owner = await as(id.boss);
+      const res = await get("/admin/permissions", owner);
+      expect(res.status).toBe(200);
+      expect((await res.json() as { keys: { key: string }[] }).keys.map((k) => k.key)).toContain("blacklist");
+      expect((await app.request("/api/admin/permissions", {
+        method: "PUT", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie: owner },
+        body: JSON.stringify({ matrix: { warnings: [SUP] } }),
+      })).status).toBe(200);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], settings: [], warnings: [MGR] } });
+    }
+  });
+});
+
 describe("protection from requests made by other sites (CSRF)", () => {
   it("a change without the site's header, or from another origin, is refused", async () => {
     const cookie = await as(id.me);
@@ -279,5 +340,97 @@ describe("management actions go through the same rules and reach Discord via the
     const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.boss));
     expect(res.status).toBe(403);
     expect((await res.json() as { error: string }).error).toContain("הרשאה");
+  });
+});
+
+describe("phase 2 and 3: action log, direct message, report archive, charts, export", () => {
+  const onlySup = (perms: Record<string, string[]>) => updateSettings({ permissions: { view: [MGR, SUP], ...perms } });
+
+  it("action log: who did what to whom, with names, newest first, filtered by member", async () => {
+    const boss = await as(id.boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור" }, boss);
+    await post(`/admin/staff/${id.other}/notes`, { text: "הערה" }, boss);
+    const res = await get(`/admin/log?member=${id.me}`, boss);
+    expect(res.status).toBe(200);
+    const log = await res.json() as { rows: { title: string; target: { id: string; name: string } | null; actor: { id: string }; source: string }[]; next: string | null };
+    expect(log.rows[0]).toMatchObject({ title: expect.stringContaining("אזהרה"), target: { id: id.me, name: "Me" }, actor: { id: id.boss }, source: "WEB" });
+    expect(log.rows.every((r) => r.target?.id === id.me || r.actor.id === id.me)).toBe(true);
+    // סינון לפי סוג
+    const warns = await (await get("/admin/log?group=warn", boss)).json() as { rows: { title: string }[] };
+    expect(warns.rows.length).toBe(1);
+  });
+
+  it("action log pages with 'before'", async () => {
+    const sys: Actor = { id: "system", source: "SYSTEM" };
+    for (let k = 0; k < 5; k++) await prisma.auditLog.create({ data: { actor: sys.id, source: "SYSTEM", action: "cmd.sync", createdAt: new Date(Date.UTC(2026, 0, 1 + k)) } });
+    const boss = await as(id.boss);
+    const first = await (await get("/admin/log?group=system&limit=3", boss)).json() as { rows: { at: string }[]; next: string | null };
+    expect(first.rows.length).toBe(3);
+    expect(first.next).toBe(first.rows[2]!.at);
+    const second = await (await get(`/admin/log?group=system&limit=3&before=${encodeURIComponent(first.next!)}`, boss)).json() as { rows: unknown[]; next: string | null };
+    expect(second.rows.length).toBe(2);
+    expect(second.next).toBeNull();
+  });
+
+  it("direct message from the website: goes to the bot's queue, logged, needs the message permission", async () => {
+    const res = await post(`/admin/staff/${id.me}/message`, { text: "שלום, תעדכן אותנו בבקשה" }, await as(id.boss));
+    expect(res.status).toBe(202);
+    expect((await queued("dm"))[0]!.payload).toMatchObject({ discordId: id.me, message: { title: "📨 הודעה מההנהלה", description: "שלום, תעדכן אותנו בבקשה" } });
+    expect(await prisma.auditLog.findFirst({ where: { action: "staff.message" } })).toMatchObject({ actor: id.boss, target: id.me, source: "WEB" });
+
+    expect((await post(`/admin/staff/${id.outsider}/message`, { text: "x" }, await as(id.boss))).status).toBe(404);
+    expect((await post(`/admin/staff/${id.me}/message`, { text: "" }, await as(id.boss))).status).toBe(400);
+    await onlySup({ message: [] });
+    expect((await post(`/admin/staff/${id.me}/message`, { text: "x" }, await as(id.sup))).status).toBe(403);
+  });
+
+  it("direct message keeps the rank rule (not to same or higher rank)", async () => {
+    await addStaff({ id: "system", source: "SYSTEM" }, { discordId: id.boss, niceName: "Boss", rankKey: "helper" });
+    expect((await post(`/admin/staff/${id.me}/message`, { text: "x" }, await as(id.boss))).status).toBe(403);
+  });
+
+  it("sending the weekly report keeps a copy in the archive", async () => {
+    const boss = await as(id.boss);
+    expect((await post("/admin/report/send", {}, boss)).status).toBe(202);
+    const list = await (await get("/admin/reports", boss)).json() as { id: string; createdAt: string; stats: { staff: number } }[];
+    expect(list.length).toBe(1);
+    expect(list[0]!.stats.staff).toBe(2);
+    const one = await (await get(`/admin/reports/${list[0]!.id}`, boss)).json() as { notice: { title: string } };
+    expect(one.notice.title).toContain("דוח שבועי");
+    await onlySup({ reports: [] });
+    expect((await get("/admin/reports", await as(id.sup))).status).toBe(403);
+  });
+
+  it("charts: counts per week from the action log", async () => {
+    const boss = await as(id.boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, boss);
+    const s = await (await get("/admin/stats?weeks=4", boss)).json() as { weeks: { start: string; joins: number; warnings: number }[] };
+    expect(s.weeks.length).toBe(4);
+    const last = s.weeks[3]!;
+    expect(last.joins).toBe(2);
+    expect(last.warnings).toBe(1);
+  });
+
+  it("export for Excel: staff list as a download, only with the export permission", async () => {
+    const boss = await as(id.boss);
+    const res = await get("/admin/export/staff", boss);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(res.headers.get("content-disposition")).toMatch(/attachment; filename="staff-\d{4}-\d{2}-\d{2}\.csv"/);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // BOM: אקסל מזהה עברית
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain("Me");
+    expect(text).toContain(id.other);
+    for (const kind of ["warnings", "activity", "log"]) expect((await get(`/admin/export/${kind}`, boss)).status, kind).toBe(200);
+    expect((await get("/admin/export/secrets", boss)).status).toBe(403);
+    await onlySup({ export: [] });
+    expect((await get("/admin/export/staff", await as(id.sup))).status).toBe(403);
+  });
+
+  it("staff members never reach any of these", async () => {
+    const me = await as(id.me);
+    for (const p of ["/admin/log", "/admin/reports", "/admin/stats", "/admin/export/staff"]) expect((await get(p, me)).status, p).toBe(403);
+    expect((await post(`/admin/staff/${id.other}/message`, { text: "x" }, me)).status).toBe(403);
   });
 });

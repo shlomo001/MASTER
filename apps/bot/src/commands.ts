@@ -14,8 +14,10 @@ import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
-import { canManage } from "./access.js";
+import { can, canManage, commandPerm } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
+import { reconcileRank } from "./reconcile.js";
+import { prepareExceptionsChannel } from "./exceptions.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
@@ -127,6 +129,9 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addChannelOption((o) => o.setName("channel").setDescription("הערוץ").setRequired(true)))
     .addSubcommand((s) => s.setName("staffrole").setDescription("רול שכל חבר צוות מקבל בנוסף לרול הדרגה")
       .addRoleOption((o) => o.setName("role").setDescription("הרול").setRequired(true)))
+    .addSubcommand((s) => s.setName("exceptions").setDescription("ערוץ חריגים: רשימה שחורה, עיכובי דרגה וקידום מוקדם, עם תיוג (ריק = בלי)")
+      .addChannelOption((o) => o.setName("channel").setDescription("הערוץ").addChannelTypes(ChannelType.GuildText))
+      .addRoleOption((o) => o.setName("role").setDescription("הרול לתיוג")))
     .addSubcommand((s) => s.setName("approvals").setDescription("רול שמתויג בכל מה שמחכה לאישור הנהלה (ריק = בלי תיוג)")
       .addRoleOption((o) => o.setName("role").setDescription("הרול לתיוג")))
     .addSubcommand((s) => s.setName("access").setDescription("איזה רול רואה את כל החדרים האישיים")
@@ -161,13 +166,13 @@ export async function registerCommands(): Promise<number> {
   return body.length;
 }
 
-const isManager = canManage;
-
 export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordGateway) {
   const member = i.member as GuildMember | null;
-  const openToStaff = i.commandName === "leave" && i.options.getSubcommand(false) === "request";
-  if (!openToStaff && !isManager(member)) {
-    return i.reply(withBrandFiles({ embeds: [replyEmbed("permission", "❌ הפקודות האלה זמינות רק לבעלי רול הניהול של הבוט.")], flags: MessageFlags.Ephemeral }));
+  // כל פקודה לפי מטריצת ההרשאות (/leave request פתוח לכל חבר צוות)
+  const need = commandPerm(i.commandName, i.options.getSubcommand(false));
+  const blockToo = i.commandName === "staff" && i.options.getSubcommand(false) === "remove" && !!i.options.getString("blacklist");
+  if ((need && !(await can(member, need))) || (blockToo && !(await can(member, "blacklist")))) {
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("permission", "❌ אין לך הרשאה לפקודה הזו.")], flags: MessageFlags.Ephemeral }));
   }
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   await i.deferReply({ flags: MessageFlags.Ephemeral });
@@ -366,6 +371,15 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       await updateSettings({ staffBaseRoleIds: [role.id] });
       return `✅ כל חבר צוות יקבל גם את ${role}.\nלהחלה על הצוות הקיים: \`/sync\``;
     }
+    case "config.exceptions": {
+      const ch = i.options.getChannel("channel");
+      const role = i.options.getRole("role");
+      await updateSettings({ exceptionsChannelId: ch?.id ?? null, exceptionsRoleId: ch ? role?.id ?? null : null });
+      if (!ch) return "✅ ערוץ החריגים בוטל.";
+      const problem = await prepareExceptionsChannel(i.client);
+      return `✅ חריגים (רשימה שחורה, עיכובי דרגה וקידום לפני זמן המינימום) יישלחו גם ל-<#${ch.id}>${role ? ` עם תיוג ${role}` : ""}.`
+        + (problem ? `\n⚠️ לא הצלחתי לתת לבוט הרשאת תיוג בערוץ: ${problem}` : "");
+    }
     case "config.approvals": {
       const role = i.options.getRole("role");
       await updateSettings({ approvalRoleId: role?.id ?? null });
@@ -497,10 +511,11 @@ async function promoHistory(discordId: string): Promise<Reply> {
 
 async function configShow(): Promise<Reply> {
   const rs = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });
-  const { channelAccessRoleIds, staffBaseRoleIds, approvalRoleId } = await getSettings();
+  const { channelAccessRoleIds, staffBaseRoleIds, approvalRoleId, exceptionsChannelId, exceptionsRoleId } = await getSettings();
   return `**רול לכל הצוות:** ${staffBaseRoleIds.length ? staffBaseRoleIds.map((id) => `<@&${id}>`).join(", ") : "לא הוגדר"}\n`
     + `**גישה לחדרים אישיים:** בעל החדר${channelAccessRoleIds.length ? ` + ${channelAccessRoleIds.map((id) => `<@&${id}>`).join(", ")}` : " (ובעלי Administrator)"}\n`
-    + `**מתויג באישורים:** ${approvalRoleId ? `<@&${approvalRoleId}>` : "אף אחד"}\n\n` + rs.map((r) => `**${r.displayName}** (\`${r.key}\`)\nרול: ${r.roleId ? `<@&${r.roleId}>` : "לא הוגדר"} · קטגוריה: ${r.categoryId ? `<#${r.categoryId}>` : "לא הוגדרה"}\nקידומת כינוי: \`${r.nickPrefix}\` · סיומת חדר: \`${r.channelSuffix}\` · ימים לקידום: ${r.minDaysForPromo}${r.promoNote ? `\nקידום לדרגה הזו: ⚠️ ${r.promoNote}` : ""}\nמינימום שבועי: ${r.minReports} R · ${r.minTickets} טיקטים`).join("\n\n");
+    + `**מתויג באישורים:** ${approvalRoleId ? `<@&${approvalRoleId}>` : "אף אחד"}\n`
+    + `**ערוץ חריגים:** ${exceptionsChannelId ? `<#${exceptionsChannelId}>${exceptionsRoleId ? ` · מתויג <@&${exceptionsRoleId}>` : ""}` : "לא הוגדר"}\n\n` + rs.map((r) => `**${r.displayName}** (\`${r.key}\`)\nרול: ${r.roleId ? `<@&${r.roleId}>` : "לא הוגדר"} · קטגוריה: ${r.categoryId ? `<#${r.categoryId}>` : "לא הוגדרה"}\nקידומת כינוי: \`${r.nickPrefix}\` · סיומת חדר: \`${r.channelSuffix}\` · ימים לקידום: ${r.minDaysForPromo}${r.promoNote ? `\nקידום לדרגה הזו: ⚠️ ${r.promoNote}` : ""}\nמינימום שבועי: ${r.minReports} R · ${r.minTickets} טיקטים`).join("\n\n");
 }
 
 async function configRank(i: ChatInputCommandInteraction, actor: Actor): Promise<Reply> {
@@ -557,7 +572,10 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   const names = new Map((await prisma.staffMember.findMany({ where: { discordId: { in: targets } }, select: { discordId: true, niceName: true } }))
     .map((m) => [m.discordId, m.niceName]));
   for (const id of targets) {
+    // קודם: אם הדרגה שונתה בדיסקורד (למשל הורידו לו את הרול הגבוה), המסד מתעדכן לפיה
+    const rankNote = await reconcileRank(i.guild!, id);
     const r = await gw.syncMember(id);
+    if (rankNote) r.notes.unshift(rankNote);
     const bad = [r.nickname, r.role, r.channel].includes("failed") || r.notes.length;
     if (user || bad) lines.push(`<@${id}> (${names.get(id) ?? id}): ${syncText(r)}`);
   }
@@ -668,6 +686,7 @@ export function helpCmd(): Reply {
         ["/config logs [type] [channel] [category]", "בלי פרמטרים: יוצר את ערוצי הלוג החסרים (שגיאות, הכנסות, העלאות, הורדות והסרות, אזהרות, היעדרויות, הגדרות ותחזוקה). עם type ו-channel: מחבר ערוץ קיים"],
         ["/config activity channel", "הערוץ שאליו מעבירים (Forward) את טבלאות הרפורטים והטיקטים"],
         ["/config staffrole role", "רול שכל חבר צוות מקבל בנוסף לרול הדרגה, ונשאר בהעלאת דרגה"],
+        ["/config exceptions [channel] [role]", "ערוץ חריגים: חסימה והסרה מהרשימה השחורה, עיכוב והסרת עיכוב, וקידום לפני זמן המינימום, עם תיוג. בנוסף ללוג הרגיל"],
         ["/config approvals [role]", "רול שמתויג בכל מה שמחכה לאישור הנהלה: בקשות היעדרות והחלטה על חדר אישי. בלי role: בלי תיוג"],
         ["/sync [user]", "סנכרון כינוי, רול וחדר (לאחד או לכולם). בלי user: גם מייבא מי שכבר מחזיק רול דרגה ולא רשום, עם תאריכים מהחדר האישי ומיומן הביקורת"],
         ["/report", "הדוח השבועי עכשיו"],
@@ -680,7 +699,7 @@ export function helpCmd(): Reply {
 
 /** רשימה נפתחת: האזהרות הפעילות של המשתמש שנבחר ב-/warn remove. */
 export async function handleAutocomplete(i: AutocompleteInteraction) {
-  if (!isManager(i.member as GuildMember | null)) return i.respond([]);
+  if (!(await canManage(i.member as GuildMember | null))) return i.respond([]);
   if (await holdsAutocomplete(i)) return;
   if (i.commandName !== "warn" || i.options.getSubcommand(false) !== "remove") return i.respond([]);
   const userId = i.options.get("user")?.value as string | undefined;

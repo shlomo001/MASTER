@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, publishWeeklyReport, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -30,7 +30,7 @@ export function startScheduler(gw: DiscordGateway) {
     const { weekday, hour } = israelWeekdayHour(now);
     if (!s.enabled || weekday !== s.day || hour !== s.hour) return;
     if (!(await notifyOnce(`weekly:${now.toISOString().slice(0, 10)}`))) return;
-    await gw.report(await buildWeeklyReport());
+    await publishWeeklyReport(gw, "system");
   }), TZ);
 }
 

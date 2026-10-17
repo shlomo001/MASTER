@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../../lib/api";
 import { moment, relative } from "../../lib/format";
 import type { Notice } from "../../lib/types";
-import { Card, Empty, Field, NoticeCard, PageHead, Tag, useAction, useStaff } from "../../ui";
+import { Card, Empty, Field, NoticeCard, PageHead, Tag, useAction, useStaff, useCan } from "../../ui";
 
 export interface Status {
   bot: { alive: boolean; instance: string | null; leaseUntil: string | null };
@@ -22,6 +22,7 @@ export function SystemPage() {
   const report = useQuery({ queryKey: ["report"], queryFn: () => api<Notice>("/admin/report") });
   const staff = useStaff();
   const act = useAction();
+  const can = useCan()("maintenance");
   const s = status.data;
   const names = Object.fromEntries((staff.data ?? []).map((m) => [m.discordId, m.niceName]));
   return (
@@ -56,13 +57,13 @@ export function SystemPage() {
         </Card>
       </div>
 
-      <Card className="mt" tone="gold" title="פעולות"
+      {can && <Card className="mt" tone="gold" title="פעולות"
         desc="סנכרון מעדכן לכל חברי הצוות כינוי, רולים וחדר לפי המערכת. ייבוא של מי שכבר מחזיק רול דרגה ולא רשום נעשה ב-/sync בדיסקורד.">
         <div className="btns mt">
           <button className="btn" onClick={() => void act(() => post("/admin/sync"), "הסנכרון נשלח לבוט.")}>סנכרון כל הצוות</button>
           <button className="btn" onClick={() => void act(() => post("/admin/report/send"), "הדוח נשלח לערוץ הדוחות.")}>שליחת הדוח השבועי לדיסקורד</button>
         </div>
-      </Card>
+      </Card>}
 
       <div className="mt">{report.data && <NoticeCard n={report.data} names={names} />}</div>
     </>

@@ -16,7 +16,7 @@ const VIEW = PermissionFlagsBits.ViewChannel;
 const roles = { add: vi.fn(async () => {}), remove: vi.fn(async () => {}), set: vi.fn(async () => {}) };
 let memberRoles: string[] = [];
 const member = {
-  id: ID, nickname: "old",
+  id: ID, nickname: "old", manageable: true,
   get roles() { return { ...roles, cache: new Map(memberRoles.map((r) => [r, {}])) }; },
   setNickname: vi.fn(async () => {}),
 };
@@ -118,5 +118,19 @@ describe("existing rooms in a server that already works (New Gamers | Staff)", (
     delete process.env.DRY_RUN;
     await ensureBotCategoryAccess(g as never);
     expect(helperCat.permissionOverwrites.edit).toHaveBeenCalledWith("BOT", expect.objectContaining({ ViewChannel: true, ManageChannels: true }), expect.anything());
+  });
+});
+
+describe("member above the bot (management)", () => {
+  it("nickname is left as it is, without an error", async () => {
+    member.manageable = false;
+    try {
+      const r = await createGateway(client).syncMember(ID);
+      expect(member.setNickname).not.toHaveBeenCalled();
+      expect(r.nickname).toBe("skipped");
+      expect(r.notes.join("\n")).toContain("מעל הבוט");
+    } finally {
+      member.manageable = true;
+    }
   });
 });

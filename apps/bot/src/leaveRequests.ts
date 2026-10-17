@@ -9,13 +9,14 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
-import { canManage } from "./access.js";
+import { can } from "./access.js";
 import { approvalPing } from "./approvals.js";
 import { decorate, filesIfMissing, replyEmbed, withBrandFiles } from "./brand.js";
 
 type FullRequest = LeaveRequest & { staff: StaffMember & { rank: RankConfig } };
 
-const isManager = canManage;
+/** אישור ודחייה של בקשות: לפי הרשאת ההיעדרויות במטריצה */
+const isManager = (m: GuildMember | null) => can(m, "absences");
 
 export function requestEmbed(req: FullRequest): EmbedBuilder {
   const days = daysInclusive(req.fromDate, req.toDate);
@@ -63,8 +64,8 @@ export async function postLeaveRequest(client: Client, req: FullRequest): Promis
 
 /** כפתורי אישור / דחייה. דחייה פותחת חלון לסיבה. */
 export async function handleLeaveButton(i: ButtonInteraction, gw: DiscordGateway) {
-  if (!isManager(i.member as GuildMember | null)) {
-    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", "❌ רק בעלי רול הניהול של הבוט יכולים לאשר או לדחות בקשות.")], flags: MessageFlags.Ephemeral }));
+  if (!(await isManager(i.member as GuildMember | null))) {
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", "❌ אין לך הרשאה לאשר או לדחות בקשות היעדרות.")], flags: MessageFlags.Ephemeral }));
   }
   const [, action, id] = i.customId.split(":");
   if (action === "deny") {
@@ -79,8 +80,8 @@ export async function handleLeaveButton(i: ButtonInteraction, gw: DiscordGateway
 }
 
 export async function handleLeaveDenyModal(i: ModalSubmitInteraction, gw: DiscordGateway) {
-  if (!isManager(i.member as GuildMember | null)) {
-    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", "❌ רק בעלי רול הניהול של הבוט יכולים לדחות בקשות.")], flags: MessageFlags.Ephemeral }));
+  if (!(await isManager(i.member as GuildMember | null))) {
+    return i.reply(withBrandFiles({ embeds: [replyEmbed("leave.decide", "❌ אין לך הרשאה לדחות בקשות היעדרות.")], flags: MessageFlags.Ephemeral }));
   }
   const id = i.customId.split(":")[1]!;
   const reason = i.fields.getTextInputValue("reason").trim() || undefined;

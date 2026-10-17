@@ -6,8 +6,9 @@ import { z, ZodError } from "zod";
 import { prisma } from "@ng/db";
 import {
   cancelLeaveRequest, createSession, deleteSession, enqueue, getSession, leaveRange, managerRoleId, myProfile, NgError,
-  queueGateway, requestLeave, resolveWebRole, SESSION_TTL_MS, type DiscordGateway, type WebRole,
+  getSettings, permsFor, queueGateway, requestLeave, SESSION_TTL_MS, type DiscordGateway, type PermKey, type WebRole,
 } from "@ng/core";
+import { requiredPerm } from "./routePerms.js";
 import { registerAdmin } from "./admin.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
@@ -121,18 +122,29 @@ export function createApp(deps: Deps) {
 
   // ---------- מי מחובר ומה מותר לו ----------
 
-  const roleCache = new Map<string, { role: WebRole; until: number }>();
-  async function roleOf(discordId: string, fresh: boolean): Promise<WebRole> {
+  type Access = { role: WebRole; perms: Set<PermKey>; owner: boolean };
+  const isOwner = (discordId: string) => cfg.ownerIds.includes(discordId);
+  const roleCache = new Map<string, Access & { until: number }>();
+  /**
+   * מה מותר למחובר: הרולים שלו בדיסקורד מול מטריצת ההרשאות.
+   * הנהלה = מי שמורשה לצפות באזור ההנהלה (view). חבר צוות = רשומה פעילה בצוות.
+   */
+  async function accessOf(discordId: string, fresh: boolean): Promise<Access> {
     const hit = roleCache.get(discordId);
-    if (!fresh && hit && hit.until > Date.now()) return hit.role;
-    const [member, staff, managerRole] = await Promise.all([
+    if (!fresh && hit && hit.until > Date.now()) return hit;
+    const [member, staff, managerRole, settings] = await Promise.all([
       deps.discord.member(discordId),
       prisma.staffMember.findUnique({ where: { discordId }, select: { status: true } }),
       managerRoleId(),
+      getSettings(),
     ]);
-    const role = resolveWebRole(member?.roles ?? null, managerRole, staff?.status ?? null);
-    roleCache.set(discordId, { role, until: Date.now() + ROLE_CACHE_MS });
-    return role;
+    const owner = isOwner(discordId);
+    const perms = permsFor(member?.roles ?? null, owner, settings.permissions, managerRole);
+    const role: WebRole = owner || (member && perms.has("view")) ? "manager"
+      : member && staff && staff.status !== "REMOVED" ? "staff" : "none";
+    const access = { role, perms, owner };
+    roleCache.set(discordId, { ...access, until: Date.now() + ROLE_CACHE_MS });
+    return access;
   }
 
   const auth: MiddlewareHandler<Env> = async (c, next) => {
@@ -142,7 +154,10 @@ export function createApp(deps: Deps) {
     c.set("user", user);
     // טעינת דף (/api/me) או פעולה שמשנה משהו: תמיד בדיקה טרייה מול דיסקורד
     const fresh = c.req.path === "/api/me" || c.req.method !== "GET";
-    c.set("role", await roleOf(user.discordId, fresh));
+    const access = await accessOf(user.discordId, fresh);
+    c.set("role", access.role);
+    c.set("perms", access.perms);
+    c.set("owner", access.owner);
     c.set("actor", { id: user.discordId, source: "WEB" });
     await next();
   };
@@ -150,26 +165,20 @@ export function createApp(deps: Deps) {
     if (c.get("role") === "none") return c.json({ error: "האתר זמין רק לחברי הצוות" }, 403);
     await next();
   };
-  const managerOnly: MiddlewareHandler<Env> = async (c, next) => {
+  // כל נתיב הנהלה: ההרשאה שהוא דורש (routePerms.ts). נתיב שלא בטבלה נחסם
+  const adminGate: MiddlewareHandler<Env> = async (c, next) => {
     if (c.get("role") !== "manager") return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
-    await next();
-  };
-  // הגדרות ומצב המערכת: רק לבעלים (OWNER_IDS), לא לכל ההנהלה.
-  // רשימת הדרגות (GET /admin/config) והדוח השבועי נשארים לכל ההנהלה.
-  const OWNER_PATHS = [/^\/api\/admin\/config\/./, /^\/api\/admin\/discord\//, /^\/api\/admin\/status$/, /^\/api\/admin\/sync$/, /^\/api\/admin\/report\/send$/];
-  const isOwner = (discordId: string) => cfg.ownerIds.includes(discordId);
-  const ownerPaths: MiddlewareHandler<Env> = async (c, next) => {
-    if (OWNER_PATHS.some((r) => r.test(c.req.path)) && !isOwner(c.get("user").discordId)) {
-      return c.json({ error: "העמוד הזה זמין רק לבעלים של המערכת" }, 403);
-    }
+    const need = requiredPerm(c.req.method, c.req.path);
+    const ok = need === "owner" ? c.get("owner") : need !== null && c.get("perms").has(need);
+    if (!ok) return c.json({ error: need === "owner" ? "העמוד הזה זמין רק לבעלים של המערכת" : "אין לך הרשאה לפעולה הזו" }, 403);
     await next();
   };
 
   // "/me/*" תופס גם את "/me" עצמו. "/me" פתוח לכל מחובר, כדי שהאתר יוכל להציג "אין לך גישה"
   app.use("/me/*", auth, async (c, next) => (c.req.path === "/api/me" ? next() : staffOnly(c, next)));
-  app.use("/admin/*", auth, managerOnly, ownerPaths);
+  app.use("/admin/*", auth, adminGate);
 
-  app.get("/me", (c) => c.json({ user: c.get("user"), role: c.get("role"), owner: c.get("role") === "manager" && isOwner(c.get("user").discordId) }));
+  app.get("/me", (c) => c.json({ user: c.get("user"), role: c.get("role"), owner: c.get("owner"), perms: [...c.get("perms")] }));
 
   // ---------- האזור האישי: רק הנתונים של המחובר ----------
   // אף נתיב כאן לא מקבל מזהה משתמש. הזהות נלקחת רק מההתחברות.

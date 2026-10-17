@@ -18,6 +18,7 @@ import { holdInstanceLease } from "./instance.js";
 import { initBrand } from "./brand.js";
 import { startPendingActions } from "./pendingActions.js";
 import { installDryRunGuard } from "./dryRunGuard.js";
+import { prepareExceptionsChannel } from "./exceptions.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -33,6 +34,8 @@ client.once(Events.ClientReady, async (c) => {
   console.log(`Logged in as ${c.user.tag} (dry-run: ${env.dryRun()})`);
   await seedRanks();
   await loadOverrides();
+  // ערוץ החריגים: הרשאת תיוג לבוט בערוץ (אם הוגדר)
+  await prepareExceptionsChannel(c);
   await initBrand(c);
   await registerCommands();
   await c.guilds.fetch(env.guildId()).then((g) => g.members.fetch()).catch((e) => console.warn("member fetch failed", e.message));

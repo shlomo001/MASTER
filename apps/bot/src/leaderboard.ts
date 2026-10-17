@@ -6,7 +6,7 @@ import {
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
-import { canManage } from "./access.js";
+import { can } from "./access.js";
 import { replyEmbed, replyPayload, withBrandFiles } from "./brand.js";
 
 const STATUS_ICON = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" } as const;
@@ -23,7 +23,6 @@ export function messageEmbeds(message: Message): EmbedLike[] {
   return (forwarded?.length ? forwarded : message.embeds).map(toEmbedLike);
 }
 
-const isManager = canManage;
 
 export interface ImportResult {
   text: string;
@@ -59,8 +58,8 @@ export async function onActivityMessage(message: Message) {
   const { activityChannelId } = await getSettings();
   if (!activityChannelId || message.channelId !== activityChannelId) return;
   if (!messageEmbeds(message).length) return; // הודעת טקסט רגילה בערוץ
-  if (!isManager(message.member)) {
-    await message.reply(withBrandFiles({ embeds: [replyEmbed("activity.import", "❌ רק בעלי רול הניהול של הבוט יכולים להעביר טבלאות פעילות.")], allowedMentions: { repliedUser: false } }));
+  if (!(await can(message.member, "activity"))) {
+    await message.reply(withBrandFiles({ embeds: [replyEmbed("activity.import", "❌ אין לך הרשאה להעביר טבלאות פעילות.")], allowedMentions: { repliedUser: false } }));
     return;
   }
   try {

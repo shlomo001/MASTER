@@ -8,6 +8,13 @@
   # האתר לא צריך את Prisma (רק הבוט וה-API בשרת)
   PRISMA_SKIP_POSTINSTALL_GENERATE = "1"
 
+# הכתובת הקבועה של האתר: staff.new-gamers.co.il. מי שנכנס לכתובת של Netlify עובר אליה
+[[redirects]]
+  from = "https://ng-staff-manager.netlify.app/*"
+  to = "https://staff.new-gamers.co.il/:splat"
+  status = 301
+  force = true
+
 # כל /api עובר לשרת. הדפדפן רואה רק את הכתובת של Netlify, אז עוגיית ההתחברות היא של אותו אתר
 [[redirects]]
   from = "/api/*"

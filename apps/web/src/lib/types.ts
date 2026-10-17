@@ -7,9 +7,15 @@ export type Duration = "week" | "2weeks" | "month" | "3months" | "forever" | "cu
 export interface Me {
   user: { discordId: string; name: string; avatar: string | null };
   role: Role;
-  /** הבעלים: רק הם רואים הגדרות ומצב המערכת */
+  /** הבעלים: תמיד מורשים להכול, והם היחידים שעורכים את ההרשאות */
   owner: boolean;
+  /** מה מותר למחובר לפי מטריצת ההרשאות (השרת אוכף; האתר רק מסתיר) */
+  perms: Perm[];
 }
+
+export type Perm =
+  | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold"
+  | "blacklist" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system";
 
 export interface Warning {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;
@@ -79,4 +85,23 @@ export interface MemberActivity {
 export interface Evaluation {
   error: string | null; results: MemberActivity[]; skipped: { discordId: string; niceName: string; why: string }[];
   reportsAt?: string; ticketsAt?: string;
+}
+
+export interface LogRow {
+  id: string; at: string; source: "DISCORD" | "WEB" | "SYSTEM" | "IMPORT"; title: string;
+  fields: { name: string; value: string; inline?: boolean }[];
+  target: { id: string; name: string | null } | null;
+  actor: { id: string; name: string | null };
+}
+export interface LogPage { rows: LogRow[]; next: string | null }
+
+export interface TeamStats {
+  staff: number; active: number; partial: number; inactive: number; notSlot: number; onLeave: number;
+  warnings: number; holds: number; blacklist: number; promo: number;
+}
+export interface ReportListItem { id: string; createdAt: string; sentBy: string; stats: TeamStats }
+export interface Stats {
+  weeks: { start: string; joins: number; removals: number; warnings: number; promotions: number; leaves: number; blacklist: number }[];
+  activity: { reports: { at: string; total: number }[]; tickets: { at: string; total: number }[] };
+  team: (TeamStats & { at: string })[];
 }

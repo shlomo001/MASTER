@@ -95,6 +95,10 @@ export function createGateway(client: Client): DiscordGateway & { guild(): Promi
     const nick = buildNickname(staff.rank.nickPrefix, staff.niceName);
     if (member.nickname === nick) {
       res.nickname = "skipped";
+    } else if (!member.manageable) {
+      // רול מעל הבוט (הנהלה): דיסקורד לא מאפשר לשנות לו כינוי, אז לא מנסים
+      res.nickname = "skipped";
+      res.notes.push("כינוי: לא שונה, כי יש לו רול מעל הבוט");
     } else if (dry) {
       res.nickname = "dry";
       res.notes.push(`[dry-run] כינוי: ${member.nickname ?? "(בלי כינוי)"} ← ${nick}`);

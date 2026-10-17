@@ -26,3 +26,5 @@ export * from "./webAccess.js";
 export * from "./queries.js";
 export * from "./sessions.js";
 export * from "./report.js";
+export * from "./perms.js";
+export * from "./auditText.js";

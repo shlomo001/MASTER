@@ -19,3 +19,4 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
 export const patch = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PATCH", body });
+export const put = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
