@@ -13,9 +13,10 @@ async function permsOf(m: GuildMember | null): Promise<Set<PermKey>> {
   return permsFor([...m.roles.cache.keys()], isOwner(m.id), permissions, env.managerRoleId() || null);
 }
 
-/** מורשה לפעולה מסוימת. */
-export async function can(m: GuildMember | null, key: PermKey): Promise<boolean> {
-  return (await permsOf(m)).has(key);
+/** מורשה לפעולה מסוימת (רשימה = מספיקה אחת מהן). */
+export async function can(m: GuildMember | null, key: PermKey | PermKey[]): Promise<boolean> {
+  const perms = await permsOf(m);
+  return (Array.isArray(key) ? key : [key]).some((k) => perms.has(k));
 }
 
 /** מורשה לפחות לצפייה באזור ההנהלה (למשל לרשימות שנפתחות בפקודות). */
@@ -23,8 +24,8 @@ export async function canManage(m: GuildMember | null): Promise<boolean> {
   return can(m, "view");
 }
 
-/** איזו הרשאה צריך לכל פקודה. null = פתוח לכל חבר צוות (/leave request). */
-export function commandPerm(command: string, sub: string | null): PermKey | null {
+/** איזו הרשאה צריך לכל פקודה (רשימה = מספיקה אחת). null = פתוח לכל חבר צוות (/leave request). */
+export function commandPerm(command: string, sub: string | null): PermKey | PermKey[] | null {
   const key = sub ? `${command}.${sub}` : command;
   switch (key) {
     case "leave.request": return null;
@@ -34,8 +35,12 @@ export function commandPerm(command: string, sub: string | null): PermKey | null
     case "staff.remove": return "staff.remove";
     case "warn.give": case "warn.remove": return "warnings";
     case "leave.add": case "leave.end": case "leave.panel": return "absences";
-    case "blacklist.add": case "blacklist.remove": case "blacklist.list": case "blacklist.check": return "blacklist";
-    case "rankhold.add": case "rankhold.remove": return "rankhold";
+    case "blacklist.add": return "blacklist";
+    case "blacklist.remove": return "blacklist.lift";
+    // את הרשימה רואים גם מי שרק חוסם וגם מי שרק מבטל
+    case "blacklist.list": case "blacklist.check": return ["blacklist", "blacklist.lift"];
+    case "rankhold.add": return "rankhold";
+    case "rankhold.remove": return "rankhold.lift";
     case "activity.import": return "activity";
     case "config.show": return "view";
     case "sync": return "maintenance";

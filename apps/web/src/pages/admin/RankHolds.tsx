@@ -10,12 +10,12 @@ import { Card, ConfirmDialog, DurationPicker, Empty, MemberSelect, PageHead, use
 export function RankHoldsPage() {
   const q = useQuery({ queryKey: ["rankholds"], queryFn: () => api<RankHoldRow[]>("/admin/rankholds") });
   const act = useAction();
-  const can = useCan()("rankhold");
+  const can = useCan();
   const [lift, setLift] = useState<RankHoldRow | null>(null);
   return (
     <>
       <PageHead title="עיכובי דרגה" sub="בזמן עיכוב אין קידום. הורדה בדרגה נשארת מותרת." />
-      {can && <AddHold />}
+      {can("rankhold") && <AddHold />}
       <Card className="mt" tone="warning" title={`⏸️ מעוכבים${q.data ? ` (${q.data.length})` : ""}`}>
         {q.data?.length ? (
           <ul className="rows">
@@ -26,7 +26,7 @@ export function RankHoldsPage() {
                   <div className="meta">{h.reason}</div>
                   <div className="meta">{h.expiresAt ? <>עד {day(h.expiresAt)} · {daysLeft(h.daysLeft)}</> : "לתמיד"} · מאז {day(h.createdAt)}</div>
                 </div>
-                {can && <button className="btn small" onClick={() => setLift(h)}>הסרת העיכוב</button>}
+                {can("rankhold.lift") && <button className="btn small" onClick={() => setLift(h)}>הסרת העיכוב</button>}
               </li>
             ))}
           </ul>

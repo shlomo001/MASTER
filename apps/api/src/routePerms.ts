@@ -4,7 +4,7 @@ import type { PermKey } from "@ng/core";
  * איזו הרשאה צריך לכל נתיב הנהלה. נתיב שלא מופיע כאן נחסם (ברירת מחדל בטוחה).
  * "owner" = רק הבעלים (OWNER_IDS), גם לא מי שמורשה בהגדרות.
  */
-const TABLE: [method: string, path: RegExp, need: PermKey | "owner"][] = [
+const TABLE: [method: string, path: RegExp, need: Need][] = [
   ["GET", /^\/api\/admin\/staff(\/\d+)?$/, "view"],
   ["POST", /^\/api\/admin\/staff$/, "staff.add"],
   ["POST", /^\/api\/admin\/staff\/\d+\/rank$/, "staff.rank"],
@@ -20,9 +20,13 @@ const TABLE: [method: string, path: RegExp, need: PermKey | "owner"][] = [
   ["GET", /^\/api\/admin\/activity$/, "view"],
   ["POST", /^\/api\/admin\/activity\/import$/, "activity"],
   ["GET", /^\/api\/admin\/promo$/, "view"],
-  ["*", /^\/api\/admin\/blacklist(\/.*)?$/, "blacklist"],
+  // את הרשימה רואים גם מי שרק חוסם וגם מי שרק מבטל חסימה
+  ["GET", /^\/api\/admin\/blacklist(\/\d+)?$/, ["blacklist", "blacklist.lift"]],
+  ["POST", /^\/api\/admin\/blacklist$/, "blacklist"],
+  ["POST", /^\/api\/admin\/blacklist\/\d+\/lift$/, "blacklist.lift"],
   ["GET", /^\/api\/admin\/rankholds$/, "view"],
-  ["POST", /^\/api\/admin\/rankholds(\/.*)?$/, "rankhold"],
+  ["POST", /^\/api\/admin\/rankholds$/, "rankhold"],
+  ["POST", /^\/api\/admin\/rankholds\/\d+\/lift$/, "rankhold.lift"],
   ["GET", /^\/api\/admin\/config$/, "view"],
   ["PATCH", /^\/api\/admin\/config\/.+$/, "settings"],
   ["GET", /^\/api\/admin\/discord\/.+$/, "settings"],
@@ -38,7 +42,10 @@ const TABLE: [method: string, path: RegExp, need: PermKey | "owner"][] = [
   ["*", /^\/api\/admin\/permissions$/, "owner"],
 ];
 
-export function requiredPerm(method: string, path: string): PermKey | "owner" | null {
+/** הרשאה אחת, רשימה (מספיקה אחת מהן), או "owner" */
+export type Need = PermKey | PermKey[] | "owner";
+
+export function requiredPerm(method: string, path: string): Need | null {
   const hit = TABLE.find(([m, re]) => (m === "*" || m === method) && re.test(path));
   return hit ? hit[2] : null;
 }

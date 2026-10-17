@@ -169,7 +169,7 @@ export function createApp(deps: Deps) {
   const adminGate: MiddlewareHandler<Env> = async (c, next) => {
     if (c.get("role") !== "manager") return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
     const need = requiredPerm(c.req.method, c.req.path);
-    const ok = need === "owner" ? c.get("owner") : need !== null && c.get("perms").has(need);
+    const ok = need === "owner" ? c.get("owner") : need !== null && (Array.isArray(need) ? need : [need]).some((k) => c.get("perms").has(k));
     if (!ok) return c.json({ error: need === "owner" ? "העמוד הזה זמין רק לבעלים של המערכת" : "אין לך הרשאה לפעולה הזו" }, 403);
     await next();
   };

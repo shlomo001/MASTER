@@ -158,13 +158,13 @@ function WarningsCard({ p }: { p: StaffProfile }) {
 
 function HoldCard({ p }: { p: StaffProfile }) {
   const act = useAction();
-  const can = useCan()("rankhold");
+  const can = useCan();
   const [d, setD] = useState<DurationValue>({ duration: "2weeks" });
   const [reason, setReason] = useState("");
   const [lift, setLift] = useState(false);
   if (p.hold) {
     return (
-      <Card tone="warning" title={`⏸️ הקידום מעוכב · #${p.hold.number}`} actions={can && <button className="btn small" onClick={() => setLift(true)}>הסרת העיכוב</button>}>
+      <Card tone="warning" title={`⏸️ הקידום מעוכב · #${p.hold.number}`} actions={can("rankhold.lift") && <button className="btn small" onClick={() => setLift(true)}>הסרת העיכוב</button>}>
         <div className="fields">
           <Field name="עד">{p.hold.expiresAt ? `${day(p.hold.expiresAt)} · ${daysLeft(p.hold.daysLeft)}` : "לתמיד"}</Field>
           <Field name="מאז">{day(p.hold.createdAt)}</Field>
@@ -176,7 +176,7 @@ function HoldCard({ p }: { p: StaffProfile }) {
       </Card>
     );
   }
-  if (!can) return null;
+  if (!can("rankhold")) return null;
   return (
     <Card tone="neutral" title="⏸️ עיכוב דרגה" desc="חוסם קידום לתקופה. הורדה בדרגה נשארת מותרת. הוא מקבל הודעה פרטית עם הסיבה.">
       <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post("/admin/rankholds", { discordId: p.discordId, reason, ...d }), "הקידום עוכב ונשלחה לו הודעה פרטית.")) setReason(""); }}>

@@ -42,9 +42,18 @@ describe("what each command needs", () => {
   it.each([
     ["staff", "list", "view"], ["staff", "add", "staff.add"], ["staff", "setrank", "staff.rank"], ["staff", "note", "staff.edit"],
     ["staff", "remove", "staff.remove"], ["warn", "give", "warnings"], ["warn", "list", "view"], ["leave", "add", "absences"],
-    ["leave", "request", null], ["leave", "requests", "view"], ["blacklist", "add", "blacklist"], ["rankhold", "add", "rankhold"],
+    ["leave", "request", null], ["leave", "requests", "view"], ["blacklist", "add", "blacklist"], ["blacklist", "remove", "blacklist.lift"],
+    ["blacklist", "list", ["blacklist", "blacklist.lift"]], ["blacklist", "check", ["blacklist", "blacklist.lift"]],
+    ["rankhold", "add", "rankhold"], ["rankhold", "remove", "rankhold.lift"],
     ["rankhold", "list", "view"], ["config", "show", "view"], ["config", "rank", "settings"], ["activity", "import", "activity"],
     ["activity", "status", "view"], ["promo", "eligible", "view"], ["sync", null, "maintenance"], ["status", null, "system"],
     ["report", null, "view"], ["help", null, "view"],
-  ])("/%s %s → %s", (cmd, sub, perm) => expect(commandPerm(cmd as string, sub as string | null)).toBe(perm));
+  ])("/%s %s → %s", (cmd, sub, perm) => expect(commandPerm(cmd as string, sub as string | null)).toEqual(perm));
+
+  it("a list of keys means any one of them", async () => {
+    setOverrides({ managerRoleId: "MGR" });
+    await updateSettings({ permissions: { blacklist: [], "blacklist.lift": [SUP] } });
+    expect(await can(member("3", [SUP]), ["blacklist", "blacklist.lift"])).toBe(true);
+    expect(await can(member("1", ["MGR"]), ["blacklist", "blacklist.lift"])).toBe(false);
+  });
 });

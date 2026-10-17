@@ -7,7 +7,7 @@ import {
   leaseHolder, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, listStaff, LOG_KINDS, NgError, notifyRankChange,
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
-  OWNER_ONLY_BY_DEFAULT, PERM_KEYS, PERM_LABELS, type PermMatrix,
+  OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
   activityHistory, describeAudit, formatDate, getReport, listReports, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
 } from "@ng/core";
 import type { Deps } from "./app.js";
@@ -281,7 +281,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   app.get("/admin/permissions", async (c) => {
     const s = await getSettings();
     return c.json({
-      keys: PERM_KEYS.map((key) => ({ key, label: PERM_LABELS[key], ownerOnlyByDefault: OWNER_ONLY_BY_DEFAULT.includes(key) })),
+      keys: PERM_KEYS.map((key) => ({ key, label: PERM_LABELS[key], ownerOnlyByDefault: OWNER_ONLY_BY_DEFAULT.includes(key), inheritsFrom: PERM_INHERIT[key] ?? null })),
       matrix: s.permissions,
       managerRoleId: s.managerRoleId,
     });

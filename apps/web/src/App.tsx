@@ -64,7 +64,7 @@ function LogoutButton() {
 }
 
 /** כל פריט בתפריט: ההרשאה שהוא דורש (השרת אוכף בכל מקרה). "owner" = רק הבעלים */
-const NAV: { to: string; label: string; icon: string; group?: string; need: Perm | "owner" }[] = [
+const NAV: { to: string; label: string; icon: string; group?: string; need: Perm | Perm[] | "owner" }[] = [
   { to: "/admin", label: "סקירה", icon: "📊", group: "הנהלה", need: "view" },
   { to: "/admin/staff", label: "צוות", icon: "👥", need: "view" },
   { to: "/admin/absences", label: "היעדרויות", icon: "🗓️", need: "view" },
@@ -72,7 +72,7 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
-  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: "blacklist" },
+  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: ["blacklist", "blacklist.lift"] },
   { to: "/admin/reports", label: "דוחות וגרפים", icon: "📚", need: "reports" },
   { to: "/admin/log", label: "יומן פעולות", icon: "📜", need: "log" },
   { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
@@ -85,7 +85,7 @@ function Shell({ me }: { me: Me }) {
   const loc = useLocation();
   const manager = me.role === "manager";
   const home = manager ? "/admin" : "/me";
-  const can = (need: Perm | "owner") => me.owner || (need !== "owner" && me.perms.includes(need));
+  const can = (need: Perm | Perm[] | "owner") => me.owner || (need !== "owner" && (Array.isArray(need) ? need : [need]).some((k) => me.perms.includes(k)));
   const pending = usePendingRequests(manager && can("absences"));
   const allowed = (path: string) => NAV.some((n) => n.to === path && can(n.need));
   return (

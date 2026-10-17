@@ -4,12 +4,9 @@ import { api, put } from "../../lib/api";
 import type { Perm } from "../../lib/types";
 import { Card, PageHead, useAction } from "../../ui";
 
-interface PermKeyInfo { key: Perm; label: string; ownerOnlyByDefault: boolean }
+interface PermKeyInfo { key: Perm; label: string; ownerOnlyByDefault: boolean; inheritsFrom: Perm | null }
 interface PermsData { keys: PermKeyInfo[]; matrix: Partial<Record<Perm, string[]>>; managerRoleId: string | null }
 interface Role { id: string; name: string; position: number; managed: boolean }
-
-/** יכולות שעוד ייבנו (שלבים 2 ו-3): ההרשאה כבר נקבעת עכשיו */
-const SOON: Perm[] = ["message", "log", "reports", "export"];
 
 /**
  * מטריצת ההרשאות (רק לבעלים): כל שורה פעולה, כל עמודה רול בדיסקורד.
@@ -28,7 +25,10 @@ export function PermissionsPage() {
     const d = data.data;
     if (!d) return;
     const eff: Record<string, string[]> = {};
-    for (const k of d.keys) eff[k.key] = d.matrix[k.key] ?? (k.ownerOnlyByDefault || !d.managerRoleId ? [] : [d.managerRoleId]);
+    // מפתח שיורש (למשל ביטול חסימה): כמו המפתח שלו, שמופיע לפניו ברשימה
+    for (const k of d.keys) {
+      eff[k.key] = d.matrix[k.key] ?? (k.inheritsFrom ? [...(eff[k.inheritsFrom] ?? [])] : k.ownerOnlyByDefault || !d.managerRoleId ? [] : [d.managerRoleId]);
+    }
     setMatrix(eff);
     setColumns([...new Set([...(d.managerRoleId ? [d.managerRoleId] : []), ...Object.values(eff).flat()])]);
   }, [data.data]);
@@ -60,7 +60,7 @@ export function PermissionsPage() {
             <tbody>
               {data.data.keys.map((k) => (
                 <tr key={k.key}>
-                  <th scope="row">{k.label}{SOON.includes(k.key) && <small className="meta"> · בקרוב</small>}</th>
+                  <th scope="row">{k.label}</th>
                   {columns.map((r) => (
                     <td key={r}>
                       <input type="checkbox" aria-label={`${k.label} · ${roleName.get(r) ?? r}`}
