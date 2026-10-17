@@ -1,0 +1,143 @@
+import { formatDate } from "./dates.js";
+import type { LogKind } from "./settings.js";
+import { typeLabel } from "./warnings.js";
+
+export interface AuditField { name: string; value: string; inline?: boolean }
+export interface AuditText { title: string; fields: AuditField[] }
+
+const EXPORT: Record<string, string> = { staff: "רשימת הצוות", warnings: "אזהרות", activity: "פעילות", log: "יומן פעולות" };
+const ACTIVITY: Record<string, string> = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" };
+
+/**
+ * כותרת ושדות לפעולה מהיומן, בעברית. אותו נוסח בערוצי הלוג בדיסקורד וביומן הפעולות באתר.
+ * kind: לאן הפעולה מנותבת (קובע למשל אם שינוי דרגה הוא העלאה או הורדה).
+ */
+export function describeAudit(
+  row: { action: string; payload?: unknown }, kind: LogKind | null, rankName: Record<string, string>,
+): AuditText {
+  const p = (row.payload ?? {}) as Record<string, unknown>;
+  const rank = (k: unknown) => rankName[String(k)] ?? String(k ?? "-");
+  const date = (v: unknown) => (v ? formatDate(new Date(String(v))) : null);
+  const warnType = (t: unknown) => (t ? typeLabel(t as never) : "-");
+  const num = p.number ? `#${p.number}` : "";
+
+  let title = row.action;
+  const fields: AuditField[] = [];
+  switch (row.action) {
+    case "staff.add": title = "📥 נכנס לצוות"; fields.push({ name: "דרגה", value: rank(p.rank), inline: true }); break;
+    case "staff.setrank":
+      title = kind === "promote" ? "⬆️ העלאה בדרגה" : "⬇️ הורדה בדרגה";
+      fields.push({ name: "דרגה", value: `${rank(p.from)} ← ${rank(p.to)}`, inline: true });
+      break;
+    case "staff.remove":
+      title = "📤 הוסר מהצוות";
+      fields.push({ name: "דרגה", value: rank(p.rank), inline: true });
+      if (p.via === "role-removed") fields.push({ name: "איך", value: "רול הדרגה הורד ידנית", inline: true });
+      break;
+    case "staff.name": title = "✏️ שם שונה"; fields.push({ name: "שם", value: `${p.from ?? "-"} ← ${p.to ?? "-"}`, inline: true }); break;
+    case "staff.activity":
+      title = "📈 סטטוס פעילות שונה";
+      fields.push({ name: "פעילות", value: `${ACTIVITY[String(p.from)] ?? "-"} ← ${ACTIVITY[String(p.to)] ?? "-"}`, inline: true });
+      break;
+    case "staff.notslot":
+      title = p.notSlot ? "🔕 סומן לא סלוט" : "🔔 הוסר הסימון לא סלוט";
+      if (p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
+      break;
+    case "staff.note": title = "🗒️ הערת הנהלה"; fields.push({ name: "הערה", value: String(p.text ?? "-") }); break;
+    case "staff.message": title = "📨 הודעה פרטית מהאתר"; fields.push({ name: "ההודעה", value: String(p.text ?? "-") }); break;
+    case "cmd.export": title = "⬇️ ייצוא לאקסל"; fields.push({ name: "מה", value: EXPORT[String(p.kind)] ?? String(p.kind ?? "-"), inline: true }); break;
+    case "activity.evaluate": title = "📊 חישוב פעילות"; fields.push({ name: "חברי צוות", value: String(p.members ?? "-"), inline: true }); break;
+    case "channel.archive": title = "📦 החדר האישי הועבר לארכיון"; break;
+    case "channel.delete": title = "🗑️ החדר האישי נמחק"; break;
+    case "channel.keep": title = "📁 החדר האישי נשאר"; break;
+    case "warn.give":
+      title = `⚠️ אזהרה ${num} ניתנה`;
+      fields.push({ name: "סוג", value: warnType(p.type), inline: true }, { name: "סיבה", value: String(p.reason ?? "-") });
+      fields.push({ name: "תרד", value: date(p.expiresAt) ?? "ללא תפוגה", inline: true });
+      break;
+    case "warn.remove":
+      title = `✅ אזהרה ${num} הוסרה`;
+      fields.push({ name: "סוג", value: warnType(p.type), inline: true }, { name: "האזהרה", value: String(p.reason ?? "-") });
+      if (p.why) fields.push({ name: "סיבת ההסרה", value: String(p.why) });
+      break;
+    case "warn.expire":
+      title = `⌛ אזהרה ${num} ירדה (פג תוקף)`;
+      fields.push({ name: "סוג", value: warnType(p.type), inline: true }, { name: "האזהרה", value: String(p.reason ?? "-") });
+      break;
+    case "blacklist.add":
+      title = `⛔ נוסף לרשימה השחורה #${p.number ?? ""}`;
+      fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true });
+      if (p.rank) fields.push({ name: "היה בצוות", value: rank(p.rank), inline: true });
+      fields.push({ name: "סיבה", value: String(p.reason ?? "-") });
+      break;
+    case "blacklist.lift":
+      title = `✅ הורד מהרשימה השחורה #${p.number ?? ""}`;
+      fields.push({ name: "החסימה", value: String(p.reason ?? "-") });
+      if (p.why) fields.push({ name: "סיבת ההורדה", value: String(p.why) });
+      break;
+    case "blacklist.expire":
+      title = `⌛ החסימה ברשימה השחורה הסתיימה #${p.number ?? ""}`;
+      fields.push({ name: "החסימה", value: String(p.reason ?? "-") });
+      break;
+    case "rankhold.add":
+      title = `⏸️ קידום עוכב #${p.number ?? ""}`;
+      fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true }, { name: "סיבה", value: String(p.reason ?? "-") });
+      break;
+    case "rankhold.lift":
+      title = `▶️ עיכוב קידום הוסר #${p.number ?? ""}`;
+      fields.push({ name: "העיכוב", value: String(p.reason ?? "-") });
+      if (p.why) fields.push({ name: "סיבת ההסרה", value: String(p.why) });
+      break;
+    case "rankhold.expire":
+      title = `⏯️ עיכוב קידום הסתיים #${p.number ?? ""}`;
+      fields.push({ name: "העיכוב", value: String(p.reason ?? "-") });
+      break;
+    case "leave.add":
+      title = "🗓️ היעדרות חדשה";
+      fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
+      if (p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
+      break;
+    case "leave.end": title = "🔙 היעדרות הסתיימה מוקדם"; break;
+    case "leave.start":
+      title = "🗓️ היעדרות התחילה";
+      fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true });
+      break;
+    case "leave.request":
+      title = `📝 בקשת היעדרות #${p.number ?? ""}`;
+      fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
+      if (p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
+      break;
+    case "leave.cancel":
+      title = `🚫 בקשת היעדרות #${p.number ?? ""} בוטלה על ידי המבקש`;
+      fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
+      break;
+    case "leave.deny":
+      title = `❌ בקשת היעדרות #${p.number ?? ""} נדחתה`;
+      fields.push({ name: "מתאריך", value: date(p.fromDate) ?? "-", inline: true }, { name: "עד", value: date(p.toDate) ?? "-", inline: true });
+      if (p.denyReason) fields.push({ name: "סיבת הדחייה", value: String(p.denyReason) });
+      break;
+    case "leave.expire": title = "🔙 היעדרות הסתיימה"; fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true }); break;
+    default: {
+      title = `⚙️ ${row.action.startsWith("cmd.") ? "/" + row.action.slice(4).replace(/\./g, " ") : row.action}`;
+      const details = Object.entries(p).filter(([, v]) => v !== undefined && v !== null && v !== "");
+      if (details.length) {
+        fields.push({ name: "פרטים", value: details.map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join("\n").slice(0, 1024) });
+      }
+    }
+  }
+  return { title: title.replace(/\s+/g, " ").trim(), fields };
+}
+
+/**
+ * קובץ CSV לאקסל: BOM כדי שאקסל יזהה עברית, ותאים שמתחילים ב-= + - @ (או טאב / שורה חדשה לפניהם)
+ * נשמרים כטקסט ולא מורצים כנוסחה.
+ */
+export function toCsv(headers: string[], rows: (string | number | boolean | null | undefined)[][]): string {
+  const cell = (v: string | number | boolean | null | undefined) => {
+    if (v === null || v === undefined) return "";
+    let s = String(v);
+    if (typeof v === "string" && /^[\s]*[=+\-@]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "﻿" + [headers, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}

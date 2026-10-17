@@ -16,6 +16,8 @@ import { RankHoldsPage } from "./pages/admin/RankHolds";
 import { SettingsPage } from "./pages/admin/Settings";
 import { SystemPage } from "./pages/admin/System";
 import { PermissionsPage } from "./pages/admin/Permissions";
+import { LogPage } from "./pages/admin/Log";
+import { ReportsPage } from "./pages/admin/Reports";
 import { MeContext, StaffSearch } from "./ui";
 
 export function App() {
@@ -71,6 +73,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
   { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: "blacklist" },
+  { to: "/admin/reports", label: "דוחות וגרפים", icon: "📚", need: "reports" },
+  { to: "/admin/log", label: "יומן פעולות", icon: "📜", need: "log" },
   { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
   { to: "/admin/system", label: "מצב המערכת", icon: "🩺", need: "system" },
   { to: "/admin/permissions", label: "הרשאות", icon: "🔐", need: "owner" },
@@ -131,6 +135,8 @@ function Shell({ me }: { me: Me }) {
                 {allowed("/admin/promo") && <Route path="/admin/promo" element={<PromoPage />} />}
                 {allowed("/admin/rankholds") && <Route path="/admin/rankholds" element={<RankHoldsPage />} />}
                 {allowed("/admin/blacklist") && <Route path="/admin/blacklist" element={<BlacklistPage />} />}
+                {allowed("/admin/reports") && <Route path="/admin/reports" element={<ReportsPage />} />}
+                {allowed("/admin/log") && <Route path="/admin/log" element={<LogPage />} />}
                 {allowed("/admin/settings") && <Route path="/admin/settings" element={<SettingsPage />} />}
                 {allowed("/admin/system") && <Route path="/admin/system" element={<SystemPage />} />}
                 {allowed("/admin/permissions") && <Route path="/admin/permissions" element={<PermissionsPage />} />}

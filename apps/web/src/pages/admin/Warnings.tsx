@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, SCORE } from "../../lib/format";
 import type { Warning } from "../../lib/types";
-import { Card, ConfirmDialog, Empty, PageHead, Tag, useAction, useCan } from "../../ui";
+import { Card, ConfirmDialog, Empty, ExportButton, PageHead, Tag, useAction, useCan } from "../../ui";
 
 interface Row { discordId: string; niceName: string; rankName: string; weight: number; score: number; warnings: Warning[] }
 
@@ -17,7 +17,7 @@ export function WarningsPage() {
   const total = q.data?.reduce((n, r) => n + r.warnings.length, 0) ?? 0;
   return (
     <>
-      <PageHead title="אזהרות" sub={q.data ? `${total} אזהרות פעילות אצל ${q.data.length} חברי צוות` : undefined} />
+      <PageHead title="אזהרות" sub={q.data ? `${total} אזהרות פעילות אצל ${q.data.length} חברי צוות` : undefined} actions={<ExportButton kind="warnings" label="כל האזהרות לאקסל" />} />
       {q.data?.length ? q.data.map((r) => (
         <Card key={r.discordId} tone={r.score >= 3 ? "danger" : "warning"}
           title={<Link to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link>}

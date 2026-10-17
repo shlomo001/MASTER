@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, moment } from "../../lib/format";
 import type { Evaluation, MemberActivity } from "../../lib/types";
-import { Card, Empty, PageHead, useAction, useCan } from "../../ui";
+import { Card, Empty, ExportButton, PageHead, useAction, useCan } from "../../ui";
 
 /**
  * פעילות שבועית: עמודה לכל חבר צוות (אחוז מול המינימום של הדרגה, עד 100%).
@@ -18,7 +18,7 @@ export function ActivityPage() {
   const rows = (ev?.results ?? []).filter((r) => !onlyMissing || r.pct < 100);
   return (
     <>
-      <PageHead title="פעילות" sub={ev?.reportsAt ? `טבלת רפורטים: ${moment(ev.reportsAt)} · טבלת טיקטים: ${ev.ticketsAt ? moment(ev.ticketsAt) : "-"}` : undefined} />
+      <PageHead title="פעילות" sub={ev?.reportsAt ? `טבלת רפורטים: ${moment(ev.reportsAt)} · טבלת טיקטים: ${ev.ticketsAt ? moment(ev.ticketsAt) : "-"}` : undefined} actions={<ExportButton kind="activity" />} />
       {ev?.error ? <Card tone="warning" title="⏳ אין עדיין חישוב לשבוע הזה" desc={ev.error} /> : (
         <Card tone="info" title={onlyMissing ? `📉 לא עברו את המינימום (${rows.length}/${ev?.results.length ?? 0})` : `📊 פעילות הצוות (${rows.length})`}
           actions={<label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> רק מי שלא עבר</label>}>

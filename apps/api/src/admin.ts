@@ -8,6 +8,7 @@ import {
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
   OWNER_ONLY_BY_DEFAULT, PERM_KEYS, PERM_LABELS, type PermMatrix,
+  activityHistory, describeAudit, formatDate, getReport, listReports, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
 } from "@ng/core";
 import type { Deps } from "./app.js";
 import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
@@ -311,7 +312,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   app.get("/admin/report", async (c) => c.json(await buildWeeklyReport()));
 
   app.post("/admin/report/send", async (c) => {
-    await enqueue("report", { message: await buildWeeklyReport() });
+    await publishWeeklyReport(gw, c.get("actor").id);
     return c.json({ ok: true }, 202);
   });
 
@@ -337,5 +338,141 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     for (const s of staff) await enqueue("sync_member", { discordId: s.discordId, reconcile: true });
     await audit(c.get("actor"), "cmd.sync", undefined, { count: staff.length });
     return c.json({ queued: staff.length }, 202);
+  });
+  // ---------- הודעה פרטית מהאתר (דרך הבוט) ----------
+
+  app.post("/admin/staff/:id/message", async (c) => {
+    const b = await body(c, z.object({ text: text(1500) }));
+    const id = c.req.param("id");
+    const actor = c.get("actor");
+    const staff = await prisma.staffMember.findUnique({ where: { discordId: id } });
+    if (!staff || staff.status === "REMOVED") throw new NgError("אפשר לשלוח הודעה רק לחבר צוות פעיל", "NOT_FOUND");
+    await assertCanActOn(actor, id);
+    await enqueue("dm", {
+      discordId: id,
+      message: { tone: "info", title: "📨 הודעה מההנהלה", description: b.text, fields: [{ name: "נשלח על ידי", value: `<@${actor.id}>` }] },
+    });
+    await audit(actor, "staff.message", id, { text: b.text });
+    return c.json({ ok: true }, 202);
+  });
+
+  // ---------- יומן פעולות ----------
+
+  app.get("/admin/log", async (c) => {
+    const limit = Math.min(Number(c.req.query("limit")) || 50, 200);
+    const before = c.req.query("before");
+    const rows = await logRows({ member: c.req.query("member"), group: c.req.query("group"), before: before ? new Date(before) : undefined, limit });
+    return c.json({ rows, next: rows.length === limit ? rows[rows.length - 1]!.at : null });
+  });
+
+  // ---------- ארכיון דוחות וגרפים ----------
+
+  app.get("/admin/reports", async (c) => c.json(await listReports()));
+
+  app.get("/admin/reports/:id", async (c) => {
+    const r = await getReport(c.req.param("id"));
+    if (!r) throw new NgError("הדוח לא נמצא", "NOT_FOUND");
+    return c.json(r);
+  });
+
+  app.get("/admin/stats", async (c) => {
+    const weeks = Math.min(Math.max(Number(c.req.query("weeks")) || 12, 1), 52);
+    const [counts, activity, archive] = await Promise.all([weeklyCounts(weeks), activityHistory(), listReports(26)]);
+    return c.json({ weeks: counts, activity, team: archive.reverse().map((r) => ({ at: r.createdAt, ...(r.stats as object) })) });
+  });
+
+  // ---------- ייצוא לאקסל ----------
+
+  app.get("/admin/export/:kind", async (c) => {
+    const kind = c.req.param("kind");
+    let csv: string;
+    if (kind === "staff") {
+      const list = await listStaff({});
+      csv = toCsv(
+        ["שם", "Discord ID", "דרגה", "פעילות", "אחוז פעילות", "לא סלוט", "סיבת לא סלוט", "בהיעדרות", "קידום מעוכב", "הצטרף", "בדרגה מאז"],
+        list.map((m) => [m.niceName, m.discordId, m.rankName, ACTIVITY_HE[m.activity], m.activityPct, m.notSlot ? "כן" : "", m.notSlotReason,
+          m.onLeave ? "כן" : "", m.held ? "כן" : "", formatDate(m.joinedAt), formatDate(m.rankSince)]),
+      );
+    } else if (kind === "warnings") {
+      const list = await prisma.warning.findMany({ include: { staff: true }, orderBy: { issuedAt: "desc" }, take: 5000 });
+      csv = toCsv(
+        ["מספר", "שם", "Discord ID", "סוג", "סיבה", "ניתנה", "ניתנה על ידי", "תרד", "פעילה", "סיבת הסרה"],
+        list.map((w) => [w.number, w.staff.niceName, w.staff.discordId, typeLabel(w.type), w.reason, formatDate(w.issuedAt), w.issuedBy,
+          w.expiresAt ? formatDate(w.expiresAt) : "ללא תפוגה", w.active ? "כן" : "", w.removeWhy]),
+      );
+    } else if (kind === "activity") {
+      const ev = await evaluateActivity(c.get("actor"), { update: false });
+      csv = toCsv(
+        ["שם", "Discord ID", "דרגה", "אחוז", "פעילות", "דוחות", "שאלות", "טיקטים"],
+        ev.results.map((r) => [r.niceName, r.discordId, r.rankName, r.pct, ACTIVITY_HE[r.status], r.reports, r.questions, r.tickets]),
+      );
+    } else {
+      // kind === "log" (הנתיב מוגבל ב-routePerms). יומן הפעולות דורש גם את הרשאת היומן
+      if (!c.get("perms").has("log")) throw new NgError("אין לך הרשאה ליומן הפעולות", "FORBIDDEN");
+      const rows = await logRows({ limit: 5000 });
+      csv = toCsv(
+        ["תאריך", "פעולה", "חבר צוות", "Discord ID", "בוצע על ידי", "מקור", "פרטים"],
+        rows.map((r) => [new Date(r.at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }), r.title, r.target?.name, r.target?.id,
+          r.actor.name ?? r.actor.id, SOURCE_HE[r.source], r.fields.map((f) => `${f.name}: ${f.value}`).join(" | ")]),
+      );
+    }
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date());
+    await audit(c.get("actor"), "cmd.export", undefined, { kind });
+    return c.body(csv, 200, {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${kind}-${date}.csv"`,
+      "cache-control": "no-store",
+    });
+  });
+}
+
+const ACTIVITY_HE: Record<string, string> = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" };
+const SOURCE_HE: Record<string, string> = { DISCORD: "דיסקורד", WEB: "אתר", SYSTEM: "מערכת", IMPORT: "ייבוא" };
+
+/** סינון היומן לפי סוג: תחילית הפעולה */
+const LOG_GROUPS: Record<string, string[]> = {
+  staff: ["staff.", "channel."], warn: ["warn."], blacklist: ["blacklist."], rankhold: ["rankhold."], leave: ["leave."],
+  system: ["config.", "cmd.", "setup.", "activity.", "rank."],
+};
+
+/** שורות יומן הפעולות עם שמות ונוסח בעברית (כמו בערוצי הלוג), מהחדשה לישנה */
+async function logRows(q: { member?: string; group?: string; before?: Date; limit: number }) {
+  const prefixes = q.group ? LOG_GROUPS[q.group] ?? [] : null;
+  const member = q.member && /^\d{17,20}$/.test(q.member) ? q.member : undefined;
+  const rows = await prisma.auditLog.findMany({
+    where: {
+      // כפילויות שלא נשלחות גם ללוג בדיסקורד
+      action: { notIn: ["role.detected", "activity.snapshot"] },
+      ...(prefixes ? { OR: prefixes.map((p) => ({ action: { startsWith: p } })) } : {}),
+      ...(member ? { AND: [{ OR: [{ target: member }, { actor: member }] }] } : {}),
+      ...(q.before && !isNaN(+q.before) ? { createdAt: { lt: q.before } } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: q.limit,
+  });
+  const [ranks, staff] = await Promise.all([
+    prisma.rankConfig.findMany(),
+    prisma.staffMember.findMany({
+      where: { discordId: { in: [...new Set(rows.flatMap((r) => [r.actor, r.target ?? ""]))] } }, select: { discordId: true, niceName: true },
+    }),
+  ]);
+  const levels = Object.fromEntries(ranks.map((r) => [r.key, r.level]));
+  const rankName = Object.fromEntries(ranks.map((r) => [r.key, r.displayName]));
+  const name = new Map(staff.map((s) => [s.discordId, s.niceName]));
+  // מי שלא בצוות (למשל נחסם מבחוץ): השם שנשמר ברשימה השחורה
+  const missing = [...new Set(rows.map((r) => r.target).filter((t): t is string => !!t && /^\d{17,20}$/.test(t) && !name.has(t)))];
+  if (missing.length) {
+    for (const b of await prisma.blacklist.findMany({ where: { discordId: { in: missing }, name: { not: null } }, select: { discordId: true, name: true } })) {
+      if (!name.has(b.discordId)) name.set(b.discordId, b.name!);
+    }
+  }
+  return rows.map((r) => {
+    const { title, fields } = describeAudit(r, routeAudit(r, levels), rankName);
+    const target = r.target && /^\d{17,20}$/.test(r.target) ? { id: r.target, name: name.get(r.target) ?? null } : null;
+    const auto = r.actor === "system" || r.actor === "cli";
+    return {
+      id: r.id, at: r.createdAt.toISOString(), source: r.source, title, fields, target,
+      actor: { id: r.actor, name: auto ? "אוטומטי" : name.get(r.actor) ?? null },
+    };
   });
 }

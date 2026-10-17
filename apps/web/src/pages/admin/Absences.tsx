@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, isoDay, relative } from "../../lib/format";
-import { Card, ConfirmDialog, Empty, MemberSelect, PageHead, useAction, useCan } from "../../ui";
+import { Card, ConfirmDialog, Empty, MemberSelect, PageHead, useAction, useBulk, useCan } from "../../ui";
 
 type Who = { discordId: string; niceName: string; rankName: string };
 export interface AbsencesData {
@@ -17,16 +17,29 @@ export function AbsencesPage() {
   const act = useAction();
   const can = useCan()("absences");
   const [deny, setDeny] = useState<{ id: string; number: number } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [denyAll, setDenyAll] = useState(false);
+  const bulk = useBulk();
   const d = q.data;
+  // רק בקשות שעדיין ממתינות (אחרי רענון, בקשה שטופלה יוצאת מהבחירה)
+  const chosen = (d?.pending ?? []).filter((r) => picked.has(r.id));
+  const people = chosen.map((r) => ({ id: r.id, name: `#${r.number} ${r.niceName}` }));
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allPicked = !!d?.pending.length && d.pending.every((r) => picked.has(r.id));
   return (
     <>
       <PageHead title="היעדרויות" sub="בקשות לאישור, מי בהיעדרות עכשיו ומי בקרוב" />
       <Card tone={d?.pending.length ? "warning" : "success"} title={`📝 בקשות שממתינות לאישור${d ? ` (${d.pending.length})` : ""}`}
-        desc="אישור או דחייה כאן מעדכנים גם את הכרטיס בערוץ הבקשות בדיסקורד, והמבקש מקבל הודעה פרטית.">
+        desc="אישור או דחייה כאן מעדכנים גם את הכרטיס בערוץ הבקשות בדיסקורד, והמבקש מקבל הודעה פרטית."
+        actions={can && (d?.pending.length ?? 0) > 1 && (
+          <label className="inline-check"><input type="checkbox" className="pick" checked={allPicked}
+            onChange={() => setPicked(allPicked ? new Set() : new Set(d!.pending.map((r) => r.id)))} /> בחירת כולן</label>
+        )}>
         {d?.pending.length ? (
           <ul className="rows">
             {d.pending.map((r) => (
               <li className="row row-link" key={r.id}>
+                {can && <input type="checkbox" className="pick" aria-label={`בחירה: בקשה #${r.number}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}
                 <div className="grow">
                   <div className="title">#{r.number} · <Link className="stretch" to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <span className="meta">· {r.rankName}</span></div>
                   <div className="meta">{day(r.fromDate)} עד {day(r.toDate)} · {r.reason}</div>
@@ -40,6 +53,17 @@ export function AbsencesPage() {
             ))}
           </ul>
         ) : <Empty>{q.isLoading ? "טוען..." : "אין בקשות שממתינות לאישור."}</Empty>}
+        {can && chosen.length > 0 && (
+          <div className="bulk-bar" role="region" aria-label="פעולה על הבקשות המסומנות">
+            <div className="grow"><strong>נבחרו {chosen.length}</strong></div>
+            <button className="btn small primary" onClick={async () => {
+              const failed = await bulk(people, (id) => post(`/admin/absence-requests/${id}/decide`, { approve: true }), (n) => `אושרו ${n} בקשות.`);
+              if (!failed.length) setPicked(new Set());
+            }}>אישור המסומנות</button>
+            <button className="btn small danger" onClick={() => setDenyAll(true)}>דחיית המסומנות</button>
+            <button className="btn small" onClick={() => setPicked(new Set())}>ניקוי</button>
+          </div>
+        )}
       </Card>
 
       <div className="grid-2 mt">
@@ -76,6 +100,13 @@ export function AbsencesPage() {
 
       {can && <AddAbsence />}
 
+      <ConfirmDialog open={denyAll} tone="danger" title={`דחיית ${chosen.length} בקשות`} confirm="דחיית כולן"
+        body={<p>{people.map((p) => p.name).join(", ")}</p>}
+        reasonLabel="סיבה (לא חובה, תישלח לכל המבקשים)" onClose={() => setDenyAll(false)}
+        onConfirm={async (reason) => {
+          const failed = await bulk(people, (id) => post(`/admin/absence-requests/${id}/decide`, { approve: false, reason: reason || undefined }), (n) => `נדחו ${n} בקשות.`);
+          if (!failed.length) setPicked(new Set());
+        }} />
       <ConfirmDialog open={!!deny} tone="danger" title={`דחיית בקשה #${deny?.number ?? ""}`} confirm="דחיית הבקשה"
         reasonLabel="סיבה (לא חובה, תישלח למבקש)" onClose={() => setDeny(null)}
         onConfirm={(reason) => act(() => post(`/admin/absence-requests/${deny!.id}/decide`, { approve: false, reason: reason || undefined }), `בקשה #${deny!.number} נדחתה.`)} />

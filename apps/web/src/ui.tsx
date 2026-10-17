@@ -99,7 +99,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 // ---------- חלון אישור (עם שדה סיבה אם צריך) ----------
 
 export function ConfirmDialog(props: {
-  open: boolean; tone?: Tone; title: string; body?: ReactNode; confirm: string; reasonLabel?: string; reasonRequired?: boolean;
+  open: boolean; tone?: Tone; title: string; body?: ReactNode; confirm: string; reasonLabel?: string; reasonRequired?: boolean; reasonMax?: number;
   onConfirm: (reason: string) => Promise<unknown> | void; onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -120,7 +120,7 @@ export function ConfirmDialog(props: {
         {props.body}
         {props.reasonLabel && (
           <label className="lbl">{props.reasonLabel}
-            <textarea value={reason} onChange={(e) => setReason(e.target.value)} required={props.reasonRequired} maxLength={300} />
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} required={props.reasonRequired} maxLength={props.reasonMax ?? 300} />
           </label>
         )}
         <div className="btns">
@@ -169,11 +169,11 @@ export function useStaff() {
   return useQuery({ queryKey: ["staff", {}], queryFn: () => api<StaffRow[]>("/admin/staff") });
 }
 
-export function MemberSelect({ value, onChange, required }: { value: string; onChange: (id: string) => void; required?: boolean }) {
+export function MemberSelect({ value, onChange, required, placeholder = "בחר חבר צוות" }: { value: string; onChange: (id: string) => void; required?: boolean; placeholder?: string }) {
   const staff = useStaff();
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} required={required}>
-      <option value="">בחר חבר צוות</option>
+      <option value="">{placeholder}</option>
       {staff.data?.map((m) => <option key={m.discordId} value={m.discordId}>{m.niceName} · {m.rankName}</option>)}
     </select>
   );
@@ -239,4 +239,31 @@ export function StaffSearch() {
       )}
     </div>
   );
+}
+
+/** הורדת קובץ לאקסל (CSV). מוצג רק למי שמורשה לייצא */
+export function ExportButton({ kind, label = "הורדה לאקסל" }: { kind: "staff" | "warnings" | "activity" | "log"; label?: string }) {
+  const can = useCan();
+  if (!can("export") || (kind === "log" && !can("log"))) return null;
+  return <a className="btn small" href={`/api/admin/export/${kind}`} download>⬇️ {label}</a>;
+}
+
+/**
+ * פעולה על כמה חברי צוות: כל אחד בנפרד, עם אותם כללים כמו פעולה בודדת.
+ * בסוף הודעה אחת: כמה הצליחו, ומי לא ולמה. מחזיר את מי שנכשל.
+ */
+export function useBulk() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return async (people: { id: string; name: string }[], fn: (id: string) => Promise<unknown>, ok: (n: number) => string) => {
+    const failed: string[] = [];
+    for (const p of people) {
+      try { await fn(p.id); } catch (e) { failed.push(`${p.name}: ${errText(e)}`); }
+    }
+    const done = people.length - failed.length;
+    if (done) toast("success", ok(done));
+    if (failed.length) toast("danger", `לא בוצע עבור ${failed.length}: ${failed.join(" · ")}`);
+    await qc.invalidateQueries();
+    return failed;
+  };
 }

@@ -30,6 +30,11 @@ const TABLE: [method: string, path: RegExp, need: PermKey | "owner"][] = [
   ["POST", /^\/api\/admin\/report\/send$/, "maintenance"],
   ["POST", /^\/api\/admin\/sync$/, "maintenance"],
   ["GET", /^\/api\/admin\/status$/, "system"],
+  ["POST", /^\/api\/admin\/staff\/\d+\/message$/, "message"],
+  ["GET", /^\/api\/admin\/log$/, "log"],
+  ["GET", /^\/api\/admin\/reports(\/[a-z0-9]+)?$/, "reports"],
+  ["GET", /^\/api\/admin\/stats$/, "reports"],
+  ["GET", /^\/api\/admin\/export\/(staff|warnings|activity|log)$/, "export"],
   ["*", /^\/api\/admin\/permissions$/, "owner"],
 ];
 

@@ -86,3 +86,22 @@ export interface Evaluation {
   error: string | null; results: MemberActivity[]; skipped: { discordId: string; niceName: string; why: string }[];
   reportsAt?: string; ticketsAt?: string;
 }
+
+export interface LogRow {
+  id: string; at: string; source: "DISCORD" | "WEB" | "SYSTEM" | "IMPORT"; title: string;
+  fields: { name: string; value: string; inline?: boolean }[];
+  target: { id: string; name: string | null } | null;
+  actor: { id: string; name: string | null };
+}
+export interface LogPage { rows: LogRow[]; next: string | null }
+
+export interface TeamStats {
+  staff: number; active: number; partial: number; inactive: number; notSlot: number; onLeave: number;
+  warnings: number; holds: number; blacklist: number; promo: number;
+}
+export interface ReportListItem { id: string; createdAt: string; sentBy: string; stats: TeamStats }
+export interface Stats {
+  weeks: { start: string; joins: number; removals: number; warnings: number; promotions: number; leaves: number; blacklist: number }[];
+  activity: { reports: { at: string; total: number }[]; tickets: { at: string; total: number }[] };
+  team: (TeamStats & { at: string })[];
+}

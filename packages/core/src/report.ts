@@ -5,6 +5,7 @@ import { untilText } from "./duration.js";
 import { day, type Notice } from "./notice.js";
 import { eligibleForPromotion } from "./promo.js";
 import { listRankHolds } from "./rankHold.js";
+import type { DiscordGateway } from "./types.js";
 
 /** הדוח השבועי: נשלח לערוץ הדוחות (בוט), מוצג ב-/report ובאתר. */
 /** רשימה לשדה בכרטיס (עד 1024 תווים). */
@@ -46,3 +47,87 @@ export async function buildWeeklyReport(now = new Date()): Promise<Notice> {
   };
 }
 
+
+/** מספרי הצוות ברגע נתון (נשמרים עם כל דוח בארכיון, לגרפים לאורך זמן). */
+export async function teamStats(now = new Date()) {
+  const [byActivity, notSlot, onLeave, warnings, holds, blacklist, promo] = await Promise.all([
+    prisma.staffMember.groupBy({ by: ["activity"], where: { status: { not: "REMOVED" } }, _count: true }),
+    prisma.staffMember.count({ where: { status: { not: "REMOVED" }, notSlot: true } }),
+    prisma.leave.count({ where: { endedEarly: false, fromDate: { lte: now }, toDate: { gte: now } } }),
+    prisma.warning.count({ where: { active: true, staff: { status: { not: "REMOVED" } } } }),
+    listRankHolds(now),
+    listBlacklist(now),
+    eligibleForPromotion(now),
+  ]);
+  const n = (a: string) => byActivity.find((x) => x.activity === a)?._count ?? 0;
+  return {
+    staff: byActivity.reduce((s, x) => s + x._count, 0), active: n("ACTIVE"), partial: n("PARTIAL"), inactive: n("INACTIVE"),
+    notSlot, onLeave, warnings, holds: holds.length, blacklist: blacklist.length, promo: promo.length,
+  };
+}
+export type TeamStats = Awaited<ReturnType<typeof teamStats>>;
+
+/** שליחת הדוח השבועי לערוץ הדוחות, עם עותק בארכיון. sentBy: מי שלח (system = אוטומטי). */
+export async function publishWeeklyReport(gw: DiscordGateway, sentBy: string, now = new Date()) {
+  const [notice, stats] = await Promise.all([buildWeeklyReport(now), teamStats(now)]);
+  await prisma.reportArchive.create({ data: { notice: notice as object, stats, sentBy, createdAt: now } });
+  await gw.report(notice);
+  return notice;
+}
+
+export function listReports(limit = 52) {
+  return prisma.reportArchive.findMany({ orderBy: { createdAt: "desc" }, take: limit, select: { id: true, createdAt: true, stats: true, sentBy: true } });
+}
+
+export function getReport(id: string) {
+  return prisma.reportArchive.findUnique({ where: { id } });
+}
+
+const WEEK = 7 * 86_400_000;
+
+/**
+ * כמה פעולות היו בכל שבוע, מיומן הפעולות. שבועות של 7 ימים אחורה מעכשיו (האחרון = 7 הימים האחרונים).
+ * קידום = שינוי דרגה לדרגה גבוהה יותר.
+ */
+export async function weeklyCounts(weeks: number, now = new Date()) {
+  const from = new Date(+now - weeks * WEEK);
+  const [rows, ranks] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { createdAt: { gt: from, lte: now }, action: { in: ["staff.add", "staff.remove", "warn.give", "staff.setrank", "leave.add", "blacklist.add"] } },
+      select: { action: true, payload: true, createdAt: true },
+    }),
+    prisma.rankConfig.findMany({ select: { key: true, level: true } }),
+  ]);
+  const level = Object.fromEntries(ranks.map((r) => [r.key, r.level]));
+  const out = Array.from({ length: weeks }, (_, k) => ({
+    start: new Date(+from + k * WEEK).toISOString(), joins: 0, removals: 0, warnings: 0, promotions: 0, leaves: 0, blacklist: 0,
+  }));
+  for (const r of rows) {
+    const w = out[Math.min(weeks - 1, Math.floor((+r.createdAt - +from - 1) / WEEK))];
+    if (!w) continue;
+    const p = (r.payload ?? {}) as Record<string, unknown>;
+    switch (r.action) {
+      case "staff.add": w.joins++; break;
+      case "staff.remove": w.removals++; break;
+      case "warn.give": w.warnings++; break;
+      case "leave.add": w.leaves++; break;
+      case "blacklist.add": w.blacklist++; break;
+      case "staff.setrank": if ((level[String(p.to)] ?? 0) > (level[String(p.from)] ?? 0)) w.promotions++; break;
+    }
+  }
+  return out;
+}
+
+/** סך הדוחות / הטיקטים של הצוות בכל טבלת פעילות שנקלטה (האחרונות), לגרף לאורך זמן. */
+export async function activityHistory(limit = 26) {
+  const staff = new Set((await prisma.staffMember.findMany({ select: { discordId: true } })).map((s) => s.discordId));
+  const snaps = await prisma.activitySnapshot.findMany({
+    orderBy: { sourceUpdatedAt: "desc" }, take: limit * 2,
+    include: { entries: { select: { discordId: true, reports: true, tickets: true } } },
+  });
+  const pick = (kind: "REPORTS" | "TICKETS") => snaps.filter((s) => s.kind === kind).slice(0, limit).reverse().map((s) => ({
+    at: s.sourceUpdatedAt.toISOString(),
+    total: s.entries.filter((e) => staff.has(e.discordId)).reduce((sum, e) => sum + ((kind === "REPORTS" ? e.reports : e.tickets) ?? 0), 0),
+  }));
+  return { reports: pick("REPORTS"), tickets: pick("TICKETS") };
+}

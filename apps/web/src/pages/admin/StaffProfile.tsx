@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, SCORE } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
@@ -19,7 +19,8 @@ export function StaffProfilePage() {
   const removed = p.status === "REMOVED";
   return (
     <>
-      <PageHead title={p.niceName} sub={<>{p.rankName} · {removed ? "הוסר מהצוות" : p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"} · בצוות מאז {day(p.joinedAt)}</>} />
+      <PageHead title={p.niceName} sub={<>{p.rankName} · {removed ? "הוסר מהצוות" : p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"} · בצוות מאז {day(p.joinedAt)}</>}
+        actions={can("log") && <Link className="btn small" to={`/admin/log?member=${p.discordId}`}>📜 הפעולות שלו ביומן</Link>} />
       {removed ? (can("staff.remove") ? <RemovedActions p={p} /> : <Card desc="הוא הוסר מהצוות." />) : (
         <div className="grid-2">
           <div className="stack">
@@ -31,6 +32,7 @@ export function StaffProfilePage() {
             <Summary p={p} />
             <AbsenceCard p={p} />
             <TimelineCard t={p.timeline} />
+            {can("message") && <MessageCard p={p} />}
             <NotesCard p={p} />
             {can("staff.remove") && <DangerZone p={p} />}
           </div>
@@ -207,6 +209,23 @@ function AbsenceCard({ p }: { p: StaffProfile }) {
         <input placeholder="סיבה (לא חובה)" maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
         <div className="btns"><button className="btn">רישום היעדרות</button></div>
       </form>}
+    </Card>
+  );
+}
+
+/** הודעה פרטית מהאתר: הבוט שולח אותה בדיסקורד, עם השם של מי ששלח. נרשמת ביומן */
+function MessageCard({ p }: { p: StaffProfile }) {
+  const act = useAction();
+  const [text, setText] = useState("");
+  return (
+    <Card tone="info" title="📨 הודעה פרטית" desc="הבוט שולח לו את ההודעה בפרטי בדיסקורד, עם השם שלך. אם ההודעות הפרטיות שלו חסומות, ערוץ ההתראות יעדכן.">
+      <form className="form mt" onSubmit={async (e) => {
+        e.preventDefault();
+        if (await act(() => post(`/admin/staff/${p.discordId}/message`, { text }), `ההודעה ל${p.niceName} נשלחה לבוט, ותגיע אליו בעוד כמה שניות.`)) setText("");
+      }}>
+        <textarea placeholder="מה לכתוב לו?" required maxLength={1500} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="btns"><button className="btn small primary">שליחת הודעה</button></div>
+      </form>
     </Card>
   );
 }

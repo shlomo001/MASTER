@@ -271,3 +271,14 @@ model WebSession {
 
   @@index([discordId])
 }
+
+/// ארכיון הדוחות השבועיים: מה נשלח, ומספרים לגרפים לאורך זמן
+model ReportArchive {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  notice    Json // הכרטיס כפי שנשלח לערוץ הדוחות
+  stats     Json // מספרי הצוות באותו רגע
+  sentBy    String // Discord ID, או system בשליחה האוטומטית
+
+  @@index([createdAt])
+}

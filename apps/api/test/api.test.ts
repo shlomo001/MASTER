@@ -36,7 +36,7 @@ const post = (path: string, data: unknown, cookie?: string, headers: Record<stri
 const queued = (kind: string) => prisma.pendingAction.findMany({ where: { kind } });
 
 async function reset() {
-  for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "blacklist", "staffMember", "setting"] as const) {
+  for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "reportArchive", "blacklist", "staffMember", "setting"] as const) {
     await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
   }
   await seedRanks();
@@ -340,5 +340,97 @@ describe("management actions go through the same rules and reach Discord via the
     const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.boss));
     expect(res.status).toBe(403);
     expect((await res.json() as { error: string }).error).toContain("הרשאה");
+  });
+});
+
+describe("phase 2 and 3: action log, direct message, report archive, charts, export", () => {
+  const onlySup = (perms: Record<string, string[]>) => updateSettings({ permissions: { view: [MGR, SUP], ...perms } });
+
+  it("action log: who did what to whom, with names, newest first, filtered by member", async () => {
+    const boss = await as(id.boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור" }, boss);
+    await post(`/admin/staff/${id.other}/notes`, { text: "הערה" }, boss);
+    const res = await get(`/admin/log?member=${id.me}`, boss);
+    expect(res.status).toBe(200);
+    const log = await res.json() as { rows: { title: string; target: { id: string; name: string } | null; actor: { id: string }; source: string }[]; next: string | null };
+    expect(log.rows[0]).toMatchObject({ title: expect.stringContaining("אזהרה"), target: { id: id.me, name: "Me" }, actor: { id: id.boss }, source: "WEB" });
+    expect(log.rows.every((r) => r.target?.id === id.me || r.actor.id === id.me)).toBe(true);
+    // סינון לפי סוג
+    const warns = await (await get("/admin/log?group=warn", boss)).json() as { rows: { title: string }[] };
+    expect(warns.rows.length).toBe(1);
+  });
+
+  it("action log pages with 'before'", async () => {
+    const sys: Actor = { id: "system", source: "SYSTEM" };
+    for (let k = 0; k < 5; k++) await prisma.auditLog.create({ data: { actor: sys.id, source: "SYSTEM", action: "cmd.sync", createdAt: new Date(Date.UTC(2026, 0, 1 + k)) } });
+    const boss = await as(id.boss);
+    const first = await (await get("/admin/log?group=system&limit=3", boss)).json() as { rows: { at: string }[]; next: string | null };
+    expect(first.rows.length).toBe(3);
+    expect(first.next).toBe(first.rows[2]!.at);
+    const second = await (await get(`/admin/log?group=system&limit=3&before=${encodeURIComponent(first.next!)}`, boss)).json() as { rows: unknown[]; next: string | null };
+    expect(second.rows.length).toBe(2);
+    expect(second.next).toBeNull();
+  });
+
+  it("direct message from the website: goes to the bot's queue, logged, needs the message permission", async () => {
+    const res = await post(`/admin/staff/${id.me}/message`, { text: "שלום, תעדכן אותנו בבקשה" }, await as(id.boss));
+    expect(res.status).toBe(202);
+    expect((await queued("dm"))[0]!.payload).toMatchObject({ discordId: id.me, message: { title: "📨 הודעה מההנהלה", description: "שלום, תעדכן אותנו בבקשה" } });
+    expect(await prisma.auditLog.findFirst({ where: { action: "staff.message" } })).toMatchObject({ actor: id.boss, target: id.me, source: "WEB" });
+
+    expect((await post(`/admin/staff/${id.outsider}/message`, { text: "x" }, await as(id.boss))).status).toBe(404);
+    expect((await post(`/admin/staff/${id.me}/message`, { text: "" }, await as(id.boss))).status).toBe(400);
+    await onlySup({ message: [] });
+    expect((await post(`/admin/staff/${id.me}/message`, { text: "x" }, await as(id.sup))).status).toBe(403);
+  });
+
+  it("direct message keeps the rank rule (not to same or higher rank)", async () => {
+    await addStaff({ id: "system", source: "SYSTEM" }, { discordId: id.boss, niceName: "Boss", rankKey: "helper" });
+    expect((await post(`/admin/staff/${id.me}/message`, { text: "x" }, await as(id.boss))).status).toBe(403);
+  });
+
+  it("sending the weekly report keeps a copy in the archive", async () => {
+    const boss = await as(id.boss);
+    expect((await post("/admin/report/send", {}, boss)).status).toBe(202);
+    const list = await (await get("/admin/reports", boss)).json() as { id: string; createdAt: string; stats: { staff: number } }[];
+    expect(list.length).toBe(1);
+    expect(list[0]!.stats.staff).toBe(2);
+    const one = await (await get(`/admin/reports/${list[0]!.id}`, boss)).json() as { notice: { title: string } };
+    expect(one.notice.title).toContain("דוח שבועי");
+    await onlySup({ reports: [] });
+    expect((await get("/admin/reports", await as(id.sup))).status).toBe(403);
+  });
+
+  it("charts: counts per week from the action log", async () => {
+    const boss = await as(id.boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, boss);
+    const s = await (await get("/admin/stats?weeks=4", boss)).json() as { weeks: { start: string; joins: number; warnings: number }[] };
+    expect(s.weeks.length).toBe(4);
+    const last = s.weeks[3]!;
+    expect(last.joins).toBe(2);
+    expect(last.warnings).toBe(1);
+  });
+
+  it("export for Excel: staff list as a download, only with the export permission", async () => {
+    const boss = await as(id.boss);
+    const res = await get("/admin/export/staff", boss);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(res.headers.get("content-disposition")).toMatch(/attachment; filename="staff-\d{4}-\d{2}-\d{2}\.csv"/);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // BOM: אקסל מזהה עברית
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain("Me");
+    expect(text).toContain(id.other);
+    for (const kind of ["warnings", "activity", "log"]) expect((await get(`/admin/export/${kind}`, boss)).status, kind).toBe(200);
+    expect((await get("/admin/export/secrets", boss)).status).toBe(403);
+    await onlySup({ export: [] });
+    expect((await get("/admin/export/staff", await as(id.sup))).status).toBe(403);
+  });
+
+  it("staff members never reach any of these", async () => {
+    const me = await as(id.me);
+    for (const p of ["/admin/log", "/admin/reports", "/admin/stats", "/admin/export/staff"]) expect((await get(p, me)).status, p).toBe(403);
+    expect((await post(`/admin/staff/${id.other}/message`, { text: "x" }, me)).status).toBe(403);
   });
 });
