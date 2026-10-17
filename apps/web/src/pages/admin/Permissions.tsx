@@ -42,6 +42,11 @@ export function PermissionsPage() {
     .sort((a, b) => b.position - a.position);
   const toggle = (key: string, role: string) =>
     setMatrix((m) => ({ ...m, [key]: m[key]?.includes(role) ? m[key]!.filter((r) => r !== role) : [...(m[key] ?? []), role] }));
+  // הסרת רול מהטבלה: הוא מאבד את כל הפעולות (חל רק אחרי שמירה)
+  const removeColumn = (role: string) => {
+    setColumns((cs) => cs.filter((c) => c !== role));
+    setMatrix((m) => Object.fromEntries(Object.entries(m).map(([k, rs]) => [k, rs.filter((r) => r !== role)])));
+  };
 
   if (!data.data) return <PageHead title="הרשאות" />;
   return (
@@ -49,12 +54,19 @@ export function PermissionsPage() {
       <PageHead title="הרשאות" sub="מי מורשה לכל פעולה, באתר ובבוט. רק הבעלים רואים ועורכים את העמוד הזה." />
       <Card tone="gold" title="🔐 מטריצת הרשאות"
         desc="מסמנים לכל פעולה אילו רולים מורשים. הבעלים מורשים תמיד להכול, ובנוסף חל הכלל שאין פעולה על חבר צוות בדרגה שווה או גבוהה.">
+        {columns.length > 4 && <p className="hint mt">יש עוד רולים משמאל: גוללים את הטבלה הצידה.</p>}
         <div className="perm-wrap">
           <table className="perm-table">
             <thead>
               <tr>
                 <th scope="col">פעולה</th>
-                {columns.map((r) => <th scope="col" key={r}>{roleName.get(r) ?? r}</th>)}
+                {columns.map((r) => (
+                  <th scope="col" key={r}>
+                    <span className="perm-role">{roleName.get(r) ?? r}</span>
+                    <button type="button" className="perm-remove" title="הסרת הרול מהטבלה" aria-label={`הסרת ${roleName.get(r) ?? r} מהטבלה`}
+                      onClick={() => removeColumn(r)}>✕</button>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -83,6 +95,7 @@ export function PermissionsPage() {
             <button className="btn" disabled={!add} onClick={() => { setColumns([...columns, add]); setAdd(""); }}>הוספה</button>
           </div>
         </div>
+        <p className="hint mt">שינויים, הוספה והסרה של רולים חלים רק אחרי "שמירת ההרשאות".</p>
         <div className="btns mt">
           <button className="btn primary" onClick={() => void act(() => put("/admin/permissions", { matrix }), "ההרשאות נשמרו. הן חלות מיד, באתר ובבוט.")}>שמירת ההרשאות</button>
         </div>
