@@ -61,7 +61,7 @@ export function LogPage() {
                     <div className="meta">{r.fields.map((f) => <span key={f.name} className="log-field"><strong>{f.name}:</strong> {f.value}</span>)}</div>
                   )}
                   <div className="meta">
-                    <span title={moment(r.at)}>{relative(r.at)}</span> · {r.actor.name ?? r.actor.id} · {SOURCE[r.source]}
+                    <span title={moment(r.at)}>{relative(r.at)}</span> · על ידי <strong>{r.actor.name ?? r.actor.id}</strong> · {SOURCE[r.source]}
                   </div>
                 </div>
               </li>

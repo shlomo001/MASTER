@@ -388,6 +388,17 @@ describe("phase 2 and 3: action log, direct message, report archive, charts, exp
     expect(warns.rows.length).toBe(1);
   });
 
+  it("action log: who did it has a name even when not on the staff (from Discord, else the website login)", async () => {
+    const boss = await as(id.boss); // הבעלים: לא בצוות, אבל בשרת
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור" }, boss);
+    // מישהו שכבר לא בשרת: השם מהכניסה לאתר
+    await createSession({ discordId: "100000000000000077", name: "Gone Manager", avatar: null });
+    await prisma.auditLog.create({ data: { actor: "100000000000000077", source: "WEB", action: "staff.note", target: id.me, payload: { text: "x" } } });
+    const log = await (await get(`/admin/log?member=${id.me}`, boss)).json() as { rows: { actor: { id: string; name: string | null } }[] };
+    expect(log.rows.find((r) => r.actor.id === id.boss)?.actor.name).toBe("Name1");
+    expect(log.rows.find((r) => r.actor.id === "100000000000000077")?.actor.name).toBe("Gone Manager");
+  });
+
   it("action log pages with 'before'", async () => {
     const sys: Actor = { id: "system", source: "SYSTEM" };
     for (let k = 0; k < 5; k++) await prisma.auditLog.create({ data: { actor: sys.id, source: "SYSTEM", action: "cmd.sync", createdAt: new Date(Date.UTC(2026, 0, 1 + k)) } });

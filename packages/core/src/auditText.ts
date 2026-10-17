@@ -46,6 +46,14 @@ export function describeAudit(
       break;
     case "staff.note": title = "🗒️ הערת הנהלה"; fields.push({ name: "הערה", value: String(p.text ?? "-") }); break;
     case "staff.message": title = "📨 הודעה פרטית מהאתר"; fields.push({ name: "ההודעה", value: String(p.text ?? "-") }); break;
+    case "config.permissions":
+      title = "🔐 ההרשאות עודכנו";
+      fields.push({ name: "פעולות בטבלה", value: String(Object.keys(p).length) });
+      break;
+    case "config.settings":
+      title = "⚙️ ההגדרות עודכנו";
+      fields.push({ name: "מה השתנה", value: Object.keys(p).join(", ") || "-" });
+      break;
     case "cmd.export": title = "⬇️ ייצוא לאקסל"; fields.push({ name: "מה", value: EXPORT[String(p.kind)] ?? String(p.kind ?? "-"), inline: true }); break;
     case "activity.evaluate": title = "📊 חישוב פעילות"; fields.push({ name: "חברי צוות", value: String(p.members ?? "-"), inline: true }); break;
     case "channel.archive": title = "📦 החדר האישי הועבר לארכיון"; break;
