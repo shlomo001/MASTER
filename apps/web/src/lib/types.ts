@@ -14,8 +14,8 @@ export interface Me {
 }
 
 export type Perm =
-  | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold"
-  | "blacklist" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system";
+  | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold" | "rankhold.lift"
+  | "blacklist" | "blacklist.lift" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system";
 
 export interface Warning {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;

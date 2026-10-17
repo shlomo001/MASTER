@@ -26,6 +26,20 @@ describe("permission matrix", () => {
     expect(permsFor([MGR], false, m, MGR).has("view")).toBe(true);
   });
 
+  it("lifting a block / a hold is its own key; until set, it follows the add key", () => {
+    // בלי הגדרה: כמו החסימה עצמה (רול הניהול)
+    expect(permsFor([MGR], false, {}, MGR).has("blacklist.lift")).toBe(true);
+    // הוגדרה רק החסימה: ההסרה עוברת לאותם רולים
+    expect(permsFor([SUP], false, { blacklist: [SUP] }, MGR).has("blacklist.lift")).toBe(true);
+    expect(permsFor([MGR], false, { blacklist: [SUP] }, MGR).has("blacklist.lift")).toBe(false);
+    // הוגדרו בנפרד: חסימה בלי הסרה, והסרה בלי חסימה
+    const m = { blacklist: [SUP], "blacklist.lift": [MGR], rankhold: [MGR], "rankhold.lift": [] as string[] };
+    expect([...permsFor([SUP], false, m, MGR)].filter((k) => k.startsWith("blacklist"))).toEqual(["blacklist"]);
+    expect([...permsFor([MGR], false, m, MGR)].filter((k) => k.startsWith("blacklist"))).toEqual(["blacklist.lift"]);
+    expect(permsFor([MGR], false, m, MGR).has("rankhold")).toBe(true);
+    expect(permsFor([MGR], false, m, MGR).has("rankhold.lift")).toBe(false);
+  });
+
   it("not in the server: nothing", () => {
     expect(permsFor(null, false, {}, MGR).size).toBe(0);
   });

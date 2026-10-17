@@ -218,6 +218,31 @@ describe("permission matrix", () => {
     }
   });
 
+  it("blocking and lifting are separate: each needs its own permission", async () => {
+    const boss = await as(id.boss);
+    await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "x" }, boss);
+    await post("/admin/rankholds", { discordId: id.me, duration: "week", reason: "x" }, boss);
+    // רק חסימה ועיכוב, בלי ההסרות
+    await updateSettings({ permissions: { view: [SUP], blacklist: [SUP], "blacklist.lift": [], rankhold: [SUP], "rankhold.lift": [] } });
+    const sup = await as(id.sup);
+    await get("/me", sup); // רענון הדף: ההרשאות נקראות מחדש
+    expect((await get("/admin/blacklist", sup)).status).toBe(200);
+    expect((await post(`/admin/blacklist/${id.stranger}/lift`, {}, sup)).status).toBe(403);
+    expect((await post(`/admin/rankholds/${id.me}/lift`, {}, sup)).status).toBe(403);
+    expect((await post("/admin/rankholds", { discordId: id.other, duration: "week", reason: "x" }, sup)).status).toBe(201);
+    // רק ההסרות, בלי חסימה ועיכוב: רואה את הרשימה ומסיר, אבל לא חוסם
+    await updateSettings({ permissions: { view: [SUP], blacklist: [], "blacklist.lift": [SUP], rankhold: [], "rankhold.lift": [SUP] } });
+    await get("/me", sup);
+    expect((await get("/admin/blacklist", sup)).status).toBe(200);
+    expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x" }, sup)).status).toBe(403);
+    expect((await post("/admin/rankholds", { discordId: id.other, duration: "week", reason: "x" }, sup)).status).toBe(403);
+    expect((await post(`/admin/blacklist/${id.stranger}/lift`, {}, sup)).status).toBe(200);
+    expect((await post(`/admin/rankholds/${id.me}/lift`, {}, sup)).status).toBe(200);
+    const me = await (await get("/me", sup)).json() as { perms: string[] };
+    expect(me.perms).toEqual(expect.arrayContaining(["blacklist.lift", "rankhold.lift"]));
+    expect(me.perms).not.toContain("blacklist");
+  });
+
   it("removal with a blacklist needs the blacklist permission too", async () => {
     await updateSettings({ permissions: { view: [SUP], "staff.remove": [SUP], blacklist: [] } });
     try {

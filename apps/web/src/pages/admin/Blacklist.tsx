@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../../lib/api";
 import { day, daysLeft } from "../../lib/format";
 import type { BlacklistRow } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, errText, PageHead, Tag, useAction, type DurationValue } from "../../ui";
+import { Card, ConfirmDialog, DurationPicker, Empty, errText, PageHead, Tag, useAction, type DurationValue, useCan } from "../../ui";
 import { useRanks } from "./StaffList";
 
 /** רשימה שחורה: חסימה מחזרה לצוות (לא מהשרת). טבלה עם זמנים, הוספה לפי Discord ID והורדה גם לפני הזמן. */
@@ -12,11 +12,12 @@ export function BlacklistPage() {
   const ranks = useRanks();
   const act = useAction();
   const [lift, setLift] = useState<BlacklistRow | null>(null);
+  const can = useCan();
   const rankName = (k: string) => ranks.data?.find((r) => r.key === k)?.displayName ?? k;
   return (
     <>
       <PageHead title="רשימה שחורה" sub="מי שחסום לא נכנס לצוות בשום דרך. אם יקבל רול דרגה, הבוט יוריד אותו." />
-      <AddBlacklist />
+      {can("blacklist") && <AddBlacklist />}
       <Card className="mt" tone="danger" title={`⛔ חסומים${q.data ? ` (${q.data.length})` : ""}`}>
         {q.data?.length ? (
           <ul className="rows">
@@ -30,7 +31,7 @@ export function BlacklistPage() {
                     {r.expiresAt ? <>עד {day(r.expiresAt)} · {daysLeft(r.daysLeft)}</> : "לתמיד"} · מאז {day(r.createdAt)}
                   </div>
                 </div>
-                <button className="btn small" onClick={() => setLift(r)}>הורדה מהרשימה</button>
+                {can("blacklist.lift") && <button className="btn small" onClick={() => setLift(r)}>הורדה מהרשימה</button>}
               </li>
             ))}
           </ul>

@@ -8,10 +8,10 @@ import type { Duration, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
 /** המחובר והרשאותיו, לכל העמודים */
 export const MeContext = createContext<Me | null>(null);
 
-/** האם מותר למחובר לבצע פעולה (מסתיר כפתורים; השרת אוכף בכל מקרה). */
-export function useCan(): (key: Perm) => boolean {
+/** האם מותר למחובר לבצע פעולה (רשימה = מספיקה אחת). מסתיר כפתורים; השרת אוכף בכל מקרה. */
+export function useCan(): (key: Perm | Perm[]) => boolean {
   const me = useContext(MeContext);
-  return (key) => !!me && (me.owner || me.perms.includes(key));
+  return (key) => !!me && (me.owner || (Array.isArray(key) ? key : [key]).some((k) => me.perms.includes(k)));
 }
 
 /** כרטיס בשפה של הבוט: פס צבע לפי סטטוס, כותרת, תיאור ושדות. */
