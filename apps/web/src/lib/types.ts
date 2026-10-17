@@ -14,8 +14,8 @@ export interface Me {
 }
 
 export type Perm =
-  | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold" | "rankhold.lift"
-  | "blacklist" | "blacklist.lift" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system";
+  | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold" | "rankhold.lock"
+  | "blacklist" | "blacklist.lock" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system";
 
 export interface Warning {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;
@@ -55,7 +55,7 @@ export interface StaffRow {
 export interface StaffProfile extends Omit<MyProfile, "hold" | "absences" | "timeline"> {
   rankKey: string; notSlotReason: string | null; personalChannelId: string | null; weight: number;
   notes: { text: string; by: string; createdAt: string }[];
-  hold: { number: number; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null } | null;
+  hold: ({ number: number; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null } & LockInfo) | null;
   absences: { pending: { id: string; number: number; fromDate: string; toDate: string; reason: string }[]; leaves: { fromDate: string; toDate: string; reason: string | null }[] };
   timeline: Timeline;
 }
@@ -71,7 +71,10 @@ export interface Notice {
   tone: Tone; title: string; description?: string; fields?: { name: string; value: string; inline?: boolean }[];
 }
 
-export interface HoldRow {
+/** נעילה: רק מי שבדרגה של הנועל ומעלה מוריד או פותח */
+export interface LockInfo { locked: boolean; lockedBy: string | null; lockedAt: string | null; lockedRoleId: string | null; lockedRoleName?: string | null }
+
+export interface HoldRow extends LockInfo {
   id: string; number: number; discordId: string; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null;
 }
 export interface BlacklistRow extends HoldRow { name: string | null; staffRank: string | null }

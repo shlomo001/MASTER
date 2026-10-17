@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, SCORE } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, PageHead, Tag, useAction, useCan, type DurationValue } from "../../ui";
+import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useStaff, type DurationValue } from "../../ui";
 import { TimelineCard } from "../Me";
 import { useRanks } from "./StaffList";
 
@@ -162,9 +162,16 @@ function HoldCard({ p }: { p: StaffProfile }) {
   const [d, setD] = useState<DurationValue>({ duration: "2weeks" });
   const [reason, setReason] = useState("");
   const [lift, setLift] = useState(false);
+  const [lock, setLock] = useState(false);
+  const staff = useStaff();
+  const names = Object.fromEntries((staff.data ?? []).map((m) => [m.discordId, m.niceName]));
   if (p.hold) {
     return (
-      <Card tone="warning" title={`⏸️ הקידום מעוכב · #${p.hold.number}`} actions={can("rankhold.lift") && <button className="btn small" onClick={() => setLift(true)}>הסרת העיכוב</button>}>
+      <Card tone="warning" title={`⏸️ הקידום מעוכב · #${p.hold.number}`} actions={<>
+        <LockButton kind="rankholds" discordId={p.discordId} locked={p.hold.locked} />
+        {can("rankhold") && <button className="btn small" onClick={() => setLift(true)}>הסרת העיכוב</button>}
+      </>}>
+        {p.hold.locked && <p><LockTag l={p.hold} names={names} /></p>}
         <div className="fields">
           <Field name="עד">{p.hold.expiresAt ? `${day(p.hold.expiresAt)} · ${daysLeft(p.hold.daysLeft)}` : "לתמיד"}</Field>
           <Field name="מאז">{day(p.hold.createdAt)}</Field>
@@ -179,9 +186,10 @@ function HoldCard({ p }: { p: StaffProfile }) {
   if (!can("rankhold")) return null;
   return (
     <Card tone="neutral" title="⏸️ עיכוב דרגה" desc="חוסם קידום לתקופה. הורדה בדרגה נשארת מותרת. הוא מקבל הודעה פרטית עם הסיבה.">
-      <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post("/admin/rankholds", { discordId: p.discordId, reason, ...d }), "הקידום עוכב ונשלחה לו הודעה פרטית.")) setReason(""); }}>
+      <form className="form mt" onSubmit={async (e) => { e.preventDefault(); if (await act(() => post("/admin/rankholds", { discordId: p.discordId, reason, ...d, ...(lock ? { lock } : {}) }), "הקידום עוכב ונשלחה לו הודעה פרטית.")) { setReason(""); setLock(false); } }}>
         <DurationPicker value={d} onChange={setD} />
         <label className="lbl">סיבה<textarea required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <LockCheck kind="rankhold" value={lock} onChange={setLock} />
         <div className="btns"><button className="btn">עיכוב הקידום</button></div>
       </form>
     </Card>

@@ -6,6 +6,7 @@ export interface AuditField { name: string; value: string; inline?: boolean }
 export interface AuditText { title: string; fields: AuditField[] }
 
 const EXPORT: Record<string, string> = { staff: "רשימת הצוות", warnings: "אזהרות", activity: "פעילות", log: "יומן פעולות" };
+const LOCKED: AuditField = { name: "🔒 נעול", value: "רק מי שבדרגה של מי שנעל ומעלה יכול להוריד", inline: true };
 const ACTIVITY: Record<string, string> = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" };
 
 /**
@@ -69,6 +70,7 @@ export function describeAudit(
       fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true });
       if (p.rank) fields.push({ name: "היה בצוות", value: rank(p.rank), inline: true });
       fields.push({ name: "סיבה", value: String(p.reason ?? "-") });
+      if (p.locked) fields.push(LOCKED);
       break;
     case "blacklist.lift":
       title = `✅ הורד מהרשימה השחורה #${p.number ?? ""}`;
@@ -82,7 +84,12 @@ export function describeAudit(
     case "rankhold.add":
       title = `⏸️ קידום עוכב #${p.number ?? ""}`;
       fields.push({ name: "עד", value: date(p.expiresAt) ?? "לתמיד", inline: true }, { name: "סיבה", value: String(p.reason ?? "-") });
+      if (p.locked) fields.push(LOCKED);
       break;
+    case "rankhold.lock": title = `🔒 עיכוב #${p.number ?? ""} ננעל`; fields.push({ name: "העיכוב", value: String(p.reason ?? "-") }); break;
+    case "rankhold.unlock": title = `🔓 עיכוב #${p.number ?? ""} נפתח`; fields.push({ name: "העיכוב", value: String(p.reason ?? "-") }); break;
+    case "blacklist.lock": title = `🔒 חסימה #${p.number ?? ""} ננעלה`; fields.push({ name: "החסימה", value: String(p.reason ?? "-") }); break;
+    case "blacklist.unlock": title = `🔓 חסימה #${p.number ?? ""} נפתחה`; fields.push({ name: "החסימה", value: String(p.reason ?? "-") }); break;
     case "rankhold.lift":
       title = `▶️ עיכוב קידום הוסר #${p.number ?? ""}`;
       fields.push({ name: "העיכוב", value: String(p.reason ?? "-") });

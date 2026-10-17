@@ -23,8 +23,11 @@ describe("command data", () => {
   it("blacklist and rank hold commands with all durations, and early removal", () => {
     const cmds = buildCommandData([{ key: "helper", displayName: "הלפר", level: 1 }]) as unknown as Opt[];
     const subs = (cmd: string) => cmds.find((c) => c.name === cmd)!.options!.map((o) => o.name);
-    expect(subs("blacklist")).toEqual(["add", "remove", "list", "check"]);
-    expect(subs("rankhold")).toEqual(["add", "remove", "list"]);
+    expect(subs("blacklist")).toEqual(["add", "remove", "lock", "unlock", "list", "check"]);
+    expect(subs("rankhold")).toEqual(["add", "remove", "lock", "unlock", "list"]);
+    // נעילה כבר בהוספה
+    const addOpts = (cmd: string) => cmds.find((c) => c.name === cmd)!.options!.find((o) => o.name === "add")!.options!.map((o) => o.name);
+    for (const c of ["blacklist", "rankhold"]) expect(addOpts(c)).toContain("lock");
     expect(subs("promo")).toContain("track");
     const durations = (cmd: string) =>
       cmds.find((c) => c.name === cmd)!.options!.find((o) => o.name === "add")!.options!.find((o) => o.name === "duration")!.choices!.map((c) => c.value);

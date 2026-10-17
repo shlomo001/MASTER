@@ -28,3 +28,4 @@ export * from "./sessions.js";
 export * from "./report.js";
 export * from "./perms.js";
 export * from "./auditText.js";
+export * from "./lock.js";

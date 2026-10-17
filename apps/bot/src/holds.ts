@@ -1,12 +1,13 @@
 import {
-  EmbedBuilder, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction,
+  EmbedBuilder, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type GuildMember,
 } from "discord.js";
 import { prisma } from "@ng/db";
 import {
   activeBlacklist, addRankHold, addToBlacklist, DURATIONS, formatDate, liftBlacklist, liftRankHold, listBlacklist,
-  listRankHolds, NgError, parseRequestDate, rankTimeline, resolveExpiry, untilText,
+  listRankHolds, NgError, parseRequestDate, rankTimeline, resolveExpiry, setBlacklistLock, setRankHoldLock, untilText,
   type Actor, type DiscordGateway, type Duration,
 } from "@ng/core";
+import { can, roleLevelOf } from "./access.js";
 import { removalText, removeAndExpel } from "./staffRemoval.js";
 
 type Reply = string | { content?: string; embeds?: EmbedBuilder[] };
@@ -23,10 +24,15 @@ export function holdCommandBuilders() {
         .addUserOption((o) => o.setName("user").setDescription("המשתמש (אם הוא בשרת)"))
         .addStringOption((o) => o.setName("user_id").setDescription("או: Discord ID, גם של מי שלא בשרת (קליק ימני ← Copy User ID)"))
         .addIntegerOption((o) => o.setName("days").setDescription("מותאם: מספר ימים").setMinValue(1))
-        .addStringOption((o) => o.setName("until").setDescription("מותאם: עד תאריך, למשל 1.12.2026")))
+        .addStringOption((o) => o.setName("until").setDescription("מותאם: עד תאריך, למשל 1.12.2026"))
+        .addBooleanOption((o) => o.setName("lock").setDescription("נעילה: רק מי שבדרגה שלך ומעלה יוכל להוריד")))
       .addSubcommand((s) => s.setName("remove").setDescription("הורדה מהרשימה השחורה, גם לפני שהזמן נגמר")
         .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true))
         .addStringOption((o) => o.setName("why").setDescription("סיבת ההורדה")))
+      .addSubcommand((s) => s.setName("lock").setDescription("נעילת חסימה: רק מי שבדרגה שלך ומעלה יוכל להוריד")
+        .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true)))
+      .addSubcommand((s) => s.setName("unlock").setDescription("פתיחת חסימה נעולה")
+        .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true)))
       .addSubcommand((s) => s.setName("list").setDescription("טבלת הרשימה השחורה עם זמנים"))
       .addSubcommand((s) => s.setName("check").setDescription("האם משתמש ברשימה השחורה")
         .addUserOption((o) => o.setName("user").setDescription("המשתמש"))
@@ -38,10 +44,15 @@ export function holdCommandBuilders() {
         .addStringOption((o) => o.setName("duration").setDescription("לכמה זמן").setRequired(true).addChoices(...DURATION_CHOICES))
         .addStringOption((o) => o.setName("reason").setDescription("סיבה (נשלחת לו בהודעה פרטית)").setRequired(true).setMaxLength(300))
         .addIntegerOption((o) => o.setName("days").setDescription("מותאם: מספר ימים").setMinValue(1))
-        .addStringOption((o) => o.setName("until").setDescription("מותאם: עד תאריך, למשל 1.12.2026")))
+        .addStringOption((o) => o.setName("until").setDescription("מותאם: עד תאריך, למשל 1.12.2026"))
+        .addBooleanOption((o) => o.setName("lock").setDescription("נעילה: רק מי שבדרגה שלך ומעלה יוכל להוריד")))
       .addSubcommand((s) => s.setName("remove").setDescription("הסרת עיכוב, גם לפני שהזמן נגמר")
         .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true))
         .addStringOption((o) => o.setName("why").setDescription("סיבת ההסרה")))
+      .addSubcommand((s) => s.setName("lock").setDescription("נעילת עיכוב: רק מי שבדרגה שלך ומעלה יוכל להסיר")
+        .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true)))
+      .addSubcommand((s) => s.setName("unlock").setDescription("פתיחת עיכוב נעול")
+        .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true)))
       .addSubcommand((s) => s.setName("list").setDescription("טבלת המעוכבים עם זמנים")),
   ];
 }
@@ -90,20 +101,38 @@ async function entryId(i: ChatInputCommandInteraction, kind: "blacklist" | "rank
   throw new NgError("לא מצאתי. בחר מהרשימה שנפתחת");
 }
 
+/** נעילה כבר בהוספה (האפשרות lock): רק למי שמורשה לנעול */
+async function lockOnAdd(i: ChatInputCommandInteraction, key: "blacklist.lock" | "rankhold.lock") {
+  if (!i.options.getBoolean("lock")) return undefined;
+  const member = i.member as GuildMember | null;
+  if (!member || !(await can(member, key))) throw new NgError("אין לך הרשאה לנעול", "FORBIDDEN");
+  return roleLevelOf(member);
+}
+
+const LOCKED = " 🔒 נעול: רק מי שבדרגה שלך ומעלה יוכל להוריד.";
+
 export async function routeHolds(key: string, i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway): Promise<Reply | null> {
+  const level = () => roleLevelOf(i.member as GuildMember);
   switch (key) {
     case "blacklist.add": {
       const { id, name } = await resolveTarget(i);
+      const lock = await lockOnAdd(i, "blacklist.lock");
       // קודם חסימה, כשהוא עוד בצוות (עם הדרגה שלו). אם הוא בצוות: אחר כך הסרה מלאה ו-Kick
-      const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name });
-      const head = `⛔ ${who(id, name)} נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.`;
+      const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name, lock });
+      const head = `⛔ ${who(id, name)} נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.${lock ? LOCKED : ""}`;
       if (!e.staffRank) return head;
       return `${head}\n${removalText(id, await removeAndExpel(i, actor, id, true))}`;
     }
     case "blacklist.remove": {
       const id = await entryId(i, "blacklist");
-      const e = await liftBlacklist(actor, id, i.options.getString("why") ?? undefined);
+      const e = await liftBlacklist(actor, id, i.options.getString("why") ?? undefined, level());
       return `✅ <@${id}> הורד מהרשימה השחורה (#${e.number}). אפשר להכניס אותו לצוות.`;
+    }
+    case "blacklist.lock": case "blacklist.unlock": {
+      const id = await entryId(i, "blacklist");
+      const locked = key === "blacklist.lock";
+      const e = await setBlacklistLock(actor, id, locked, level());
+      return locked ? `🔒 החסימה של <@${id}> (#${e.number}) נעולה.${LOCKED.replace(" 🔒 נעול:", "")}` : `🔓 החסימה של <@${id}> (#${e.number}) נפתחה.`;
     }
     case "blacklist.list": return blacklistTable();
     case "blacklist.check": {
@@ -117,13 +146,20 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
     }
     case "rankhold.add": {
       const user = i.options.getUser("user")!;
-      const h = await addRankHold(actor, user.id, i.options.getString("reason")!, expiryFrom(i), gw);
-      return `⏸️ הקידום של <@${user.id}> מעוכב (#${h.number}) ${untilText(h.expiresAt)}. נשלחה לו הודעה פרטית.`;
+      const lock = await lockOnAdd(i, "rankhold.lock");
+      const h = await addRankHold(actor, user.id, i.options.getString("reason")!, expiryFrom(i), gw, { lock });
+      return `⏸️ הקידום של <@${user.id}> מעוכב (#${h.number}) ${untilText(h.expiresAt)}. נשלחה לו הודעה פרטית.${lock ? LOCKED : ""}`;
     }
     case "rankhold.remove": {
       const id = await entryId(i, "rankhold");
-      await liftRankHold(actor, id, i.options.getString("why") ?? undefined, gw);
+      await liftRankHold(actor, id, i.options.getString("why") ?? undefined, gw, level());
       return `▶️ עיכוב הקידום של <@${id}> הוסר. הוא שוב בחישוב הזכאות לקידום.`;
+    }
+    case "rankhold.lock": case "rankhold.unlock": {
+      const id = await entryId(i, "rankhold");
+      const locked = key === "rankhold.lock";
+      const h = await setRankHoldLock(actor, id, locked, level());
+      return locked ? `🔒 העיכוב של <@${id}> (#${h.number}) נעול.${LOCKED.replace(" 🔒 נעול:", "")}` : `🔓 העיכוב של <@${id}> (#${h.number}) נפתח.`;
     }
     case "rankhold.list": return holdsTable();
     case "promo.track": return trackEmbed(i.options.getUser("user")!.id);
@@ -158,14 +194,14 @@ async function blacklistTable(): Promise<Reply> {
   const [rows, ranks] = await Promise.all([listBlacklist(), prisma.rankConfig.findMany()]);
   const rankName = (k: string) => ranks.find((r) => r.key === k)?.displayName ?? k;
   return table(`⛔ רשימה שחורה (${rows.length})`, "הרשימה השחורה ריקה.", rows.map((r) =>
-    `**#${r.number}** ${who(r.discordId, r.name)}${r.staffRank ? ` · היה ${rankName(r.staffRank)}` : ""}\n`
+    `**#${r.number}**${r.locked ? " 🔒" : ""} ${who(r.discordId, r.name)}${r.staffRank ? ` · היה ${rankName(r.staffRank)}` : ""}\n`
     + `⏳ ${untilText(r.expiresAt)}${left(r.expiresAt)} · מאז ${formatDate(r.createdAt)} · על ידי <@${r.by}>\nסיבה: ${r.reason}`));
 }
 
 async function holdsTable(): Promise<Reply> {
   const rows = await listRankHolds();
   return table(`⏸️ עיכובי דרגה (${rows.length})`, "אין עיכובי דרגה פעילים.", rows.map((r) =>
-    `**#${r.number}** <@${r.discordId}> ${r.niceName} · ${r.rankName}\n`
+    `**#${r.number}**${r.locked ? " 🔒" : ""} <@${r.discordId}> ${r.niceName} · ${r.rankName}\n`
     + `⏳ ${untilText(r.expiresAt)}${left(r.expiresAt)} · מאז ${formatDate(r.createdAt)} · על ידי <@${r.by}>\nסיבה: ${r.reason}`));
 }
 
@@ -196,13 +232,14 @@ async function trackEmbed(discordId: string): Promise<Reply> {
 /** רשימה נפתחת: רק מי שחסום / מעוכב עכשיו. */
 export async function holdsAutocomplete(i: AutocompleteInteraction): Promise<boolean> {
   const kind = i.commandName;
-  if ((kind !== "blacklist" && kind !== "rankhold") || i.options.getSubcommand(false) !== "remove") return false;
+  const sub = i.options.getSubcommand(false);
+  if ((kind !== "blacklist" && kind !== "rankhold") || !["remove", "lock", "unlock"].includes(sub ?? "")) return false;
   const typed = i.options.getFocused().toLowerCase();
   const rows = kind === "blacklist" ? await listBlacklist() : await listRankHolds();
   const name = (id: string, nice: string | null) => nice ?? i.guild?.members.cache.get(id)?.displayName ?? id;
   const choices = rows
     .map((r) => ({
-      name: `#${r.number} · ${name(r.discordId, "name" in r ? r.name : r.niceName)} · ${untilText(r.expiresAt)} · ${r.reason}`.slice(0, 100),
+      name: `${r.locked ? "🔒 " : ""}#${r.number} · ${name(r.discordId, "name" in r ? r.name : r.niceName)} · ${untilText(r.expiresAt)} · ${r.reason}`.slice(0, 100),
       value: r.discordId,
     }))
     .filter((c) => !typed || c.name.toLowerCase().includes(typed))

@@ -1,5 +1,5 @@
 import type { GuildMember } from "discord.js";
-import { getSettings, permsFor, type PermKey } from "@ng/core";
+import { getSettings, permsFor, type PermKey, type RoleLevel } from "@ng/core";
 import { env } from "./env.js";
 
 /** הבעלים של המערכת (OWNER_IDS ב-.env). */
@@ -35,12 +35,12 @@ export function commandPerm(command: string, sub: string | null): PermKey | Perm
     case "staff.remove": return "staff.remove";
     case "warn.give": case "warn.remove": return "warnings";
     case "leave.add": case "leave.end": case "leave.panel": return "absences";
-    case "blacklist.add": return "blacklist";
-    case "blacklist.remove": return "blacklist.lift";
-    // את הרשימה רואים גם מי שרק חוסם וגם מי שרק מבטל
-    case "blacklist.list": case "blacklist.check": return ["blacklist", "blacklist.lift"];
-    case "rankhold.add": return "rankhold";
-    case "rankhold.remove": return "rankhold.lift";
+    case "blacklist.add": case "blacklist.remove": return "blacklist";
+    case "blacklist.lock": case "blacklist.unlock": return "blacklist.lock";
+    // את הרשימה רואים גם מי שרק נועל ופותח
+    case "blacklist.list": case "blacklist.check": return ["blacklist", "blacklist.lock"];
+    case "rankhold.add": case "rankhold.remove": return "rankhold";
+    case "rankhold.lock": case "rankhold.unlock": return "rankhold.lock";
     case "activity.import": return "activity";
     case "config.show": return "view";
     case "sync": return "maintenance";
@@ -48,4 +48,14 @@ export function commandPerm(command: string, sub: string | null): PermKey | Perm
   }
   // שאר ההגדרות דורשות הרשאת הגדרות; כל השאר (רשימות, מעקב, דוח, עזרה) הוא צפייה
   return command === "config" ? "settings" : "view";
+}
+
+/** הדרגה של חבר בשרת לפי הרול הכי גבוה שלו, לנעילת חסימות ועיכובים. רול שנמחק נחשב לנמוך ביותר. */
+export function roleLevelOf(m: GuildMember): RoleLevel {
+  const top = m.roles.highest;
+  return {
+    owner: isOwner(m.id),
+    topRoleId: top?.id ?? null,
+    atLeast: (roleId) => (top?.position ?? 0) >= (m.guild.roles.cache.get(roleId)?.position ?? 0),
+  };
 }

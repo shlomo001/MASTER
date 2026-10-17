@@ -4,8 +4,8 @@
  * רשימה ריקה = אף אחד (רק הבעלים). הבעלים (OWNER_IDS) מקבלים תמיד הכול.
  */
 export const PERM_KEYS = [
-  "view", "staff.add", "staff.rank", "staff.edit", "staff.remove", "warnings", "absences", "rankhold", "rankhold.lift",
-  "blacklist", "blacklist.lift", "activity", "message", "log", "reports", "export", "maintenance", "settings", "system",
+  "view", "staff.add", "staff.rank", "staff.edit", "staff.remove", "warnings", "absences", "rankhold", "rankhold.lock",
+  "blacklist", "blacklist.lock", "activity", "message", "log", "reports", "export", "maintenance", "settings", "system",
 ] as const;
 export type PermKey = (typeof PERM_KEYS)[number];
 export type PermMatrix = Partial<Record<PermKey, string[]>>;
@@ -19,10 +19,10 @@ export const PERM_LABELS: Record<PermKey, string> = {
   "staff.remove": "הסרה מהצוות והחלטה על החדר",
   warnings: "אזהרות",
   absences: "היעדרויות ואישור בקשות",
-  rankhold: "עיכוב דרגה: מתן עיכוב",
-  "rankhold.lift": "עיכוב דרגה: הסרת עיכוב",
-  blacklist: "רשימה שחורה: חסימה",
-  "blacklist.lift": "רשימה שחורה: ביטול חסימה",
+  rankhold: "עיכוב דרגה: מתן והסרה",
+  "rankhold.lock": "עיכוב דרגה: נעילה ופתיחה",
+  blacklist: "רשימה שחורה: חסימה והורדה",
+  "blacklist.lock": "רשימה שחורה: נעילה ופתיחה",
   activity: "קליטת טבלאות פעילות",
   message: "הודעה ישירה לחבר צוות",
   log: "יומן פעולות",
@@ -38,9 +38,9 @@ export const OWNER_ONLY_BY_DEFAULT: readonly PermKey[] = ["maintenance", "settin
 
 /**
  * מפתח שלא הוגדר יורש את הרולים של מפתח אחר (כפי שהוגדר, או ברירת המחדל שלו).
- * כך הפיצול של הסרת חסימה / עיכוב לא שינה שום הרשאה קיימת.
+ * נעילה: בהתחלה מי שמורשה לחסום / לעכב.
  */
-export const PERM_INHERIT: Partial<Record<PermKey, PermKey>> = { "blacklist.lift": "blacklist", "rankhold.lift": "rankhold" };
+export const PERM_INHERIT: Partial<Record<PermKey, PermKey>> = { "blacklist.lock": "blacklist", "rankhold.lock": "rankhold" };
 
 /** הרולים שבפועל מורשים למפתח (כולל ברירות מחדל וירושה). */
 export function rolesFor(key: PermKey, matrix: PermMatrix, managerRoleId: string | null): string[] {

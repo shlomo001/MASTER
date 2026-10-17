@@ -3,7 +3,7 @@ import { prisma } from "@ng/db";
 import {
   activeBlacklist, addRankHold, addStaff, addToBlacklist, eligibleForPromotion, endOfIsraelDay, expireBlacklist,
   expireRankHolds, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, rankTimeline, resolveExpiry,
-  noticeText, seedRanks, setActivity, setRank, type Actor, type DiscordGateway, type Notice,
+  noticeText, seedRanks, setActivity, setBlacklistLock, setRank, setRankHoldLock, type Actor, type DiscordGateway, type Notice,
 } from "../src/index.js";
 
 const boss: Actor = { id: "boss", source: "DISCORD" };
@@ -198,5 +198,53 @@ describe("rank timeline", () => {
 
     await addRankHold(boss, "u1", "בדיקה", null);
     expect((await rankTimeline("u1")).promo.blockers.join(" ")).toMatch(/מעוכב/);
+  });
+});
+
+describe("lock on a blacklist entry or a rank hold", () => {
+  // רולים בדיסקורד לפי גובה: מפקח מעל עוזר
+  const POS: Record<string, number> = { SUPERVISOR: 20, HELPER_ROLE: 10 };
+  const level = (top: string | null, owner = false) => ({
+    owner, topRoleId: top, atLeast: (roleId: string) => (top ? POS[top]! : 0) >= (POS[roleId] ?? 0),
+  });
+  const supervisor = level("SUPERVISOR");
+  const helper = level("HELPER_ROLE");
+  const mod: Actor = { id: "mod", source: "WEB" };
+
+  it("not locked: anyone allowed to remove it can", async () => {
+    await addToBlacklist(boss, "u1", "x", null);
+    await liftBlacklist(mod, "u1", undefined, helper);
+    expect(await activeBlacklist("u1")).toBeNull();
+  });
+
+  it("locked by a supervisor: someone below can't remove or unlock; the same rank or above can", async () => {
+    await addToBlacklist(boss, "u1", "x", null, { lock: supervisor });
+    await expect(liftBlacklist(mod, "u1", undefined, helper)).rejects.toThrow("נעולה");
+    await expect(setBlacklistLock(mod, "u1", false, helper)).rejects.toThrow("נעולה");
+    await expect(liftBlacklist(mod, "u1")).rejects.toThrow("נעולה"); // בלי לדעת מה הדרגה שלו: לא
+    expect((await listBlacklist())[0]).toMatchObject({ locked: true, lockedBy: "boss", lockedRoleId: "SUPERVISOR" });
+    await setBlacklistLock(mod, "u1", false, supervisor);
+    expect((await listBlacklist())[0]).toMatchObject({ locked: false });
+    await liftBlacklist(mod, "u1", undefined, helper);
+    expect(await activeBlacklist("u1")).toBeNull();
+  });
+
+  it("locked by someone lower: a higher rank can remove it; the owner always can", async () => {
+    await addToBlacklist(boss, "u1", "x", null);
+    await setBlacklistLock(mod, "u1", true, helper);
+    await addToBlacklist(boss, "u2", "x", null, { lock: supervisor });
+    await liftBlacklist(boss, "u1", undefined, supervisor);
+    await liftBlacklist(boss, "u2", undefined, level(null, true));
+    expect(await prisma.auditLog.count({ where: { action: { in: ["blacklist.lock"] } } })).toBe(1);
+  });
+
+  it("rank hold: same rules, and expiry still ends a locked hold", async () => {
+    await addStaff(boss, { discordId: "s1", niceName: "S", rankKey: "helper" });
+    await addRankHold(boss, "s1", "x", new Date(Date.now() + DAY), undefined, { lock: supervisor });
+    await expect(liftRankHold(mod, "s1", undefined, undefined, helper)).rejects.toThrow("נעול");
+    await expect(setRankHoldLock(mod, "s1", false, helper)).rejects.toThrow("נעול");
+    expect((await listRankHolds())[0]).toMatchObject({ locked: true });
+    await liftRankHold(mod, "s1", undefined, undefined, supervisor);
+    expect(await listRankHolds()).toEqual([]);
   });
 });

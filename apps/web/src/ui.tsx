@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "./lib/api";
+import { api, post } from "./lib/api";
 import { day, relative } from "./lib/format";
-import type { Duration, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
+import type { Duration, LockInfo, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
 
 /** המחובר והרשאותיו, לכל העמודים */
 export const MeContext = createContext<Me | null>(null);
@@ -266,4 +266,40 @@ export function useBulk() {
     await qc.invalidateQueries();
     return failed;
   };
+}
+
+// ---------- נעילה של חסימה / עיכוב ----------
+
+/** "🔒 נעול · מפקח ומעלה" */
+export function LockTag({ l, names }: { l: LockInfo; names?: Record<string, string> }) {
+  if (!l.locked) return null;
+  const by = l.lockedBy ? names?.[l.lockedBy] : undefined;
+  return (
+    <Tag tone="gold">🔒 נעול{l.lockedRoleName ? ` · ${l.lockedRoleName} ומעלה` : ""}{by ? ` · על ידי ${by}` : ""}</Tag>
+  );
+}
+
+/** כפתור נעילה / פתיחה, למי שמורשה. השרת בודק גם את הדרגה מול מי שנעל */
+export function LockButton({ kind, discordId, locked }: { kind: "blacklist" | "rankholds"; discordId: string; locked: boolean }) {
+  const can = useCan();
+  const act = useAction();
+  if (!can(kind === "blacklist" ? "blacklist.lock" : "rankhold.lock")) return null;
+  return (
+    <button type="button" className="btn small" onClick={() => void act(
+      () => post(`/admin/${kind}/${discordId}/lock`, { locked: !locked }),
+      locked ? "נפתח. עכשיו כל מי שמורשה יכול להוריד." : "ננעל. רק מי שבדרגה שלך ומעלה יכול להוריד או לפתוח.",
+    )}>{locked ? "🔓 פתיחה" : "🔒 נעילה"}</button>
+  );
+}
+
+/** תיבת "נעילה" בטופס ההוספה, למי שמורשה */
+export function LockCheck({ kind, value, onChange }: { kind: "blacklist" | "rankhold"; value: boolean; onChange: (v: boolean) => void }) {
+  const can = useCan();
+  if (!can(kind === "blacklist" ? "blacklist.lock" : "rankhold.lock")) return null;
+  return (
+    <label className="inline-check">
+      <input type="checkbox" className="pick" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      🔒 נעילה: רק מי שבדרגה שלי ומעלה יוכל להוריד
+    </label>
+  );
 }
