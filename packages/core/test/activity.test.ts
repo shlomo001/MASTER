@@ -63,7 +63,8 @@ describe("evaluateActivity", () => {
     const by = Object.fromEntries(ev.results.map((r) => [r.discordId, r]));
     expect(by.h1).toMatchObject({ pct: 100, status: "ACTIVE", tickets: 45 });
     expect(by.h2).toMatchObject({ pct: 6, status: "INACTIVE" });
-    expect(by.m1).toMatchObject({ pct: 86, status: "PARTIAL", reports: 60, questions: 3, tickets: 18 });
+    // מודרייטור לא מחויב בטיקטים: 60/60 R = 100%
+    expect(by.m1).toMatchObject({ pct: 100, status: "ACTIVE", reports: 60, questions: 3, tickets: 18 });
     expect(by.a1).toMatchObject({ pct: 0, status: "INACTIVE", reports: 0, tickets: 0 });
     expect(by.c1).toBeUndefined();
     expect(by.l1).toMatchObject({ onLeave: true, status: "ACTIVE" });
@@ -72,11 +73,11 @@ describe("evaluateActivity", () => {
     expect(ev.results.map((r) => r.pct)).toEqual([...ev.results.map((r) => r.pct)].sort((a, b) => a - b));
 
     const m1 = await prisma.staffMember.findUnique({ where: { discordId: "m1" } });
-    expect(m1).toMatchObject({ activity: "PARTIAL", activityPct: 86 });
+    expect(m1).toMatchObject({ activity: "ACTIVE", activityPct: 100 });
     expect(await prisma.staffMember.findUnique({ where: { discordId: "l1" } })).toMatchObject({ activity: "ACTIVE", activityPct: null });
 
     const missing = await missingMinimum(boss);
-    expect(missing.results.map((r) => r.discordId).sort()).toEqual(["a1", "h2", "m1"]);
+    expect(missing.results.map((r) => r.discordId).sort()).toEqual(["a1", "h2"]);
   });
 
   it("leave outside the table week does not count", async () => {

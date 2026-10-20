@@ -10,7 +10,7 @@
       "level": 4,
       "minDaysForPromo": 9999,
       "minReports": 40,
-      "minTickets": 15
+      "minTickets": 0
     },
     {
       "key": "admin",
@@ -22,7 +22,7 @@
       "level": 3,
       "minDaysForPromo": 30,
       "minReports": 50,
-      "minTickets": 20
+      "minTickets": 0
     },
     {
       "key": "moderator",
@@ -34,7 +34,7 @@
       "level": 2,
       "minDaysForPromo": 30,
       "minReports": 60,
-      "minTickets": 25
+      "minTickets": 0
     },
     {
       "key": "helper",
