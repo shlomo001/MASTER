@@ -437,11 +437,14 @@ async function staffView(discordId: string): Promise<Reply> {
     + (leave ? (leave.fromDate <= new Date() ? ` · עד ${formatDayIL(leave.toDate)}` : ` · היעדרות מתוכננת ${formatDayIL(leave.fromDate)} עד ${formatDayIL(leave.toDate)}`) : "");
   const activityText = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" }[m.activity]
     + (m.activityPct !== null ? ` · ${m.activityPct}%` : "");
+  // רק המדדים שהדרגה מחויבת בהם, בתור "X/מינימום" (הלפר: טיקטים. שאר הדרגות: רפורטים)
+  const metric = (label: string, value: number | null, min: number) =>
+    min ? `${label} ${value ?? 0}/${min}` : null;
   const numbersText = [
-    nums.reports !== null || m.rank.minReports ? `R ${nums.reports ?? 0}/${m.rank.minReports}` : null,
-    nums.questions ? `Q ${nums.questions}` : null,
-    `טיקטים ${nums.tickets ?? 0}/${m.rank.minTickets}`,
-  ].filter(Boolean).join(" · ");
+    metric("R", nums.reports, m.rank.minReports),
+    m.rank.minReports && nums.questions ? `Q ${nums.questions}` : null,
+    metric("טיקטים", nums.tickets, m.rank.minTickets),
+  ].filter(Boolean).join(" · ") || "אין נתונים";
   const e = new EmbedBuilder().setTitle(`${m.niceName} · ${m.rank.displayName}`)
     .addFields(
       { name: "פעילות", value: activityText, inline: true },
@@ -683,7 +686,7 @@ export function helpCmd(): Reply {
         ["/config show", "הגדרות הדרגות: רול, קטגוריה, קידומת כינוי, סיומת חדר, ימים לקידום"],
         ["/config rank rank [role] [category] [nick_prefix] [channel_suffix] [display] [promo_days]", "שינוי הגדרות דרגה"],
         ["/config access role", "איזה רול רואה את כל החדרים האישיים (בנוסף לבעל החדר)"],
-        ["/config minimum rank [reports] [tickets]", "מינימום שבועי לדרגה. הפעילות = ממוצע האחוזים (כל מדד עד 100%): 100% פעיל, 70% חלקית"],
+        ["/config minimum rank [reports] [tickets]", "מינימום שבועי לדרגה (0 = לא מחויב, למשל טיקטים רק להלפר). הפעילות = ממוצע האחוזים של המדדים המחויבים (כל מדד עד 100%): 100% פעיל, 70% חלקית"],
         ["/config logs [type] [channel] [category]", "בלי פרמטרים: יוצר את ערוצי הלוג החסרים (שגיאות, הכנסות, העלאות, הורדות והסרות, אזהרות, היעדרויות, הגדרות ותחזוקה). עם type ו-channel: מחבר ערוץ קיים"],
         ["/config activity channel", "הערוץ שאליו מעבירים (Forward) את טבלאות הרפורטים והטיקטים"],
         ["/config staffrole role", "רול שכל חבר צוות מקבל בנוסף לרול הדרגה, ונשאר בהעלאת דרגה"],

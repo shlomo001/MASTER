@@ -96,6 +96,13 @@ describe("computeActivity", () => {
   it("surplus in one metric does not compensate the other", () => {
     expect(computeActivity(mod, { reports: 120, tickets: 0 }, t)).toMatchObject({ pct: 50, status: "INACTIVE" });
   });
+  it("ranks without a ticket minimum are measured by reports only", () => {
+    const modNoTickets = { minReports: 60, minTickets: 0 };
+    expect(computeActivity(modNoTickets, { reports: 60, tickets: 0 }, t)).toMatchObject({ pct: 100, status: "ACTIVE" });
+    expect(computeActivity(modNoTickets, { reports: 30, tickets: 50 }, t)).toMatchObject({ pct: 50, status: "INACTIVE" });
+    expect(computeActivity({ minReports: 50, minTickets: 0 }, { reports: 48, tickets: 0 }, t)).toMatchObject({ pct: 96, status: "PARTIAL" });
+    expect(computeActivity(modNoTickets, { reports: 60, tickets: 0 }, t).parts.map((p) => p.label)).toEqual(["R"]);
+  });
   it("combined percentage and partial threshold", () => {
     expect(computeActivity(mod, { reports: 60, tickets: 18 }, t)).toMatchObject({ pct: 86, status: "PARTIAL" });
     expect(computeActivity(mod, { reports: 60, tickets: 25 }, t)).toMatchObject({ pct: 100, status: "ACTIVE" });

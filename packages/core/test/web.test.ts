@@ -69,9 +69,10 @@ describe("website role", () => {
 describe("staff member's own page: only their data, nobody else's", () => {
   async function setup() {
     await addStaff(boss, { discordId: "u1", niceName: "Me", rankKey: "helper", activity: "ACTIVE" });
-    await addStaff(boss, { discordId: "u2", niceName: "Other", rankKey: "helper" });
+    // מזהה ייחודי: מזהים אקראיים (cuid) בפרופיל עלולים להכיל במקרה מחרוזת קצרה כמו "u2"
+    await addStaff(boss, { discordId: "other-person-7731", niceName: "Other", rankKey: "helper" });
     await giveWarning(boss, { discordId: "u1", reason: "איחור" });
-    await giveWarning(boss, { discordId: "u2", reason: "של מישהו אחר" });
+    await giveWarning(boss, { discordId: "other-person-7731", reason: "של מישהו אחר" });
     await addNote(boss, "u1", "הערה פנימית של ההנהלה");
     await setRank(boss, "u1", "moderator");
     await addRankHold(boss, "u1", "צריך להשתפר", new Date(Date.now() + 7 * DAY));
@@ -86,12 +87,15 @@ describe("staff member's own page: only their data, nobody else's", () => {
     expect(p.hold).toMatchObject({ reason: "צריך להשתפר" });
     expect(p.timeline.segments.map((s) => s.rankName)).toEqual(["הלפר", "מודרייטור"]);
     expect(p.absences.pending.map((r) => r.reason)).toEqual(["מבחנים"]);
+    // מודרייטור נמדד לפי רפורטים בלבד, הלפר לפי טיקטים בלבד
+    expect(p.minimums).toEqual({ reports: 60, tickets: 0 });
+    expect((await myProfile("other-person-7731")).minimums).toEqual({ reports: 0, tickets: 30 });
   });
 
   it("contains no other person's id, no management notes, no who-did-what", async () => {
     await setup();
     const json = JSON.stringify(await myProfile("u1"));
-    for (const secret of ["boss", "u2", "Other", "של מישהו אחר", "הערה פנימית של ההנהלה"]) expect(json).not.toContain(secret);
+    for (const secret of ["\"boss\"", "other-person-7731", "Other", "של מישהו אחר", "הערה פנימית של ההנהלה"]) expect(json).not.toContain(secret);
   });
 
   it("not staff → error", async () => {
