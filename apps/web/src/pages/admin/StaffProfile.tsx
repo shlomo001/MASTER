@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
-import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, SCORE } from "../../lib/format";
+import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
 import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useStaff, type DurationValue } from "../../ui";
 import { TimelineCard } from "../Me";
@@ -48,7 +48,9 @@ function Summary({ p }: { p: StaffProfile }) {
       <div className="fields">
         <Field name="פעילות">{ACTIVITY_ICON[p.activity]} {ACTIVITY[p.activity]}{p.activityPct !== null ? ` · ${p.activityPct}%` : ""}</Field>
         <Field name="ציון אזהרות">{SCORE[p.score] ?? p.score} ({p.warnings.length} פעילות)</Field>
-        <Field name="R / טיקטים"><span className="num">{p.numbers.reports ?? "-"} / {p.numbers.tickets ?? "-"}</span></Field>
+        {measured(p.numbers, p.minimums).map((x) => (
+          <Field key={x.label} name={x.label}><span className="num">{x.value}/{x.min}</span></Field>
+        ))}
         {p.notSlot && <Field name="לא סלוט" wide>{p.notSlotReason || "כן"}</Field>}
       </div>
     </Card>

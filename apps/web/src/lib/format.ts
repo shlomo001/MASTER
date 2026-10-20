@@ -32,3 +32,17 @@ export const SCORE = ["טוב מאוד", "טוב", "סביר", "רע"] as const;
 export const ACTIVITY = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" } as const;
 export const ACTIVITY_TONE = { ACTIVE: "success", PARTIAL: "warning", INACTIVE: "danger" } as const;
 export const ACTIVITY_ICON = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" } as const;
+
+/**
+ * המדדים שהדרגה נמדדת לפיהם, בתור "ערך/מינימום". הלפר: רק טיקטים. שאר הדרגות: רק רפורטים.
+ * מדד עם מינימום 0 לא מוצג, כדי שלא ייראה כמו דרישה.
+ */
+export function measured(
+  n: { reports: number | null; tickets: number | null },
+  min: { reports: number; tickets: number },
+): { label: string; value: number; min: number }[] {
+  return [
+    { label: "רפורטים (R)", value: n.reports ?? 0, min: min.reports },
+    { label: "טיקטים", value: n.tickets ?? 0, min: min.tickets },
+  ].filter((x) => x.min > 0);
+}

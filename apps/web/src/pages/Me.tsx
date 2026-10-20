@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
-import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, SCORE } from "../lib/format";
+import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE } from "../lib/format";
 import type { MyProfile, Timeline } from "../lib/types";
 import { Card, ConfirmDialog, Empty, errText, Field, PageHead, Tag, useToast } from "../ui";
 
@@ -166,9 +166,9 @@ function ActivityCard({ p }: { p: MyProfile }) {
       <div className="fields">
         <Field name="סטטוס">{p.notSlot ? "לא סלוט (לא נספר)" : `${ACTIVITY_ICON[p.activity]} ${ACTIVITY[p.activity]}`}</Field>
         <Field name="אחוז">{p.activityPct !== null ? <span className="num">{p.activityPct}%</span> : "-"}</Field>
-        <Field name="רפורטים (R)"><span className="num">{n.reports ?? "-"}</span></Field>
-        <Field name="טיקטים"><span className="num">{n.tickets ?? "-"}</span></Field>
-        {n.questions ? <Field name="שאלות (Q)"><span className="num">{n.questions}</span></Field> : null}
+        {measured(n, p.minimums).map((x) => (
+          <Field key={x.label} name={x.label}><span className="num">{x.value}/{x.min}</span></Field>
+        ))}
       </div>
       <p className="hint" style={{ marginTop: 10 }}>לפי הטבלאות האחרונות שנקלטו. שבוע שיש בו יום היעדרות נחשב פעיל.</p>
     </Card>

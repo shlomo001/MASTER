@@ -64,6 +64,7 @@ export async function staffProfile(discordId: string) {
     hold: hold ? { number: hold.number, reason: hold.reason, by: hold.by, createdAt: hold.createdAt, expiresAt: hold.expiresAt, daysLeft: daysLeft(hold.expiresAt, now), ...lockView(hold) } : null,
     absences,
     numbers,
+    minimums: { reports: m.rank.minReports, tickets: m.rank.minTickets },
     timeline,
   };
 }
@@ -98,5 +99,6 @@ export async function myProfile(discordId: string) {
       leaves: mine.leaves.map((l) => ({ fromDate: l.fromDate, toDate: l.toDate, reason: l.reason })),
     },
     numbers,
+    minimums: { reports: m.rank.minReports, tickets: m.rank.minTickets },
   };
 }

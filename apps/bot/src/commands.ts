@@ -437,12 +437,12 @@ async function staffView(discordId: string): Promise<Reply> {
     + (leave ? (leave.fromDate <= new Date() ? ` · עד ${formatDayIL(leave.toDate)}` : ` · היעדרות מתוכננת ${formatDayIL(leave.fromDate)} עד ${formatDayIL(leave.toDate)}`) : "");
   const activityText = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" }[m.activity]
     + (m.activityPct !== null ? ` · ${m.activityPct}%` : "");
-  // "X/מינימום" רק למדד שהדרגה מחויבת בו. אחרת רק המספר, לידיעה
+  // רק המדדים שהדרגה מחויבת בהם, בתור "X/מינימום" (הלפר: טיקטים. שאר הדרגות: רפורטים)
   const metric = (label: string, value: number | null, min: number) =>
-    min ? `${label} ${value ?? 0}/${min}` : value ? `${label} ${value}` : null;
+    min ? `${label} ${value ?? 0}/${min}` : null;
   const numbersText = [
     metric("R", nums.reports, m.rank.minReports),
-    nums.questions ? `Q ${nums.questions}` : null,
+    m.rank.minReports && nums.questions ? `Q ${nums.questions}` : null,
     metric("טיקטים", nums.tickets, m.rank.minTickets),
   ].filter(Boolean).join(" · ") || "אין נתונים";
   const e = new EmbedBuilder().setTitle(`${m.niceName} · ${m.rank.displayName}`)

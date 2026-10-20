@@ -32,6 +32,8 @@ export interface Timeline {
 }
 
 export interface Numbers { reports: number | null; questions: number | null; tickets: number | null }
+/** המינימום השבועי של הדרגה. 0 = הדרגה לא נמדדת לפי המדד הזה */
+export interface Minimums { reports: number; tickets: number }
 
 export interface MyProfile {
   discordId: string; niceName: string; rankName: string; status: string; activity: Activity; activityPct: number | null;
@@ -44,6 +46,7 @@ export interface MyProfile {
     leaves: { fromDate: string; toDate: string; reason: string | null }[];
   };
   numbers: Numbers;
+  minimums: Minimums;
 }
 
 export interface StaffRow {
