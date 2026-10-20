@@ -50,6 +50,7 @@ describe("exceptions channel rule", () => {
     ["blacklist.add", {}, true], ["blacklist.lift", {}, true], ["blacklist.expire", {}, true],
     ["rankhold.add", {}, true], ["rankhold.lift", {}, true], ["rankhold.expire", {}, true],
     ["staff.setrank", { from: "helper", to: "moderator", early: { daysInRank: 5, minDays: 21 } }, true],
+    ["staff.setrank", { from: "helper", to: "moderator", inactiveOverride: { weeks: 2, details: "x" } }, true],
     ["staff.setrank", { from: "helper", to: "moderator" }, false],
     ["warn.give", {}, false], ["staff.remove", {}, false],
   ])("%s → %s", (action, payload, expected) => expect(isException({ action, payload })).toBe(expected));
@@ -69,13 +70,13 @@ describe("early promotion is marked", () => {
   const lastSetRank = async () => (await prisma.auditLog.findFirst({ where: { action: "staff.setrank" }, orderBy: { createdAt: "desc" } }))?.payload as Record<string, unknown>;
 
   it("promotion before the minimum days: early with days and minimum", async () => {
-    await addStaff(sys, { discordId: "u1", niceName: "A", rankKey: "helper", rankSince: new Date(Date.now() - 5 * DAY) });
+    await addStaff(sys, { discordId: "u1", niceName: "A", rankKey: "helper", rankSince: new Date(Date.now() - 5 * DAY), activity: "ACTIVE" });
     await setRank(sys, "u1", "moderator");
     expect(await lastSetRank()).toMatchObject({ early: { daysInRank: 5, minDays: 21 } });
   });
 
   it("promotion after the minimum, and any demotion: not marked", async () => {
-    await addStaff(sys, { discordId: "u1", niceName: "A", rankKey: "helper", rankSince: new Date(Date.now() - 30 * DAY) });
+    await addStaff(sys, { discordId: "u1", niceName: "A", rankKey: "helper", rankSince: new Date(Date.now() - 30 * DAY), activity: "ACTIVE" });
     await setRank(sys, "u1", "moderator");
     expect((await lastSetRank()).early).toBeUndefined();
     await setRank(sys, "u1", "helper");

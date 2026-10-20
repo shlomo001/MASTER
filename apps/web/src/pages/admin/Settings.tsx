@@ -15,6 +15,8 @@ interface Settings {
   warnWeight: Record<"SINGLE" | "DOUBLE" | "PRE_REMOVAL", number>;
   alertWeightThreshold: number; expiryReminderDays: number;
   activityThresholds: { active: number; partial: number };
+  activityStreak: { enabled: boolean; weeks: number };
+  promoActiveWeeks: number;
 }
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
 interface Role { id: string; name: string; position: number; managed: boolean }
@@ -156,12 +158,18 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
       </Card>
 
       <Card tone="success" title="ספי פעילות">
-        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityThresholds: s.activityThresholds }, "ההגדרות נשמרו."); }}>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityThresholds: s.activityThresholds, activityStreak: s.activityStreak, promoActiveWeeks: s.promoActiveWeeks }, "ההגדרות נשמרו."); }}>
           <div className="inline">
             <label className="lbl">פעיל מ-(%)<input type="number" min={1} max={100} value={s.activityThresholds.active} onChange={(e) => setS({ ...s, activityThresholds: { ...s.activityThresholds, active: Number(e.target.value) } })} /></label>
             <label className="lbl">פעיל חלקית מ-(%)<input type="number" min={0} max={100} value={s.activityThresholds.partial} onChange={(e) => setS({ ...s, activityThresholds: { ...s.activityThresholds, partial: Number(e.target.value) } })} /></label>
           </div>
           <p className="hint">האחוז הוא ממוצע המדדים מול המינימום של הדרגה, וכל מדד עד 100%.</p>
+          <div className="inline">
+            <label className="lbl">התראה אחרי X שבועות ברצף מתחת למינימום<input type="number" min={1} max={12} value={s.activityStreak.weeks} onChange={(e) => setS({ ...s, activityStreak: { ...s.activityStreak, weeks: Number(e.target.value) } })} /></label>
+            <label className="check"><input type="checkbox" checked={s.activityStreak.enabled} onChange={(e) => setS({ ...s, activityStreak: { ...s.activityStreak, enabled: e.target.checked } })} /> לשלוח את ההתראה</label>
+          </div>
+          <label className="lbl">קידום: אזהרה אם לא היה פעיל ב-X השבועות האחרונים (0 = בלי בדיקה)<input type="number" min={0} max={12} value={s.promoActiveWeeks} onChange={(e) => setS({ ...s, promoActiveWeeks: Number(e.target.value) })} /></label>
+          <p className="hint">ההתראה על שבועות ברצף נשלחת לערוץ ההתראות כשמתחיל שבוע חדש. בקידום של מי שלא היה פעיל מופיעה אזהרה עם אפשרות לקדם בכל זאת, ומי שקידם ידנית בדיסקורד מקבל הודעה פרטית.</p>
           <div className="btns"><button className="btn primary">שמירה</button></div>
         </form>
       </Card>

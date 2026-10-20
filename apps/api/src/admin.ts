@@ -65,9 +65,9 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   });
 
   app.post("/admin/staff/:id/rank", async (c) => {
-    const b = await body(c, z.object({ rankKey: z.string().min(1) }));
+    const b = await body(c, z.object({ rankKey: z.string().min(1), confirmInactive: z.boolean().optional() }));
     const id = c.req.param("id");
-    const r = await setRank(c.get("actor"), id, b.rankKey, gw);
+    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive });
     await notifyRankChange(gw, id, r.from.displayName, r.rank.displayName);
     return c.json({ rankName: r.rank.displayName });
   });
@@ -315,6 +315,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     alertWeightThreshold: z.number().int().min(1).max(100),
     expiryReminderDays: z.number().int().min(0).max(60),
     activityThresholds: z.object({ active: z.number().int().min(1).max(100), partial: z.number().int().min(0).max(100) }).partial(),
+    activityStreak: z.object({ enabled: z.boolean(), weeks: z.number().int().min(1).max(12) }).partial(),
+    promoActiveWeeks: z.number().int().min(0).max(12),
   }).partial().strict();
 
   // ---------- מטריצת ההרשאות (רק לבעלים, נאכף ב-routePerms) ----------

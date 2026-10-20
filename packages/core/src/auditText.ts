@@ -29,6 +29,10 @@ export function describeAudit(
     case "staff.setrank":
       title = kind === "promote" ? "⬆️ העלאה בדרגה" : "⬇️ הורדה בדרגה";
       fields.push({ name: "דרגה", value: `${rank(p.from)} ← ${rank(p.to)}`, inline: true });
+      if (p.inactiveOverride) {
+        const o = p.inactiveOverride as { weeks?: number; details?: string };
+        fields.push({ name: `⚠️ קודם למרות שלא היה פעיל ב-${o.weeks ?? 2} השבועות האחרונים`, value: o.details || "-" });
+      }
       break;
     case "staff.remove":
       title = "📤 הוסר מהצוות";

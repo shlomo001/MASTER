@@ -7,6 +7,8 @@ import type { Activity, StaffProfile } from "../../lib/types";
 import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useStaff, type DurationValue } from "../../ui";
 import { TimelineCard } from "../Me";
 import { useRanks } from "./StaffList";
+import { usePromote } from "./promote";
+import { BarChart } from "../../charts";
 
 /** עמוד חבר צוות להנהלה: כל הפעולות שיש בבוט, במקום אחד. */
 export function StaffProfilePage() {
@@ -30,6 +32,7 @@ export function StaffProfilePage() {
           </div>
           <div className="stack">
             <Summary p={p} />
+            <ActivityHistoryCard p={p} />
             <AbsenceCard p={p} />
             <TimelineCard t={p.timeline} />
             {can("message") && <MessageCard p={p} />}
@@ -57,6 +60,37 @@ function Summary({ p }: { p: StaffProfile }) {
   );
 }
 
+/** היסטוריית פעילות לפי שבוע: גרף אחוזים ושורה לכל שבוע (מהחדש לישן). */
+function ActivityHistoryCard({ p }: { p: StaffProfile }) {
+  const ranks = useRanks();
+  const rankName = (k: string) => ranks.data?.find((r) => r.key === k)?.displayName ?? k;
+  // השבוע מתחיל בראשון 00:00 בישראל, שזה עדיין שבת בערב ב-UTC: מוסיפים חצי יום כדי להציג את יום ראשון
+  const weekLabel = (iso: string) => day(new Date(+new Date(iso) + 12 * 3_600_000));
+  const weeks = p.activityWeeks;
+  return (
+    <Card title="📈 היסטוריית פעילות" desc="לפי הטבלה האחרונה של כל שבוע (מראשון עד שבת).">
+      {weeks.length ? (
+        <>
+          <BarChart data={weeks.map((w) => ({ label: weekLabel(w.weekStart).replace(/^\S+\s/, ""), value: w.onLeave ? 100 : w.pct ?? 0 }))} unit="%" total={false} />
+          <ul className="rows mt">
+            {[...weeks].reverse().map((w) => (
+              <li key={w.weekStart} className="row">
+                <div>
+                  <div className="title">{w.onLeave ? "🗓️" : ACTIVITY_ICON[w.status]} שבוע {weekLabel(w.weekStart)}</div>
+                  <div className="meta">
+                    {rankName(w.rankKey)} · {w.onLeave ? "בהיעדרות (נחשב פעיל)" : `${ACTIVITY[w.status]} · ${w.pct ?? 0}%`}
+                    {measured(w, { reports: w.minReports, tickets: w.minTickets }).map((x) => ` · ${x.label} ${x.value}/${x.min}`).join("")}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : <Empty>עוד אין היסטוריה. היא מתחילה מהשבוע שבו מועברות הטבלאות הבאות.</Empty>}
+    </Card>
+  );
+}
+
 function Manage({ p }: { p: StaffProfile }) {
   const act = useAction();
   const can = useCan();
@@ -66,9 +100,11 @@ function Manage({ p }: { p: StaffProfile }) {
   const [activity, setActivity] = useState<Activity>(p.activity);
   const [notSlot, setNotSlot] = useState({ on: p.notSlot, reason: p.notSlotReason ?? "" });
   const base = `/admin/staff/${p.discordId}`;
+  const { promote, dialog } = usePromote();
   return (
     <Card tone="gold" title="ניהול">
-      {can("staff.rank") && <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => post(`${base}/rank`, { rankKey: rank }), "הדרגה עודכנה. נשלחה לו הודעה פרטית, והרול, הכינוי והחדר יתעדכנו בדיסקורד."); }}>
+      {dialog}
+      {can("staff.rank") && <form className="form" onSubmit={(e) => { e.preventDefault(); void promote(p.discordId, rank, "הדרגה עודכנה. נשלחה לו הודעה פרטית, והרול, הכינוי והחדר יתעדכנו בדיסקורד."); }}>
         <label className="lbl">דרגה
           <div className="btns">
             <select value={rank} onChange={(e) => setRank(e.target.value)} style={{ flex: 1 }}>

@@ -53,7 +53,9 @@ export function createApp(deps: Deps) {
   app.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "הבקשה גדולה מדי" }, 413) }));
 
   app.onError((err, c) => {
-    if (err instanceof NgError) return c.json({ error: err.message }, STATUS[err.code] ?? 400);
+    if (err instanceof NgError) {
+      return c.json({ error: err.message, ...(err.code === "NEEDS_CONFIRM" ? { needsConfirm: true } : {}) }, STATUS[err.code] ?? 400);
+    }
     if (err instanceof ZodError) return c.json({ error: err.issues.map((i) => i.message).join(" · ") || "קלט לא תקין" }, 400);
     console.error("[api]", err);
     return c.json({ error: "שגיאה פנימית" }, 500);

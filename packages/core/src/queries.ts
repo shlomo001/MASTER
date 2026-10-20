@@ -1,5 +1,5 @@
 import { prisma, type Activity } from "@ng/db";
-import { latestNumbers } from "./activity.js";
+import { latestNumbers, weekHistory } from "./activity.js";
 import { lockView } from "./lock.js";
 import { activeWhere, daysLeft } from "./duration.js";
 import { myLeaves } from "./leave.js";
@@ -49,9 +49,10 @@ export async function staffProfile(discordId: string) {
     },
   });
   if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
-  const [summary, numbers, timeline, absences] = await Promise.all([
+  const [summary, numbers, timeline, absences, activityWeeks] = await Promise.all([
     warningSummary(discordId), latestNumbers(discordId), rankTimeline(discordId, now),
     m.status === "REMOVED" ? { pending: [], leaves: [] } : myLeaves(discordId, now),
+    weekHistory(discordId),
   ]);
   const hold = m.rankHolds[0];
   return {
@@ -65,6 +66,7 @@ export async function staffProfile(discordId: string) {
     absences,
     numbers,
     minimums: { reports: m.rank.minReports, tickets: m.rank.minTickets },
+    activityWeeks,
     timeline,
   };
 }

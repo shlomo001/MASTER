@@ -3,6 +3,7 @@ import { audit } from "./audit.js";
 import { assertCanActOn } from "./permissions.js";
 import { assertNotBlacklisted } from "./blacklist.js";
 import { activeRankHold } from "./rankHold.js";
+import { promotionActivityCheck, type PromoActivityCheck } from "./activity.js";
 import { untilText } from "./duration.js";
 import { getSettings } from "./settings.js";
 import { NgError, type Actor, type DiscordGateway, type SyncResult } from "./types.js";
@@ -70,7 +71,11 @@ export async function setRank(
   discordId: string,
   rankKey: string,
   gw?: DiscordGateway,
-  opts: { skipPermission?: boolean; at?: Date } = {},
+  opts: {
+    skipPermission?: boolean; at?: Date;
+    /** קידום של מי שלא היה פעיל בשבועות האחרונים: בלי אישור נזרקת שגיאת NEEDS_CONFIRM */
+    confirmInactive?: boolean;
+  } = {},
 ) {
   const at = opts.at ?? new Date();
   const [member, rank] = await Promise.all([requireStaff(discordId), requireRank(rankKey)]);
@@ -83,6 +88,20 @@ export async function setRank(
   if (!opts.skipPermission) {
     await assertCanActOn(actor, discordId);
   }
+  // קידום של מי שלא היה פעיל: לא נחסם, אבל דורש אישור מפורש של מי שמקדם
+  let inactive: PromoActivityCheck | null = null;
+  if (rank.level > member.rank.level) {
+    const check = await promotionActivityCheck(discordId);
+    if (!check.ok) {
+      if (!opts.confirmInactive) {
+        throw new NgError(
+          `${member.niceName} לא היה פעיל ב-${check.required} השבועות האחרונים${check.text ? ` (${check.text})` : ""}. לקדם בכל זאת?`,
+          "NEEDS_CONFIRM",
+        );
+      }
+      inactive = check;
+    }
+  }
   const updated = await prisma.staffMember.update({
     where: { id: member.id },
     data: { rankKey, rankSince: at, status: "ACTIVE" },
@@ -94,9 +113,10 @@ export async function setRank(
   const daysInRank = Math.floor((+at - +member.rankSince) / 86_400_000);
   const early = rank.level > member.rank.level && daysInRank < member.rank.minDaysForPromo
     ? { early: { daysInRank, minDays: member.rank.minDaysForPromo } } : {};
-  await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey, ...early });
+  const override = inactive ? { inactiveOverride: { weeks: inactive.required, details: inactive.text } } : {};
+  await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey, ...early, ...override });
   const sync = gw ? await gw.syncMember(discordId) : undefined;
-  return { member: updated, rank, from: member.rank, sync };
+  return { member: updated, rank, from: member.rank, sync, inactive };
 }
 
 export async function setNiceName(actor: Actor, discordId: string, niceName: string, gw?: DiscordGateway) {

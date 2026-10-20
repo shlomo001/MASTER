@@ -2,6 +2,7 @@ import { prisma, type Source } from "@ng/db";
 import { warningWeight } from "./score.js";
 import { getSettings } from "./settings.js";
 import { isOnLeave } from "./leave.js";
+import { promotionActivityCheck } from "./activity.js";
 import { activeWhere, untilText } from "./duration.js";
 import { NgError } from "./types.js";
 
@@ -39,6 +40,8 @@ export async function eligibleForPromotion(now = new Date()): Promise<PromoCandi
     if (warningWeight(m.warnings, settings, now) > 0) continue;
     if (m.rankHolds.length) continue;
     if (await isOnLeave(m.id, now)) continue;
+    // לא היה פעיל בשבועות האחרונים: לא מופיע כזכאי (קידום ידני עדיין אפשרי, עם אישור)
+    if (!(await promotionActivityCheck(m.discordId)).ok) continue;
     out.push({ discordId: m.discordId, niceName: m.niceName, rankKey: m.rankKey, daysInRank: days, nextRank: next.key, note: next.promoNote });
   }
   return out;
@@ -90,6 +93,10 @@ export async function rankTimeline(discordId: string, now = new Date()) {
   if (m.status === "REMOVED") blockers.push("הוסר מהצוות");
   if (m.notSlot) blockers.push("לא סלוט");
   if (m.activity !== "ACTIVE") blockers.push(`פעילות: ${ACTIVITY_LABEL[m.activity]}`);
+  else {
+    const weeks = await promotionActivityCheck(m.discordId);
+    if (!weeks.ok) blockers.push(`לא פעיל ב-${weeks.required} השבועות האחרונים${weeks.text ? ` (${weeks.text})` : ""}`);
+  }
   if (warningWeight(m.warnings, settings, now) > 0) blockers.push(`אזהרות פעילות: ${m.warnings.length}`);
   if (await isOnLeave(m.id, now)) blockers.push("בהיעדרות");
   if (hold) blockers.push(`הקידום מעוכב ${untilText(hold.expiresAt)} (${hold.reason})`);

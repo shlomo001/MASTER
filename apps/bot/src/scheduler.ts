@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, publishWeeklyReport, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -23,6 +23,8 @@ export function startScheduler(gw: DiscordGateway) {
   }), TZ);
   // כל יום ב-09:00: תזכורות על אזהרות שעומדות לרדת
   cron.schedule("0 9 * * *", () => run("remind", () => remindExpiring(gw)), TZ);
+  // כל שעה: כשמתחיל שבוע חדש, מי שהיה מתחת למינימום כמה שבועות ברצף (בשבועות שהסתיימו)
+  cron.schedule("30 * * * *", () => run("streaks", () => alertActivityStreaks(gw)), TZ);
   // בדיקה שעתית אם הגיע זמן הדוח השבועי
   cron.schedule("5 * * * *", () => run("weekly", async () => {
     const s = (await getSettings()).weeklyReport;
@@ -32,6 +34,27 @@ export function startScheduler(gw: DiscordGateway) {
     if (!(await notifyOnce(`weekly:${now.toISOString().slice(0, 10)}`))) return;
     await publishWeeklyReport(gw, "system");
   }), TZ);
+}
+
+const WEEK_MS = 7 * 86_400_000;
+
+/** התראה (פעם אחת לשבוע) על מי שמתחת למינימום X שבועות ברצף. רק התראה, בלי פעולה. */
+export async function alertActivityStreaks(gw: DiscordGateway, now = new Date()) {
+  const { activityStreak } = await getSettings();
+  if (!activityStreak.enabled || activityStreak.weeks < 1) return 0;
+  // השבוע שהסתיים: ראשון שלפני השבוע הנוכחי
+  const closed = startOfIsraelWeek(new Date(+startOfIsraelWeek(now) - WEEK_MS / 2));
+  if (!(await notifyOnce(`activity-streak:${closed.toISOString()}`))) return 0;
+  const list = await checkActivityStreaks(closed, activityStreak.weeks);
+  if (!list.length) return 0;
+  const week = (d: Date) => day(new Date(+d + 12 * 3_600_000));
+  await gw.alert({
+    tone: "warning",
+    title: `📉 מתחת למינימום ${activityStreak.weeks} שבועות ברצף`,
+    description: list.map((m) => `<@${m.discordId}> · ${m.rankName} · ${m.weeks.map((w) => `${week(w.weekStart)}: ${w.pct}%`).join(" · ")}`).join("\n").slice(0, 3900),
+    fields: [{ name: "מה עכשיו", value: "רק התראה. ההחלטה בידי ההנהלה." }],
+  });
+  return list.length;
 }
 
 async function run(name: string, fn: () => Promise<unknown>) {

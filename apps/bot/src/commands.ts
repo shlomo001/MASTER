@@ -6,7 +6,7 @@ import { prisma, type RankConfig } from "@ng/db";
 import {
   addLeave, addNote, addStaff, extractNiceName, endLeave, eligibleForPromotion, formatDate, getSettings, giveWarning,
   NgError, parseLooseDate, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
-  setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, LOG_KINDS, type LogKind,
+  setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, weekHistory, LOG_KINDS, type LogKind,
   parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
   activeBlacklist, activeWhere, addToBlacklist, DURATIONS, EARLY_PROMO_NOTE, notifyRankChange, untilText,
 } from "@ng/core";
@@ -14,6 +14,7 @@ import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
+import { promoConfirmButtons } from "./promoConfirm.js";
 import { can, canManage, commandPerm } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
 import { reconcileRank } from "./reconcile.js";
@@ -148,6 +149,8 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
   new SlashCommandBuilder().setName("activity").setDescription("פעילות לפי טבלאות הטיקטים והרפורטים")
     .addSubcommand((s) => s.setName("missing").setDescription("מי לא עבר את המינימום השבועי"))
     .addSubcommand((s) => s.setName("status").setDescription("פעילות כל הצוות באחוזים"))
+    .addSubcommand((s) => s.setName("history").setDescription("היסטוריית הפעילות של חבר צוות לפי שבוע")
+      .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true)))
     .addSubcommand((s) => s.setName("import").setDescription("קליטת טבלה מהודעה קיימת")
       .addStringOption((o) => o.setName("message").setDescription("קישור להודעה (קליק ימני ← Copy Message Link)").setRequired(true))),
 
@@ -181,6 +184,14 @@ export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordG
     await i.editReply(replyPayload(replyKey(i), out));
     await logMaintenanceCommand(i, actor);
   } catch (e) {
+    // קידום של מי שלא היה פעיל: התראה עם אפשרות לאשר בכל זאת
+    if (e instanceof NgError && e.code === "NEEDS_CONFIRM" && replyKey(i) === "staff.setrank") {
+      await i.editReply({
+        ...replyPayload(replyKey(i), `⚠️ ${e.message}`),
+        components: [promoConfirmButtons(i.options.getUser("user")!.id, i.options.getString("rank")!, i.user.id)],
+      });
+      return;
+    }
     const msg = e instanceof NgError ? e.message : "שגיאה פנימית (נשלחה לערוץ השגיאות)";
     if (!(e instanceof NgError)) await reportError(commandContext(i), e);
     await i.editReply(replyPayload(replyKey(i), `❌ ${msg}`));
@@ -350,6 +361,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       await updateSettings({ activityChannelId: ch.id });
       return `✅ טבלאות פעילות נקלטות מ-${ch}. מעבירים (Forward) לשם את שתי הטבלאות.`;
     }
+    case "activity.history": return activityHistoryReply(user!.id);
     case "activity.missing":
     case "activity.status": {
       const ev = await evaluateActivity(actor, { update: false });
@@ -400,6 +412,22 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
   const holds = await routeHolds(key, i, actor, gw);
   if (holds !== null) return holds;
   throw new NgError("פקודה לא מוכרת");
+}
+
+async function activityHistoryReply(discordId: string): Promise<Reply> {
+  const m = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  const weeks = await weekHistory(discordId, 12);
+  if (!weeks.length) return `ℹ️ אין עדיין היסטוריית פעילות ל-<@${discordId}>. היא מתחילה מהשבוע שבו מועברות הטבלאות הבאות.`;
+  const ranks = Object.fromEntries((await prisma.rankConfig.findMany()).map((r) => [r.key, r.displayName]));
+  const icon = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" } as const;
+  const lines = [...weeks].reverse().map((w) => {
+    const label = formatDate(new Date(+w.weekStart + 12 * 3_600_000));
+    if (w.onLeave) return `🗓️ **שבוע ${label}** · ${ranks[w.rankKey] ?? w.rankKey} · בהיעדרות (נחשב פעיל)`;
+    const parts = [w.minReports ? `R ${w.reports}/${w.minReports}` : null, w.minTickets ? `טיקטים ${w.tickets}/${w.minTickets}` : null].filter(Boolean).join(" · ");
+    return `${icon[w.status]} **שבוע ${label}** · ${ranks[w.rankKey] ?? w.rankKey} · ${w.pct ?? 0}%${parts ? ` · ${parts}` : ""}`;
+  });
+  return { embeds: [new EmbedBuilder().setTitle(`📈 היסטוריית פעילות · ${m.niceName}`).setDescription(lines.join("\n"))] };
 }
 
 function syncText(s?: { nickname?: string; role?: string; channel?: string; notes: string[] }): string {
@@ -670,6 +698,7 @@ export function helpCmd(): Reply {
         ["/leave list", "מי בהיעדרות עכשיו"],
         ["/activity missing", "מי לא עבר את המינימום השבועי (לפי הטבלאות האחרונות שהועברו)"],
         ["/activity status", "פעילות כל הצוות באחוזים, עם פירוט R וטיקטים"],
+        ["/activity history user", "היסטוריית הפעילות של חבר צוות לפי שבוע (ראשון עד שבת): סטטוס, אחוז ודרגה באותו שבוע"],
         ["/activity import message", "קליטת טבלה מקישור להודעה. בדרך כלל לא צריך: Forward לערוץ הפעילות נקלט לבד"],
         ["/promo eligible", "זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בהיעדרות, לא \"לא סלוט\""],
         ["/promo history user", "היסטוריית דרגות"],

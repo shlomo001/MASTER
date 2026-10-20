@@ -43,7 +43,7 @@ describe("staff + warnings flow", () => {
   it("uses explicit join/rank dates for member and history", async () => {
     const joined = new Date("2026-05-01T12:00:00Z");
     const since = new Date("2026-08-13T12:00:00Z");
-    const { member } = await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "admin", joinedAt: joined, rankSince: since, personalChannelId: "c1" });
+    const { member } = await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "admin", joinedAt: joined, rankSince: since, personalChannelId: "c1", activity: "ACTIVE" });
     expect(member.joinedAt).toEqual(joined);
     expect(member.rankSince).toEqual(since);
     expect(member.personalChannelId).toBe("c1");
@@ -138,7 +138,7 @@ describe("staff + warnings flow", () => {
 
   it("setRank logs history and syncs", async () => {
     const g = gw();
-    await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper" });
+    await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper", activity: "ACTIVE" });
     const r = await setRank(boss, "u1", "moderator", g);
     expect(r.member.rankKey).toBe("moderator");
     expect(g.syncMember).toHaveBeenCalled();
