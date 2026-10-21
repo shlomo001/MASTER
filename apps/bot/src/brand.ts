@@ -101,7 +101,7 @@ export const COMMAND_TITLES: Record<string, string> = {
   "promo.eligible": "זכאים לקידום", "promo.history": "היסטוריית דרגות", "promo.track": "מעקב דרגה",
   "config.show": "הגדרות הדרגות", "config.rank": "עדכון הגדרות דרגה", "config.logs": "ערוצי לוג", "config.minimum": "מינימום שבועי",
   "config.activity": "ערוץ טבלאות הפעילות", "config.staffrole": "רול צוות קבוע", "config.access": "גישה לחדרים אישיים",
-  "activity.missing": "לא עברו את המינימום", "activity.status": "פעילות הצוות", "activity.import": "קליטת טבלת פעילות",
+  "activity.missing": "לא עברו את המינימום", "activity.status": "פעילות הצוות", "activity.import": "קליטת טבלת פעילות", "activity.history": "היסטוריית פעילות",
   "blacklist.add": "הוספה לרשימה השחורה", "blacklist.remove": "הורדה מהרשימה השחורה", "blacklist.list": "רשימה שחורה",
   "blacklist.check": "בדיקת רשימה שחורה",
   "rankhold.add": "עיכוב דרגה", "rankhold.remove": "הסרת עיכוב דרגה", "rankhold.list": "עיכובי דרגה",

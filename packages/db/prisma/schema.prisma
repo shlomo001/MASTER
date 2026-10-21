@@ -86,6 +86,7 @@ model StaffMember {
   leaveRequests LeaveRequest[]
   staffNotes  StaffNote[]
   rankHolds   RankHold[]
+  activityWeeks ActivityWeek[]
 }
 
 model Warning {
@@ -287,4 +288,25 @@ model ReportArchive {
   sentBy    String // Discord ID, או system בשליחה האוטומטית
 
   @@index([createdAt])
+}
+
+/** תוצאת הפעילות של חבר צוות בשבוע אחד (ראשון 00:00 בשעון ישראל). הטבלה האחרונה של השבוע קובעת. */
+model ActivityWeek {
+  id         String      @id @default(cuid())
+  staffId    String
+  staff      StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  weekStart  DateTime
+  rankKey    String // הדרגה באותו שבוע
+  status     Activity
+  pct        Int? // null = היעדרות (נחשב פעיל בלי חישוב)
+  onLeave    Boolean     @default(false)
+  reports    Int         @default(0)
+  questions  Int         @default(0)
+  tickets    Int         @default(0)
+  minReports Int         @default(0) // המינימום באותו שבוע
+  minTickets Int         @default(0)
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([staffId, weekStart])
+  @@index([weekStart])
 }

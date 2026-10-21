@@ -98,3 +98,11 @@ export function formatDayIL(d: Date): string {
 export function daysInclusive(from: Date, to: Date): number {
   return Math.round((+startOfIsraelDay(to) - +startOfIsraelDay(from)) / DAY_MS) + 1;
 }
+
+/** תחילת השבוע (ראשון 00:00) בשעון ישראל. הטבלאות מתאפסות במוצאי שבת. */
+export function startOfIsraelWeek(d: Date): Date {
+  const p = israelParts(d);
+  // ראשון = 0. אחורה לפי היום בשבוע, ובאמצע היום (12:00) כדי לא ליפול על מעבר שעון
+  const noon = israelTimeToUtc(p.year, p.month, p.day, 12, 0, 0);
+  return startOfIsraelDay(new Date(+noon - p.weekday * DAY_MS));
+}

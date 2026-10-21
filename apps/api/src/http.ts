@@ -7,7 +7,7 @@ export type Env = { Variables: { user: SessionUser; role: WebRole; actor: Actor;
 export type Ctx = Context<Env>;
 
 /** קוד שגיאה במערכת → קוד HTTP. */
-export const STATUS: Record<string, 400 | 403 | 404 | 409> = { BAD_REQUEST: 400, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409 };
+export const STATUS: Record<string, 400 | 403 | 404 | 409> = { BAD_REQUEST: 400, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, NEEDS_CONFIRM: 409 };
 
 /** תאריך מהאתר: "2026-10-14" (שדה תאריך) או "14.10" / "14.10.2026". */
 export function parseDay(s: string): Date {

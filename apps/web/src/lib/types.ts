@@ -55,7 +55,14 @@ export interface StaffRow {
   joinedAt: string; rankSince: string;
 }
 
+/** תוצאת שבוע אחד (השבוע מתחיל בראשון). pct null = היעדרות */
+export interface ActivityWeek {
+  weekStart: string; rankKey: string; status: Activity; pct: number | null; onLeave: boolean;
+  reports: number; questions: number; tickets: number; minReports: number; minTickets: number;
+}
+
 export interface StaffProfile extends Omit<MyProfile, "hold" | "absences" | "timeline"> {
+  activityWeeks: ActivityWeek[];
   rankKey: string; notSlotReason: string | null; personalChannelId: string | null; weight: number;
   notes: { text: string; by: string; createdAt: string }[];
   hold: ({ number: number; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null } & LockInfo) | null;

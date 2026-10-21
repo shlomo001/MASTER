@@ -313,6 +313,24 @@ describe("personal area: only your own data", () => {
 });
 
 describe("management actions go through the same rules and reach Discord via the queue", () => {
+  it("promoting someone who was not active: 409 needsConfirm, then promoted with confirmInactive", async () => {
+    const cookie = await as(id.boss);
+    // "Other" נוצר בלי פעילות (לא פעיל) ואין לו היסטוריה
+    const first = await post(`/admin/staff/${id.other}/rank`, { rankKey: "moderator" }, cookie);
+    expect(first.status).toBe(409);
+    expect(await first.json()).toMatchObject({ needsConfirm: true });
+    expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.rankKey).toBe("helper");
+
+    const second = await post(`/admin/staff/${id.other}/rank`, { rankKey: "moderator", confirmInactive: true }, cookie);
+    expect(second.status).toBe(200);
+    expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.rankKey).toBe("moderator");
+    const log = await prisma.auditLog.findFirst({ where: { action: "staff.setrank", target: id.other } });
+    expect(log?.payload).toMatchObject({ inactiveOverride: { weeks: 2 } });
+
+    // מי שפעיל: בלי אישור
+    expect((await post(`/admin/staff/${id.me}/rank`, { rankKey: "moderator" }, cookie)).status).toBe(200);
+  });
+
   it("warning: logged as website, DM queued", async () => {
     const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור", days: 10 }, await as(id.boss));
     expect(res.status).toBe(201);

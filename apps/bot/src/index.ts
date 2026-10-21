@@ -19,6 +19,7 @@ import { initBrand } from "./brand.js";
 import { startPendingActions } from "./pendingActions.js";
 import { installDryRunGuard } from "./dryRunGuard.js";
 import { prepareExceptionsChannel } from "./exceptions.js";
+import { handlePromoConfirmButton } from "./promoConfirm.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -55,6 +56,7 @@ client.on(Events.InteractionCreate, (i) => {
   if (i.isModalSubmit() && i.customId === "leavereq") return void handleLeaveRequestModal(i).catch((e) => reportError("חלון בקשת היעדרות", e));
   if (i.isStringSelectMenu() && i.customId === "leavecancel") return void handleLeaveCancelSelect(i).catch((e) => reportError("ביטול בקשת היעדרות", e));
   if (i.isModalSubmit() && i.customId.startsWith("leavedeny:")) return void handleLeaveDenyModal(i, gw).catch((e) => reportError("דחיית בקשת היעדרות", e));
+  if (i.isButton() && i.customId.startsWith("promoconfirm:")) return void handlePromoConfirmButton(i, gw).catch((e) => reportError("אישור קידום", e));
   if (i.isButton() && i.customId.startsWith("chan:")) return void handleChannelButton(i).catch((e) => reportError("כפתור חדר אישי", e));
 });
 

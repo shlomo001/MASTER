@@ -42,6 +42,10 @@ export interface Settings {
   permissions: PermMatrix;
   /** אחוז משולב: מעל active = פעיל, מעל partial = פעיל חלקית */
   activityThresholds: { active: number; partial: number };
+  /** התראה על מי שמתחת למינימום כמה שבועות ברצף (נבדק כשמתחיל שבוע חדש) */
+  activityStreak: { enabled: boolean; weeks: number };
+  /** קידום של מי שלא היה פעיל ב-X השבועות האחרונים דורש אישור (0 = בלי בדיקה) */
+  promoActiveWeeks: number;
   /** ערוצי לוג לפי נושא */
   logChannels: Record<LogKind, string | null>;
 }
@@ -71,6 +75,8 @@ export const DEFAULT_SETTINGS: Settings = {
   exceptionsRoleId: null,
   permissions: {},
   activityThresholds: { active: 100, partial: 70 },
+  activityStreak: { enabled: true, weeks: 2 },
+  promoActiveWeeks: 2,
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
 };
 

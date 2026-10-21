@@ -5,8 +5,9 @@ import {
 import { prisma } from "@ng/db";
 import {
   activeBlacklist, addStaff, audit, day, extractNiceName, getSettings, NgError, setRank, untilText, type Actor, type DiscordGateway,
+  type PromoActivityCheck,
 } from "@ng/core";
-import { detectDates } from "./detect.js";
+import { detectDates, findRoleAddEntry } from "./detect.js";
 import { selfRoleChanges } from "./lock.js";
 import { expelMember, removeRankRoles } from "./removal.js";
 import { can } from "./access.js";
@@ -75,7 +76,9 @@ export async function onMemberUpdate(
       });
     } else if (staff.rankKey !== target.key) {
       try {
-        await setRank(SYSTEM, newM.id, target.key, gw, { skipPermission: true });
+        // הרול כבר ניתן ידנית: לא חוסמים, אבל מי שקידם מקבל הודעה אם האדם לא היה פעיל
+        const r = await setRank(SYSTEM, newM.id, target.key, gw, { skipPermission: true, confirmInactive: true });
+        if (r.inactive) await warnInactivePromotion(newM, target, r.inactive, gw);
       } catch (e) {
         if (!(e instanceof NgError) || e.code !== "FORBIDDEN") throw e;
         // עיכוב דרגה: הסנכרון מחזיר את רול הדרגה שבמערכת
@@ -238,5 +241,34 @@ export async function handleChannelButton(i: ButtonInteraction) {
     });
   } catch (e) {
     await i.followUp(withBrandFiles({ embeds: [replyEmbed("channel.decide", `❌ ${(e as Error).message}`)], flags: MessageFlags.Ephemeral as const }));
+  }
+}
+
+/**
+ * קידום ידני (רול שניתן בדיסקורד) של מי שלא היה פעיל בשבועות האחרונים:
+ * הודעה פרטית למי שנתן את הרול. אם לא ידוע מי נתן, או שה-DM חסום: לערוץ ההתראות.
+ */
+async function warnInactivePromotion(
+  member: GuildMember,
+  rank: { roleId: string | null; displayName: string },
+  check: PromoActivityCheck,
+  gw: DiscordGateway,
+) {
+  const entry = rank.roleId ? await findRoleAddEntry(member.guild, member.id, rank.roleId) : null;
+  const by = entry?.executorId && entry.executorId !== member.client.user.id ? entry.executorId : null;
+  const details = check.text || "אין פירוט";
+  const notice = {
+    tone: "warning" as const,
+    title: "⚠️ קידום של מי שלא היה פעיל",
+    description: `קידמת את <@${member.id}> ל**${rank.displayName}**, אבל הוא לא היה פעיל ב-${check.required} השבועות האחרונים.
+הקידום נשמר. אם זה לא היה מכוון, אפשר להחזיר עם \`/staff setrank\`.`,
+    fields: [{ name: "פעילות", value: details }],
+  };
+  const sent = by ? await gw.dm(by, notice) : false;
+  if (!sent) {
+    await gw.alert({
+      ...notice,
+      description: `<@${member.id}> קודם ל**${rank.displayName}** דרך רול בדיסקורד${by ? ` על ידי <@${by}> (ההודעה הפרטית אליו לא נמסרה)` : ""}, אבל לא היה פעיל ב-${check.required} השבועות האחרונים.`,
+    });
   }
 }

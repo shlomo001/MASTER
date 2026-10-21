@@ -188,7 +188,7 @@ describe("rank hold", () => {
 
 describe("rank timeline", () => {
   it("time in each rank and what blocks the next promotion", async () => {
-    await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper", joinedAt: new Date(Date.now() - 100 * DAY), rankSince: new Date(Date.now() - 100 * DAY) });
+    await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper", joinedAt: new Date(Date.now() - 100 * DAY), rankSince: new Date(Date.now() - 100 * DAY), activity: "ACTIVE" });
     await setRank(boss, "u1", "moderator", undefined, { at: new Date(Date.now() - 40 * DAY) });
     await setActivity(boss, "u1", "ACTIVE");
 

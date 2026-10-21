@@ -6,7 +6,8 @@ export interface Point { label: string; value: number }
  * גרף עמודות פשוט לסדרה אחת (צבע אחד, בלי מקרא: הכותרת אומרת מה מוצג).
  * הזמן מתקדם משמאל לימין, כמו ברוב הגרפים. ריחוף או מקלדת מציגים את הערך המדויק.
  */
-export function BarChart({ data, unit, height = 120 }: { data: Point[]; unit: string; height?: number }) {
+/** total=false: כשסכום הערכים לא אומר כלום (למשל אחוזים), מוצג הערך האחרון במקום הסכום */
+export function BarChart({ data, unit, height = 120, total: showTotal = true }: { data: Point[]; unit: string; height?: number; total?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...data.map((d) => d.value));
   const total = data.reduce((s, d) => s + d.value, 0);
@@ -15,7 +16,9 @@ export function BarChart({ data, unit, height = 120 }: { data: Point[]; unit: st
   return (
     <figure className="chart">
       <div className="chart-readout" aria-live="polite">
-        {shown ? <><strong className="num">{shown.value}</strong> {unit} · {shown.label}</> : <><strong className="num">{total}</strong> {unit} בסך הכול</>}
+        {shown ? <><strong className="num">{shown.value}</strong> {unit} · {shown.label}</>
+          : showTotal ? <><strong className="num">{total}</strong> {unit} בסך הכול</>
+          : <><strong className="num">{data[data.length - 1]!.value}</strong> {unit} · {data[data.length - 1]!.label}</>}
       </div>
       <div className="chart-plot" dir="ltr" style={{ height }} onMouseLeave={() => setHover(null)}>
         <span className="chart-max num" aria-hidden="true">{max}</span>

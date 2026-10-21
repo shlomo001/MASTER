@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api, post } from "../../lib/api";
-import { Card, ConfirmDialog, Empty, PageHead, Tag, useAction, useCan } from "../../ui";
+import { api } from "../../lib/api";
+import { Card, ConfirmDialog, Empty, PageHead, Tag, useCan } from "../../ui";
+import { usePromote } from "./promote";
 
 interface Candidate {
   discordId: string; niceName: string; rankName: string; nextRank: string; nextRankName: string; daysInRank: number; note: string | null;
@@ -11,7 +12,7 @@ interface Candidate {
 /** זכאים לקידום: פעיל, עבר זמן מינימום בדרגה, בלי אזהרות, לא בהיעדרות, לא "לא סלוט", בלי עיכוב דרגה. */
 export function PromoPage() {
   const q = useQuery({ queryKey: ["promo"], queryFn: () => api<Candidate[]>("/admin/promo") });
-  const act = useAction();
+  const { promote: doPromote, dialog } = usePromote();
   const canPromote = useCan()("staff.rank");
   const [promote, setPromote] = useState<Candidate | null>(null);
   return (
@@ -41,7 +42,8 @@ export function PromoPage() {
           {promote?.note && <p><Tag tone="warning">⚠️ {promote.note}</Tag></p>}
         </div>}
         onClose={() => setPromote(null)}
-        onConfirm={() => act(() => post(`/admin/staff/${promote!.discordId}/rank`, { rankKey: promote!.nextRank }), `${promote!.niceName} קודם ל${promote!.nextRankName}.`)} />
+        onConfirm={() => doPromote(promote!.discordId, promote!.nextRank, `${promote!.niceName} קודם ל${promote!.nextRankName}.`)} />
+      {dialog}
     </>
   );
 }

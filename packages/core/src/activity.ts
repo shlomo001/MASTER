@@ -1,5 +1,6 @@
 import { prisma, type Activity, type LeaderboardKind } from "@ng/db";
 import { audit } from "./audit.js";
+import { startOfIsraelWeek } from "./dates.js";
 import { leaveOverlapping } from "./leave.js";
 import type { LeaderboardRow } from "./leaderboard.js";
 import { getSettings, type Settings } from "./settings.js";
@@ -103,6 +104,8 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
   // השבוע של הטבלאות: 7 הימים שלפני העדכון המאוחר מבין השתיים
   const weekEnd = new Date(Math.max(+rep.sourceUpdatedAt, +tic.sourceUpdatedAt));
   const weekStart = new Date(+weekEnd - 7 * DAY);
+  // השבוע בהיסטוריה: ראשון 00:00 של השבוע שבו עודכנה הטבלה האחרונה
+  const week = startOfIsraelWeek(weekEnd);
   const out: Evaluation = { error: null, results: [], skipped: [], reportsAt: rep.sourceUpdatedAt, ticketsAt: tic.sourceUpdatedAt };
 
   for (const m of staff) {
@@ -117,6 +120,7 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
       out.results.push({ ...base, onLeave: true, pct: 100, status: "ACTIVE", parts: computeActivity(m.rank, { reports, tickets }, activityThresholds).parts });
       if (opts.update) {
         await prisma.staffMember.update({ where: { id: m.id }, data: { activity: "ACTIVE", activityPct: null, activityUpdatedAt: now } });
+        await recordWeek(m, week, { status: "ACTIVE", pct: null, onLeave: true, reports, questions, tickets });
       }
       continue;
     }
@@ -124,6 +128,7 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
     out.results.push({ ...base, ...res });
     if (opts.update) {
       await prisma.staffMember.update({ where: { id: m.id }, data: { activity: res.status, activityPct: res.pct, activityUpdatedAt: now } });
+      await recordWeek(m, week, { status: res.status, pct: res.pct, onLeave: false, reports, questions, tickets });
     }
   }
   out.results.sort((a, b) => a.pct - b.pct);
@@ -151,3 +156,104 @@ export async function latestNumbers(discordId: string) {
   );
   return { reports: rep?.reports ?? null, questions: rep?.questions ?? null, tickets: tic?.tickets ?? null };
 }
+
+// ---------- היסטוריה שבועית ----------
+
+type WeekValues = { status: Activity; pct: number | null; onLeave: boolean; reports: number; questions: number; tickets: number };
+
+/** שומר את תוצאת השבוע. העברה נוספת באותו שבוע מעדכנת את אותה שורה, כך שהטבלה האחרונה קובעת. */
+async function recordWeek(
+  m: { id: string; rankKey: string; rank: { minReports: number; minTickets: number } },
+  weekStart: Date,
+  v: WeekValues,
+) {
+  const data = { ...v, rankKey: m.rankKey, minReports: m.rank.minReports, minTickets: m.rank.minTickets };
+  await prisma.activityWeek.upsert({
+    where: { staffId_weekStart: { staffId: m.id, weekStart } },
+    create: { staffId: m.id, weekStart, ...data },
+    update: data,
+  });
+}
+
+/** השבועות האחרונים של אדם, מהישן לחדש. */
+export async function weekHistory(discordId: string, limit = 12) {
+  const weeks = await prisma.activityWeek.findMany({
+    where: { staff: { discordId } },
+    orderBy: { weekStart: "desc" },
+    take: limit,
+  });
+  return weeks.reverse().map(({ weekStart, rankKey, status, pct, onLeave, reports, questions, tickets, minReports, minTickets }) =>
+    ({ weekStart, rankKey, status, pct, onLeave, reports, questions, tickets, minReports, minTickets }));
+}
+
+export interface StreakMember {
+  discordId: string;
+  niceName: string;
+  rankName: string;
+  /** האחוז בכל אחד מהשבועות, מהישן לחדש */
+  weeks: { weekStart: Date; pct: number }[];
+}
+
+/**
+ * מי שהיה מתחת ל-100% בכל אחד מ-`weeks` השבועות שמסתיימים ב-closedWeekStart (כולל).
+ * שבוע בהיעדרות, או שבוע בלי שורה, שובר את הרצף.
+ */
+export async function checkActivityStreaks(closedWeekStart: Date, weeks: number): Promise<StreakMember[]> {
+  if (weeks < 1) return [];
+  const starts = Array.from({ length: weeks }, (_, i) => startOfIsraelWeek(new Date(+closedWeekStart - i * 7 * DAY + 12 * 3_600_000)));
+  const rows = await prisma.activityWeek.findMany({
+    where: { weekStart: { in: starts } },
+    include: { staff: { include: { rank: true } } },
+  });
+  const byStaff = new Map<string, typeof rows>();
+  for (const r of rows) byStaff.set(r.staffId, [...(byStaff.get(r.staffId) ?? []), r]);
+  const out: StreakMember[] = [];
+  for (const list of byStaff.values()) {
+    const s = list[0]!.staff;
+    if (s.status === "REMOVED" || s.notSlot) continue;
+    if (list.length !== weeks) continue;
+    if (!list.every((w) => !w.onLeave && w.pct !== null && w.pct < 100)) continue;
+    out.push({
+      discordId: s.discordId, niceName: s.niceName, rankName: s.rank.displayName,
+      weeks: list.sort((a, b) => +a.weekStart - +b.weekStart).map((w) => ({ weekStart: w.weekStart, pct: w.pct! })),
+    });
+  }
+  return out.sort((a, b) => a.niceName.localeCompare(b.niceName));
+}
+
+export interface PromoActivityCheck {
+  ok: boolean;
+  /** כמה שבועות נבדקו */
+  required: number;
+  /** השבועות שבהם לא היה פעיל */
+  inactiveWeeks: { weekStart: Date; status: Activity; pct: number | null }[];
+  /** תיאור קצר להתראה */
+  text: string;
+}
+
+/**
+ * האם היה פעיל ב-N השבועות האחרונים (promoActiveWeeks). היעדרות נחשבת פעיל.
+ * בלי היסטוריה עדיין: לפי הפעילות הנוכחית.
+ */
+export async function promotionActivityCheck(discordId: string): Promise<PromoActivityCheck> {
+  const { promoActiveWeeks } = await getSettings();
+  const required = promoActiveWeeks;
+  if (!required) return { ok: true, required, inactiveWeeks: [], text: "" };
+  const m = await prisma.staffMember.findUnique({ where: { discordId } });
+  if (!m) return { ok: true, required, inactiveWeeks: [], text: "" };
+  const weeks = await prisma.activityWeek.findMany({ where: { staffId: m.id }, orderBy: { weekStart: "desc" }, take: required });
+  if (!weeks.length) {
+    const ok = m.activity === "ACTIVE";
+    return { ok, required, inactiveWeeks: [], text: ok ? "" : `לפי הפעילות הנוכחית הוא ${ACTIVITY_HE[m.activity]}${m.activityPct !== null ? ` (${m.activityPct}%)` : ""}` };
+  }
+  const inactiveWeeks = weeks.filter((w) => w.status !== "ACTIVE").map((w) => ({ weekStart: w.weekStart, status: w.status, pct: w.pct }));
+  const label = (d: Date) => `${d.getUTCDate()}.${d.getUTCMonth() + 1}`;
+  return {
+    ok: inactiveWeeks.length === 0,
+    required,
+    inactiveWeeks,
+    text: inactiveWeeks.map((w) => `שבוע ${label(new Date(+w.weekStart + 12 * 3_600_000))}: ${ACTIVITY_HE[w.status]}${w.pct !== null ? ` (${w.pct}%)` : ""}`).join(" · "),
+  };
+}
+
+const ACTIVITY_HE = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" } as const;
