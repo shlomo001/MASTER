@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { moment, relative } from "../../lib/format";
 import type { LogPage } from "../../lib/types";
-import { Card, Empty, ExportButton, MemberSelect, PageHead } from "../../ui";
+import { Card, DiscordId, Empty, ExportButton, MemberSelect, PageHead } from "../../ui";
 
 const GROUPS = [
   { value: "", name: "כל הפעולות" },
@@ -54,14 +54,14 @@ export function LogPage() {
                 <div className="grow">
                   <div className="title">{r.title}
                     {r.target && <> · {r.target.name
-                      ? <Link to={`/admin/staff/${r.target.id}`}>{r.target.name}</Link>
-                      : <span className="num">{r.target.id}</span>}</>}
+                      ? <><Link to={`/admin/staff/${r.target.id}`}>{r.target.name}</Link> {/^\d{17,20}$/.test(r.target.id) && <DiscordId id={r.target.id} />}</>
+                      : /^\d{17,20}$/.test(r.target.id) ? <DiscordId id={r.target.id} /> : <span className="num">{r.target.id}</span>}</>}
                   </div>
                   {r.fields.length > 0 && (
                     <div className="meta">{r.fields.map((f) => <span key={f.name} className="log-field"><strong>{f.name}:</strong> {f.value}</span>)}</div>
                   )}
                   <div className="meta">
-                    <span title={moment(r.at)}>{relative(r.at)}</span> · על ידי <strong>{r.actor.name ?? r.actor.id}</strong> · {SOURCE[r.source]}
+                    <span title={moment(r.at)}>{relative(r.at)}</span> · על ידי <strong>{r.actor.name ?? r.actor.id}</strong>{/^\d{17,20}$/.test(r.actor.id) && <> <DiscordId id={r.actor.id} /></>} · {SOURCE[r.source]}
                   </div>
                 </div>
               </li>

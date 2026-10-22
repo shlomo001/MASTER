@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useStaff, type DurationValue } from "../../ui";
+import { Card, ConfirmDialog, DiscordId, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useMediaQuery, useStaff, type DurationValue } from "../../ui";
 import { TimelineCard } from "../Me";
-import { useRanks } from "./StaffList";
+import { useRanks, useStaffFilter } from "./StaffList";
 import { usePromote } from "./promote";
 import { BarChart } from "../../charts";
 
@@ -15,14 +15,19 @@ export function StaffProfilePage() {
   const id = useParams().id!;
   const can = useCan();
   const q = useQuery({ queryKey: ["staff-profile", id], queryFn: () => api<StaffProfile>(`/admin/staff/${id}`) });
-  if (q.isLoading) return <PageHead title="חבר צוות" />;
-  if (q.error) return (<><PageHead title="חבר צוות" /><Card desc={errText(q.error)} /></>);
+  if (q.isLoading) return <PageHead title="חבר צוות" actions={<ProfileNav id={id} />} />;
+  if (q.error) return (<><PageHead title="חבר צוות" actions={<ProfileNav id={id} />} /><Card desc={errText(q.error)} /></>);
   const p = q.data!;
   const removed = p.status === "REMOVED";
+  // key לפי האדם: במעבר בין אנשים כל הטפסים (דרגה, שם וכו') נבנים מחדש עם הערכים שלו
   return (
-    <>
-      <PageHead title={p.niceName} sub={<>{p.rankName} · {removed ? "הוסר מהצוות" : p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"} · בצוות מאז {day(p.joinedAt)}</>}
-        actions={can("log") && <Link className="btn small" to={`/admin/log?member=${p.discordId}`}>📜 הפעולות שלו ביומן</Link>} />
+    <Fragment key={p.discordId}>
+      <PageHead title={p.niceName}
+        sub={<>{p.rankName} · {removed ? "הוסר מהצוות" : p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"} · בצוות מאז {day(p.joinedAt)} · <DiscordId id={p.discordId} /></>}
+        actions={<>
+          <ProfileNav id={p.discordId} />
+          {can("log") && <Link className="btn small" to={`/admin/log?member=${p.discordId}`}>📜 הפעולות שלו ביומן</Link>}
+        </>} />
       {removed ? (can("staff.remove") ? <RemovedActions p={p} /> : <Card desc="הוא הוסר מהצוות." />) : (
         <div className="grid-2">
           <div className="stack">
@@ -41,7 +46,42 @@ export function StaffProfilePage() {
           </div>
         </div>
       )}
-    </>
+    </Fragment>
+  );
+}
+
+/**
+ * מעבר לחבר הצוות הקודם / הבא לפי הרשימה המסוננת (אותו סינון כמו ברשימה, מהכתובת), וחזרה לרשימה.
+ * מקלדת: חיצים ימינה / שמאלה כשלא מקלידים בשדה. ב-RTL "הבא" הוא שמאלה.
+ */
+function ProfileNav({ id }: { id: string }) {
+  const f = useStaffFilter();
+  const nav = useNavigate();
+  const narrow = !useMediaQuery("(min-width: 1100px)");
+  const idx = f.list.findIndex((m) => m.discordId === id);
+  const prev = idx > 0 ? f.list[idx - 1] : undefined;
+  const next = idx >= 0 && idx < f.list.length - 1 ? f.list[idx + 1] : undefined;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.altKey || e.ctrlKey || e.metaKey || t?.closest("input, textarea, select, [contenteditable], dialog")) return;
+      if (e.key === "ArrowLeft" && next) { e.preventDefault(); nav(f.href(next.discordId)); }
+      if (e.key === "ArrowRight" && prev) { e.preventDefault(); nav(f.href(prev.discordId)); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [prev, next, nav, f]);
+  return (
+    <div className="profile-nav">
+      {narrow && <Link className="btn small" to={f.listHref}>→ לרשימה</Link>}
+      {idx >= 0 && <>
+        <Link className={`btn small${prev ? "" : " disabled"}`} to={prev ? f.href(prev.discordId) : "#"} aria-disabled={!prev}
+          onClick={(e) => { if (!prev) e.preventDefault(); }} title={prev ? `הקודם: ${prev.niceName} (חץ ימינה)` : undefined}>→ הקודם</Link>
+        <span className="meta num">{idx + 1} מתוך {f.list.length}</span>
+        <Link className={`btn small${next ? "" : " disabled"}`} to={next ? f.href(next.discordId) : "#"} aria-disabled={!next}
+          onClick={(e) => { if (!next) e.preventDefault(); }} title={next ? `הבא: ${next.niceName} (חץ שמאלה)` : undefined}>הבא ←</Link>
+      </>}
+    </div>
   );
 }
 

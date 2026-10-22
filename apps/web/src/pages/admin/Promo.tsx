@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
-import { Card, ConfirmDialog, Empty, PageHead, Tag, useCan } from "../../ui";
+import { Card, DiscordId, ConfirmDialog, Empty, PageHead, Tag, useCan } from "../../ui";
 import { usePromote } from "./promote";
 
 interface Candidate {
@@ -27,6 +27,7 @@ export function PromoPage() {
                 <div className="grow">
                   <Link className="title" to={`/admin/staff/${c.discordId}`}>{c.niceName}</Link>
                   <div className="meta">{c.rankName} ← {c.nextRankName} · {c.daysInRank} ימים בדרגה</div>
+                  <DiscordId id={c.discordId} />
                   {c.note && <div className="meta"><Tag tone="warning">⚠️ {c.note}</Tag></div>}
                 </div>
                 {canPromote && <button className="btn small primary" onClick={() => setPromote(c)}>קידום ל{c.nextRankName}</button>}
