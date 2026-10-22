@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, SCORE } from "../../lib/format";
 import type { Warning } from "../../lib/types";
-import { Card, ConfirmDialog, Empty, ExportButton, PageHead, Tag, useAction, useCan } from "../../ui";
+import { Card, DiscordId, ConfirmDialog, Empty, ExportButton, PageHead, Tag, useAction, useCan } from "../../ui";
 
 interface Row { discordId: string; niceName: string; rankName: string; weight: number; score: number; warnings: Warning[] }
 
@@ -21,7 +21,7 @@ export function WarningsPage() {
       {q.data?.length ? q.data.map((r) => (
         <Card key={r.discordId} tone={r.score >= 3 ? "danger" : "warning"}
           title={<Link to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link>}
-          actions={<><span className="meta">{r.rankName}</span><Tag tone={r.score >= 3 ? "danger" : "warning"}>ציון {SCORE[r.score] ?? r.score} · משקל {r.weight}</Tag></>}>
+          actions={<><DiscordId id={r.discordId} /><span className="meta">{r.rankName}</span><Tag tone={r.score >= 3 ? "danger" : "warning"}>ציון {SCORE[r.score] ?? r.score} · משקל {r.weight}</Tag></>}>
           <ul className="rows">
             {r.warnings.map((w) => (
               <li className="row" key={w.id}>

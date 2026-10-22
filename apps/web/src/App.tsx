@@ -5,7 +5,7 @@ import { api, ApiError, post } from "./lib/api";
 import type { Me, Perm } from "./lib/types";
 import { MePage } from "./pages/Me";
 import { Overview } from "./pages/admin/Overview";
-import { StaffList } from "./pages/admin/StaffList";
+import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
 import { WarningsPage } from "./pages/admin/Warnings";
 import { AbsencesPage } from "./pages/admin/Absences";
@@ -83,6 +83,7 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
 function Shell({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  const staffPage = loc.pathname === "/admin/staff" || loc.pathname.startsWith("/admin/staff/");
   const manager = me.role === "manager";
   const home = manager ? "/admin" : "/me";
   const can = (need: Perm | Perm[] | "owner") => me.owner || (need !== "owner" && (Array.isArray(need) ? need : [need]).some((k) => me.perms.includes(k)));
@@ -119,7 +120,8 @@ function Shell({ me }: { me: Me }) {
             <LogoutButton />
           </div>
         </aside>
-        <main className="main" key={loc.pathname}>
+        {/* כל עמוד הצוות (רשימה + פרופיל) חולק מפתח אחד, כדי שהרשימה לא תיבנה מחדש ותקפוץ לראש בכל מעבר בין אנשים */}
+        <main className={`main${staffPage ? " wide" : ""}`} key={staffPage ? "/admin/staff" : loc.pathname}>
           {manager && can("view") && <StaffSearch />}
           <Routes>
             <Route path="/" element={<Navigate to={home} replace />} />
@@ -127,8 +129,12 @@ function Shell({ me }: { me: Me }) {
             {manager && (
               <>
                 {allowed("/admin") && <Route path="/admin" element={<Overview owner={can("system")} />} />}
-                {allowed("/admin/staff") && <Route path="/admin/staff" element={<StaffList />} />}
-                {allowed("/admin/staff") && <Route path="/admin/staff/:id" element={<StaffProfilePage />} />}
+                {allowed("/admin/staff") && (
+                  <Route path="/admin/staff" element={<StaffWorkspace />}>
+                    <Route index element={null} />
+                    <Route path=":id" element={<StaffProfilePage />} />
+                  </Route>
+                )}
                 {allowed("/admin/absences") && <Route path="/admin/absences" element={<AbsencesPage />} />}
                 {allowed("/admin/warnings") && <Route path="/admin/warnings" element={<WarningsPage />} />}
                 {allowed("/admin/activity") && <Route path="/admin/activity" element={<ActivityPage />} />}

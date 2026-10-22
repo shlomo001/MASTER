@@ -73,6 +73,37 @@ export function PageHead({ title, sub, actions }: { title: string; sub?: ReactNo
   );
 }
 
+/** האם התנאי מתקיים כרגע (למשל רוחב מסך), ומתעדכן כשהחלון משנה גודל */
+export function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
+}
+
+// ---------- Discord ID ----------
+
+/** ה-Discord ID של משתמש, עם כפתור העתקה. בתוך שורה לחיצה הכפתור לא פותח את הפרופיל. */
+export function DiscordId({ id }: { id: string }) {
+  const toast = useToast();
+  return (
+    <span className="did">
+      ID <span className="num" dir="ltr">{id}</span>
+      <button type="button" className="did-copy" aria-label={`העתקת ה-ID ${id}`} title="העתקת ה-ID"
+        onClick={async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          try { await navigator.clipboard.writeText(id); toast("success", "ה-ID הועתק"); }
+          catch { toast("danger", "לא הצלחתי להעתיק. אפשר לסמן ולהעתיק ידנית."); }
+        }}>📋</button>
+    </span>
+  );
+}
+
 // ---------- הודעות קופצות ----------
 
 type ToastFn = (tone: Tone, text: string) => void;
@@ -233,6 +264,7 @@ export function StaffSearch() {
             <li key={m.discordId} role="option" aria-selected={k === pick} className={k === pick ? "active" : ""}
               onMouseDown={(e) => { e.preventDefault(); go(m.discordId); }} onMouseEnter={() => setPick(k)}>
               <strong>{m.niceName}</strong> <span className="meta">{m.rankName}{m.onLeave ? " · בהיעדרות" : ""}{m.held ? " · מעוכב" : ""}</span>
+              <span className="meta num" dir="ltr"> · {m.discordId}</span>
             </li>
           )) : <li className="empty">לא נמצא חבר צוות בשם הזה</li>}
         </ul>

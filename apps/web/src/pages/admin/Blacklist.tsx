@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../../lib/api";
 import { day, daysLeft } from "../../lib/format";
 import type { BlacklistRow } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, errText, PageHead, Tag, useAction, type DurationValue, useCan, LockButton, LockCheck, LockTag, useStaff } from "../../ui";
+import { Card, DiscordId, ConfirmDialog, DurationPicker, Empty, errText, PageHead, Tag, useAction, type DurationValue, useCan, LockButton, LockCheck, LockTag, useStaff } from "../../ui";
 import { useRanks } from "./StaffList";
 
 /** רשימה שחורה: חסימה מחזרה לצוות (לא מהשרת). טבלה עם זמנים, הוספה לפי Discord ID והורדה גם לפני הזמן. */
@@ -27,7 +27,7 @@ export function BlacklistPage() {
               <li className="row" key={r.id}>
                 <div className="grow">
                   <div className="title">#{r.number} · {r.name ?? "משתמש"} {r.staffRank && <Tag>היה {rankName(r.staffRank)}</Tag>} <LockTag l={r} names={names} /></div>
-                  <div className="meta">Discord ID: <span className="num" dir="ltr">{r.discordId}</span></div>
+                  <DiscordId id={r.discordId} />
                   <div className="meta">{r.reason}</div>
                   <div className="meta">
                     {r.expiresAt ? <>עד {day(r.expiresAt)} · {daysLeft(r.daysLeft)}</> : "לתמיד"} · מאז {day(r.createdAt)}

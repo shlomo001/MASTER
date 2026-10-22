@@ -1,68 +1,129 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, Outlet, useMatch, useSearchParams } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON } from "../../lib/format";
 import type { Activity, Rank, StaffRow } from "../../lib/types";
-import { Card, ConfirmDialog, Empty, ExportButton, PageHead, Tag, useAction, useBulk, useCan } from "../../ui";
+import { Card, ConfirmDialog, DiscordId, Empty, ExportButton, PageHead, Tag, useAction, useBulk, useCan, useMediaQuery } from "../../ui";
 
 export const useRanks = () =>
   useQuery({ queryKey: ["config"], queryFn: () => api<{ ranks: Rank[] }>("/admin/config"), select: (d) => d.ranks });
 
-export function StaffList() {
-  const [rank, setRank] = useState("");
-  const [activity, setActivity] = useState<Activity | "">("");
-  const ranks = useRanks();
+/**
+ * הסינון של רשימת הצוות, שמור בכתובת (?rank=&activity=&q=): כך מעבר בין חברי צוות וחזרה לרשימה לא מאפסים אותו.
+ * משמש גם את הפרופיל (הקודם / הבא לפי אותה רשימה).
+ */
+export function useStaffFilter() {
+  const [params, setParams] = useSearchParams();
+  const rank = params.get("rank") ?? "";
+  const activity = (params.get("activity") ?? "") as Activity | "";
+  const q = params.get("q") ?? "";
+  const set = (key: "rank" | "activity" | "q", value: string) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    if (value) n.set(key, value); else n.delete(key);
+    return n;
+  }, { replace: true });
   const qs = new URLSearchParams({ ...(rank ? { rank } : {}), ...(activity ? { activity } : {}) }).toString();
-  const staff = useQuery({ queryKey: ["staff", { rank, activity }], queryFn: () => api<StaffRow[]>(`/admin/staff${qs ? `?${qs}` : ""}`) });
+  const query = useQuery({ queryKey: ["staff", { rank, activity }], queryFn: () => api<StaffRow[]>(`/admin/staff${qs ? `?${qs}` : ""}`) });
+  const term = q.trim().toLowerCase();
+  const list = (query.data ?? []).filter((m) => !term || m.niceName.toLowerCase().includes(term) || m.discordId.includes(term));
+  // הקישור לחבר צוות שומר את הסינון
+  const search = params.toString();
+  const href = (id: string) => `/admin/staff/${id}${search ? `?${search}` : ""}`;
+  const listHref = `/admin/staff${search ? `?${search}` : ""}`;
+  return { rank, activity, q, set, query, list, href, listHref };
+}
+
+/** הרשימה עצמה: חיפוש, סינונים, שורות ופעולה על המסומנים. selectedId מודגש (בתצוגה ליד הפרופיל). */
+export function StaffListPanel({ selectedId, compact = false }: { selectedId?: string; compact?: boolean }) {
+  const f = useStaffFilter();
+  const ranks = useRanks();
   const can = useCan();
   const bulkable = can("warnings") || can("message");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const list = staff.data ?? [];
+  const list = f.list;
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allPicked = list.length > 0 && list.every((m) => picked.has(m.discordId));
   return (
     <>
-      <PageHead title="צוות" sub={staff.data ? `${staff.data.length} חברי צוות` : undefined} actions={<ExportButton kind="staff" />} />
-      {can("staff.add") && <AddStaff ranks={ranks.data ?? []} />}
-      <Card className="mt" title="רשימת הצוות" actions={
+      <Card className={compact ? "staff-panel" : "mt"} title={`רשימת הצוות${f.query.data ? ` (${list.length})` : ""}`} actions={
         <>
           {bulkable && list.length > 0 && (
             <label className="inline-check"><input type="checkbox" className="pick" checked={allPicked}
               onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((m) => m.discordId)))} /> בחירת כולם</label>
           )}
-          <select aria-label="סינון לפי דרגה" value={rank} onChange={(e) => setRank(e.target.value)}>
+          <select aria-label="סינון לפי דרגה" value={f.rank} onChange={(e) => f.set("rank", e.target.value)}>
             <option value="">כל הדרגות</option>
             {ranks.data?.map((r) => <option key={r.key} value={r.key}>{r.displayName}</option>)}
           </select>
-          <select aria-label="סינון לפי פעילות" value={activity} onChange={(e) => setActivity(e.target.value as Activity | "")}>
+          <select aria-label="סינון לפי פעילות" value={f.activity} onChange={(e) => f.set("activity", e.target.value)}>
             <option value="">כל הפעילות</option>
             {(Object.keys(ACTIVITY) as Activity[]).map((a) => <option key={a} value={a}>{ACTIVITY[a]}</option>)}
           </select>
         </>
       }>
-        {staff.data?.length ? (
+        <input type="search" className="list-search" value={f.q} placeholder="🔎 חיפוש ברשימה לפי שם או ID" aria-label="חיפוש ברשימת הצוות"
+          onChange={(e) => f.set("q", e.target.value)} />
+        {list.length ? (
           <ul className="rows">
-            {staff.data.map((m) => (
-              <li className="row row-link" key={m.discordId}>
+            {list.map((m) => (
+              <li className={`row row-link${m.discordId === selectedId ? " selected" : ""}`} key={m.discordId}
+                aria-current={m.discordId === selectedId ? "page" : undefined}>
                 {bulkable && <input type="checkbox" className="pick" aria-label={`בחירה: ${m.niceName}`} checked={picked.has(m.discordId)} onChange={() => toggle(m.discordId)} />}
                 <span aria-label={ACTIVITY[m.activity]} title={ACTIVITY[m.activity]}>{ACTIVITY_ICON[m.activity]}</span>
                 <div className="grow">
-                  <Link className="title" to={`/admin/staff/${m.discordId}`}>{m.niceName}</Link>
+                  <Link className="title" to={f.href(m.discordId)}>{m.niceName}</Link>
                   <div className="meta">{m.rankName}{m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}</div>
+                  <DiscordId id={m.discordId} />
                 </div>
                 <div className="flags">
-                  {m.onLeave && <Tag tone="info">🗓️ בהיעדרות</Tag>}
-                  {m.held && <Tag tone="warning">⏸️ קידום מעוכב</Tag>}
+                  {m.onLeave && <Tag tone="info">🗓️{compact ? "" : " בהיעדרות"}</Tag>}
+                  {m.held && <Tag tone="warning">⏸️{compact ? "" : " קידום מעוכב"}</Tag>}
                   {m.notSlot && <Tag>לא סלוט</Tag>}
                 </div>
               </li>
             ))}
           </ul>
-        ) : <Empty>{staff.isLoading ? "טוען..." : "לא נמצאו חברי צוות שמתאימים לסינון."}</Empty>}
+        ) : <Empty>{f.query.isLoading ? "טוען..." : "לא נמצאו חברי צוות שמתאימים לסינון."}</Empty>}
       </Card>
       {picked.size > 0 && <BulkBar people={list.filter((m) => picked.has(m.discordId)).map((m) => ({ id: m.discordId, name: m.niceName }))} onDone={() => setPicked(new Set())} />}
     </>
+  );
+}
+
+/**
+ * עמוד הצוות. מסך רחב: הרשימה בצד והפרופיל לידה (מעבר בין אנשים בלי לעזוב את העמוד).
+ * מסך צר: רשימה, ובלחיצה פרופיל עם כפתור חזרה.
+ */
+export function StaffWorkspace() {
+  const selected = useMatch("/admin/staff/:id")?.params.id;
+  const wide = useMediaQuery("(min-width: 1100px)");
+  const can = useCan();
+  const ranks = useRanks();
+  if (!wide) {
+    if (selected) return <Outlet />;
+    return (
+      <>
+        <PageHead title="צוות" actions={<ExportButton kind="staff" />} />
+        {can("staff.add") && <AddStaff ranks={ranks.data ?? []} />}
+        <StaffListPanel />
+      </>
+    );
+  }
+  return (
+    <div className="workspace">
+      <aside className="ws-list" aria-label="רשימת הצוות">
+        <StaffListPanel selectedId={selected} compact />
+      </aside>
+      <section className="ws-main">
+        {selected ? <Outlet /> : (
+          <>
+            <PageHead title="צוות" sub="בחר חבר צוות מהרשימה כדי לראות את הפרופיל שלו." actions={<ExportButton kind="staff" />} />
+            {can("staff.add") && <AddStaff ranks={ranks.data ?? []} />}
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

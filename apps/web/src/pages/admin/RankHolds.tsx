@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, daysLeft } from "../../lib/format";
 import type { RankHoldRow } from "../../lib/types";
-import { Card, ConfirmDialog, DurationPicker, Empty, LockButton, LockCheck, LockTag, MemberSelect, PageHead, useAction, type DurationValue, useCan, useStaff } from "../../ui";
+import { Card, DiscordId, ConfirmDialog, DurationPicker, Empty, LockButton, LockCheck, LockTag, MemberSelect, PageHead, useAction, type DurationValue, useCan, useStaff } from "../../ui";
 
 /** עיכובי דרגה: טבלת המעוכבים עם זמנים, עיכוב חדש והסרה גם לפני הזמן. */
 export function RankHoldsPage() {
@@ -24,7 +24,7 @@ export function RankHoldsPage() {
             {q.data.map((h) => (
               <li className="row row-link" key={h.id}>
                 <div className="grow">
-                  <div className="title">#{h.number} · <Link className="stretch" to={`/admin/staff/${h.discordId}`}>{h.niceName}</Link> <span className="meta">· {h.rankName}</span> <LockTag l={h} names={names} /></div>
+                  <div className="title">#{h.number} · <Link className="stretch" to={`/admin/staff/${h.discordId}`}>{h.niceName}</Link> <span className="meta">· {h.rankName}</span> <LockTag l={h} names={names} /> <DiscordId id={h.discordId} /></div>
                   <div className="meta">{h.reason}</div>
                   <div className="meta">{h.expiresAt ? <>עד {day(h.expiresAt)} · {daysLeft(h.daysLeft)}</> : "לתמיד"} · מאז {day(h.createdAt)}</div>
                 </div>

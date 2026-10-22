@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { day, isoDay, relative } from "../../lib/format";
-import { Card, ConfirmDialog, Empty, MemberSelect, PageHead, useAction, useBulk, useCan } from "../../ui";
+import { Card, DiscordId, ConfirmDialog, Empty, MemberSelect, PageHead, useAction, useBulk, useCan } from "../../ui";
 
 type Who = { discordId: string; niceName: string; rankName: string };
 export interface AbsencesData {
@@ -41,7 +41,7 @@ export function AbsencesPage() {
               <li className="row row-link" key={r.id}>
                 {can && <input type="checkbox" className="pick" aria-label={`בחירה: בקשה #${r.number}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}
                 <div className="grow">
-                  <div className="title">#{r.number} · <Link className="stretch" to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <span className="meta">· {r.rankName}</span></div>
+                  <div className="title">#{r.number} · <Link className="stretch" to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <span className="meta">· {r.rankName}</span> <DiscordId id={r.discordId} /></div>
                   <div className="meta">{day(r.fromDate)} עד {day(r.toDate)} · {r.reason}</div>
                   <div className="meta">נשלחה {relative(r.createdAt)}</div>
                 </div>
@@ -75,6 +75,7 @@ export function AbsencesPage() {
                   <div className="grow">
                     <Link className="title" to={`/admin/staff/${l.discordId}`}>{l.niceName}</Link>
                     <div className="meta">עד {day(l.toDate)}{l.reason ? ` · ${l.reason}` : ""}</div>
+                    <DiscordId id={l.discordId} />
                   </div>
                   {can && <button className="btn small" onClick={() => void act(() => post(`/admin/absences/${l.discordId}/end`), `ההיעדרות של ${l.niceName} הסתיימה.`)}>סיום מוקדם</button>}
                 </li>
@@ -90,6 +91,7 @@ export function AbsencesPage() {
                   <div className="grow">
                     <Link className="title" to={`/admin/staff/${l.discordId}`}>{l.niceName}</Link>
                     <div className="meta">{day(l.fromDate)} עד {day(l.toDate)}{l.reason ? ` · ${l.reason}` : ""}</div>
+                    <DiscordId id={l.discordId} />
                   </div>
                 </li>
               ))}
