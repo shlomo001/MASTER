@@ -18,6 +18,7 @@ import { promoConfirmButtons } from "./promoConfirm.js";
 import { can, canManage, commandPerm } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
 import { reconcileRank } from "./reconcile.js";
+import { removeDepartedStaff } from "./departed.js";
 import { prepareExceptionsChannel } from "./exceptions.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
@@ -568,6 +569,8 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   const user = i.options.getUser("user");
   // קודם: הבוט צריך גישה לקטגוריות הדרגות כדי לפתוח ולהעביר חדרים
   const lines: string[] = await ensureBotCategoryAccess(i.guild!);
+  // חברי צוות שכבר לא בשרת (עזבו או הועפו ידנית בדיסקורד): מסומנים כהוסרו
+  if (!user) lines.push(...await removeDepartedStaff(i.client, i.guild!, gw));
 
   // ייבוא: מי שכבר מחזיק רול דרגה בשרת אבל לא רשום במערכת
   let imported = 0;

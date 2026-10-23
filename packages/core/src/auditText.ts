@@ -38,6 +38,9 @@ export function describeAudit(
       title = "📤 הוסר מהצוות";
       fields.push({ name: "דרגה", value: rank(p.rank), inline: true });
       if (p.via === "role-removed") fields.push({ name: "איך", value: "רול הדרגה הורד ידנית", inline: true });
+      if (p.via === "kicked-in-discord") fields.push({ name: "איך", value: "הועף מהשרת ידנית בדיסקורד", inline: true });
+      if (p.via === "left-server") fields.push({ name: "איך", value: "עזב את השרת", inline: true });
+      if (p.via === "kicked-in-discord" && p.reason) fields.push({ name: "סיבה", value: String(p.reason) });
       break;
     case "staff.name": title = "✏️ שם שונה"; fields.push({ name: "שם", value: `${p.from ?? "-"} ← ${p.to ?? "-"}`, inline: true }); break;
     case "staff.activity":
