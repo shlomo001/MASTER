@@ -264,7 +264,7 @@ export function StaffSearch() {
             <li key={m.discordId} role="option" aria-selected={k === pick} className={k === pick ? "active" : ""}
               onMouseDown={(e) => { e.preventDefault(); go(m.discordId); }} onMouseEnter={() => setPick(k)}>
               <strong>{m.niceName}</strong> <span className="meta">{m.rankName}{m.onLeave ? " · בהיעדרות" : ""}{m.held ? " · מעוכב" : ""}</span>
-              <span className="meta num" dir="ltr"> · {m.discordId}</span>
+              <span className="meta search-id"><span className="num" dir="ltr">{m.discordId}</span></span>
             </li>
           )) : <li className="empty">לא נמצא חבר צוות בשם הזה</li>}
         </ul>
