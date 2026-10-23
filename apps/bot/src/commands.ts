@@ -19,6 +19,7 @@ import { can, canManage, commandPerm } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
 import { reconcileRank } from "./reconcile.js";
 import { removeDepartedStaff } from "./departed.js";
+import { fetchAllMembers } from "./members.js";
 import { prepareExceptionsChannel } from "./exceptions.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
@@ -577,7 +578,7 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   if (!user) {
     const ranks = await prisma.rankConfig.findMany({ where: { roleId: { not: null } }, orderBy: { level: "desc" } });
     const known = new Map((await prisma.staffMember.findMany({ select: { discordId: true, status: true } })).map((m) => [m.discordId, m.status]));
-    const members = await i.guild!.members.fetch();
+    const members = await fetchAllMembers(i.guild!);
     for (const m of members.values()) {
       if (m.user.bot) continue;
       const rank = ranks.find((r) => m.roles.cache.has(r.roleId!));

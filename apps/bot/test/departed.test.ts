@@ -3,6 +3,7 @@ import type { Client, Guild } from "discord.js";
 import { prisma } from "@ng/db";
 import { addStaff, removeStaff, seedRanks, type Actor, type DiscordGateway } from "@ng/core";
 import { markDeparted, removeDepartedStaff } from "../src/departed.js";
+import { clearMembersCache, fetchAllMembers } from "../src/members.js";
 
 /** חבר צוות שעזב את השרת או הועף ידנית בדיסקורד מסומן כהוסר, עם מי העיף. */
 const sys: Actor = { id: "system", source: "SYSTEM" };
@@ -25,6 +26,7 @@ process.env.ALERT_CHANNEL_ID = "777";
 function fakeGuild(inGuild: string[]) {
   const kick = { targetId: KICKED, executorId: MOD, reason: "לא פעיל", createdAt: new Date() };
   return {
+    id: "1",
     members: {
       me: { permissions: { has: () => true } },
       fetch: vi.fn(async () => new Map(inGuild.map((id) => [id, {}]))),
@@ -40,6 +42,7 @@ async function reset() {
   await seedRanks();
 }
 beforeEach(async () => {
+  clearMembersCache();
   await reset();
   alerts.length = 0;
   for (const [id, name] of [[KICKED, "Kicked"], [LEFT, "Left"], [STAYS, "Stays"]] as const) {
@@ -84,5 +87,23 @@ describe("staff who are no longer in the server", () => {
     for (let n = 0; n < 6; n++) await addStaff(sys, { discordId: `10000000000000006${n}`, niceName: `X${n}`, rankKey: "helper" });
     await expect(removeDepartedStaff(client, fakeGuild([]), gw)).rejects.toThrow(/לא נמצאו בשרת/);
     expect(await prisma.staffMember.count({ where: { status: "REMOVED" } })).toBe(0);
+  });
+});
+
+describe("member list fetch", () => {
+  it("one request reused; a rate limit is waited out and retried once", async () => {
+    clearMembersCache();
+    let calls = 0;
+    const g = { id: "2", members: { fetch: vi.fn(async () => {
+      calls++;
+      if (calls === 1) throw new Error("Request with opcode 8 was rate limited. Retry after 0.01 seconds.");
+      return new Map([["a", {}]]);
+    }) } } as unknown as Guild;
+    const [a, b] = await Promise.all([fetchAllMembers(g), fetchAllMembers(g)]);
+    expect(a.size).toBe(1);
+    expect(b).toBe(a);
+    expect(calls).toBe(2);
+    await fetchAllMembers(g);
+    expect(calls).toBe(2);
   });
 });

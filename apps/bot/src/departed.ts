@@ -3,6 +3,7 @@ import { prisma } from "@ng/db";
 import { audit, type Actor, type DiscordGateway } from "@ng/core";
 import { env } from "./env.js";
 import { promptChannelDecision } from "./events.js";
+import { fetchAllMembers } from "./members.js";
 
 const SYSTEM: Actor = { id: "system", source: "DISCORD" };
 /** Kick שנרשם ביומן הביקורת עד כמה זמן לפני היציאה נחשב לאותה יציאה */
@@ -50,7 +51,7 @@ export async function markDeparted(client: Client, guild: Guild, discordId: stri
 
 /** כל חברי הצוות שלא נמצאים בשרת (לתפוס יציאות שהבוט פספס, למשל כשהיה כבוי). */
 export async function removeDepartedStaff(client: Client, guild: Guild, gw: DiscordGateway): Promise<string[]> {
-  const members = await guild.members.fetch();
+  const members = await fetchAllMembers(guild);
   const staff = await prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, select: { discordId: true } });
   const missing = staff.filter((s) => !members.has(s.discordId));
   // הגנה: אם רשימת חברי השרת לא נטענה כמו שצריך, כמעט כולם ייראו "לא בשרת". לא מסירים כלום ומדווחים

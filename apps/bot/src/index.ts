@@ -21,6 +21,7 @@ import { installDryRunGuard } from "./dryRunGuard.js";
 import { prepareExceptionsChannel } from "./exceptions.js";
 import { handlePromoConfirmButton } from "./promoConfirm.js";
 import { markDeparted, removeDepartedStaff } from "./departed.js";
+import { fetchAllMembers } from "./members.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -40,7 +41,7 @@ client.once(Events.ClientReady, async (c) => {
   await prepareExceptionsChannel(c);
   await initBrand(c);
   await registerCommands();
-  await c.guilds.fetch(env.guildId()).then((g) => g.members.fetch()).catch((e) => console.warn("member fetch failed", e.message));
+  await c.guilds.fetch(env.guildId()).then((g) => fetchAllMembers(g)).catch((e) => console.warn("member fetch failed", e.message));
   // יציאות שקרו כשהבוט היה כבוי
   await c.guilds.fetch(env.guildId())
     .then((g) => removeDepartedStaff(c, g, gw))
