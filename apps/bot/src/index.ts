@@ -20,6 +20,7 @@ import { startPendingActions } from "./pendingActions.js";
 import { installDryRunGuard } from "./dryRunGuard.js";
 import { prepareExceptionsChannel } from "./exceptions.js";
 import { handlePromoConfirmButton } from "./promoConfirm.js";
+import { markDeparted, removeDepartedStaff } from "./departed.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -40,6 +41,11 @@ client.once(Events.ClientReady, async (c) => {
   await initBrand(c);
   await registerCommands();
   await c.guilds.fetch(env.guildId()).then((g) => g.members.fetch()).catch((e) => console.warn("member fetch failed", e.message));
+  // יציאות שקרו כשהבוט היה כבוי
+  await c.guilds.fetch(env.guildId())
+    .then((g) => removeDepartedStaff(c, g, gw))
+    .then((notes) => { if (notes.length) console.log(`[startup] removed departed staff:\n${notes.join("\n")}`); })
+    .catch((e) => reportError("בדיקת חברי צוות שכבר לא בשרת (בעלייה)", e));
   startScheduler(gw);
   startAuditRelay(c);
   // פעולות שהאתר רשם בתור (סנכרון, הודעות פרטיות, הסרה וכו')
@@ -62,6 +68,13 @@ client.on(Events.InteractionCreate, (i) => {
 
 // טבלאות רפורטים / טיקטים שמועברות לערוץ הפעילות
 client.on(Events.MessageCreate, (m) => void onActivityMessage(m).catch((e) => reportError("קליטת טבלת פעילות", e)));
+
+// חבר צוות שעזב את השרת או הועף ידנית בדיסקורד: מסומן כהוסר מהצוות.
+// שתי שניות המתנה כדי שה-Kick יופיע ביומן הביקורת (לרישום מי העיף)
+client.on(Events.GuildMemberRemove, (m) => {
+  if (m.guild.id !== env.guildId() || m.user.bot) return;
+  setTimeout(() => void markDeparted(client, m.guild, m.id, gw, { live: true }).catch((e) => reportError(`יציאה מהשרת · <@${m.id}>`, e)), 2000);
+});
 
 client.on(Events.GuildMemberUpdate, (o, n) => void onMemberUpdate(o, n, gw).catch((e) => reportError(`שינוי רולים · <@${n.id}>`, e)));
 
