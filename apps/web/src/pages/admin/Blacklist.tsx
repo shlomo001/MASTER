@@ -62,6 +62,30 @@ export function BlacklistPage() {
   );
 }
 
+/**
+ * תשובת הבדיקה בצורה מלאה תמיד. ה-API בשרת יכול להיות בגרסה ישנה יותר מהאתר
+ * (למשל אתר dev מול שרת שעוד לא עודכן), שמחזירה רק { active, total }.
+ */
+function normalizeCheck(r: Partial<BlacklistCheck>, id: string): BlacklistCheck {
+  const a = r.active as (Partial<NonNullable<BlacklistCheck["active"]>> & { expiresAt?: string | null }) | null | undefined;
+  const left = a?.expiresAt ? Math.max(0, Math.ceil((+new Date(a.expiresAt) - Date.now()) / 86_400_000)) : null;
+  return {
+    discordId: r.discordId ?? id,
+    name: r.name ?? null,
+    user: r.user,
+    staff: r.staff ?? null,
+    active: a ? {
+      ...(a as NonNullable<BlacklistCheck["active"]>),
+      daysLeft: a.daysLeft ?? left,
+      byName: a.byName ?? null,
+      lockedByName: a.lockedByName ?? null,
+      locked: a.locked ?? !!a.lockedAt,
+    } : null,
+    history: r.history ?? [],
+    total: r.total ?? r.history?.length ?? 0,
+  };
+}
+
 const HISTORY_STATUS: Record<BlacklistCheck["history"][number]["status"], { label: string; tone: "danger" | "neutral" | "success" }> = {
   active: { label: "פעילה", tone: "danger" },
   lifted: { label: "הורדה", tone: "success" },
@@ -74,7 +98,11 @@ function CheckBlacklist({ onLift, onBlock }: { onLift: (t: LiftTarget) => void; 
   const [input, setInput] = useState("");
   const [id, setId] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
-  const q = useQuery({ queryKey: ["blacklist-check", id], queryFn: () => api<BlacklistCheck>(`/admin/blacklist/${id}`), enabled: !!id });
+  const q = useQuery({
+    queryKey: ["blacklist-check", id],
+    queryFn: async () => normalizeCheck(await api<Partial<BlacklistCheck>>(`/admin/blacklist/${id}`), id!),
+    enabled: !!id,
+  });
   const r = q.data;
   const name = r ? r.name ?? r.user?.name ?? "משתמש" : "";
   return (
@@ -104,7 +132,7 @@ function CheckBlacklist({ onLift, onBlock }: { onLift: (t: LiftTarget) => void; 
 
       {r && !q.isFetching && (
         <div className="mt" role="status">
-          {!r.user && !r.total && !r.staff ? (
+          {r.user === null && !r.total && !r.staff ? (
             <p className="hint">⚠️ אין בדיסקורד משתמש עם ה-ID <span dir="ltr">{r.discordId}</span>, ואין עליו רישום. כדאי לבדוק שהמספר הועתק נכון.</p>
           ) : r.active ? (
             <Card tone="danger" title={<>⛔ חסום · #{r.active.number}</>}>
@@ -123,7 +151,7 @@ function CheckBlacklist({ onLift, onBlock }: { onLift: (t: LiftTarget) => void; 
             <Card tone="success" title="✅ לא חסום">
               <div className="title">{name} {r.staff && <Tag>{r.staff.status === "REMOVED" ? `היה ${r.staff.rankName}` : r.staff.rankName}</Tag>}</div>
               <DiscordId id={r.discordId} />
-              {!r.user && <div className="meta">⚠️ המשתמש לא נמצא בדיסקורד כרגע.</div>}
+              {r.user === null && <div className="meta">⚠️ המשתמש לא נמצא בדיסקורד כרגע.</div>}
               {can("blacklist") && (
                 <div className="btns mt"><button className="btn small danger" onClick={() => onBlock(r.discordId)}>לחסימה</button></div>
               )}

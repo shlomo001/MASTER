@@ -18,6 +18,7 @@ import { SystemPage } from "./pages/admin/System";
 import { PermissionsPage } from "./pages/admin/Permissions";
 import { LogPage } from "./pages/admin/Log";
 import { ReportsPage } from "./pages/admin/Reports";
+import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
 
 export function App() {
@@ -124,6 +125,7 @@ function Shell({ me }: { me: Me }) {
         {/* כל עמוד הצוות (רשימה + פרופיל) חולק מפתח אחד, כדי שהרשימה לא תיבנה מחדש ותקפוץ לראש בכל מעבר בין אנשים */}
         <main className={`main${staffPage ? " wide" : ""}`} key={staffPage ? "/admin/staff" : loc.pathname}>
           {manager && can("view") && <StaffSearch />}
+          <PageErrorBoundary>
           <Routes>
             <Route path="/" element={<Navigate to={home} replace />} />
             <Route path="/me" element={<MePage />} />
@@ -151,6 +153,7 @@ function Shell({ me }: { me: Me }) {
             )}
             <Route path="*" element={<Navigate to={home} replace />} />
           </Routes>
+          </PageErrorBoundary>
         </main>
       </div>
     </MeContext.Provider>

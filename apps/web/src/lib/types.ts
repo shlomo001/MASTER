@@ -93,8 +93,8 @@ export interface BlacklistRow extends HoldRow { name: string | null; staffRank: 
 export interface BlacklistCheck {
   discordId: string;
   name: string | null;
-  /** המשתמש בדיסקורד, null = אין משתמש עם ה-ID הזה */
-  user: { name: string } | null;
+  /** המשתמש בדיסקורד. null = אין משתמש עם ה-ID הזה. undefined = השרת לא בדק (גרסה ישנה של ה-API) */
+  user?: { name: string } | null;
   staff: { niceName: string; rankKey: string; rankName: string; status: "ACTIVE" | "ON_LEAVE" | "REMOVED" } | null;
   active: (BlacklistRow & { byName: string | null; lockedByName: string | null }) | null;
   history: ({
