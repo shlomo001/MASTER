@@ -44,7 +44,7 @@ describe("what each command needs", () => {
     ["staff", "remove", "staff.remove"], ["warn", "give", "warnings"], ["warn", "list", "view"], ["leave", "add", "absences"],
     ["leave", "request", null], ["leave", "requests", "view"], ["blacklist", "add", "blacklist"], ["blacklist", "remove", "blacklist"],
     ["blacklist", "lock", "blacklist.lock"], ["blacklist", "unlock", "blacklist.lock"],
-    ["blacklist", "list", ["blacklist", "blacklist.lock"]], ["blacklist", "check", ["blacklist", "blacklist.lock"]],
+    ["blacklist", "list", ["blacklist", "blacklist.lock"]], ["blacklist", "check", "view"],
     ["rankhold", "add", "rankhold"], ["rankhold", "remove", "rankhold"], ["rankhold", "lock", "rankhold.lock"], ["rankhold", "unlock", "rankhold.lock"],
     ["rankhold", "list", "view"], ["config", "show", "view"], ["config", "rank", "settings"], ["activity", "import", "activity"],
     ["activity", "status", "view"], ["promo", "eligible", "view"], ["sync", null, "maintenance"], ["status", null, "system"],

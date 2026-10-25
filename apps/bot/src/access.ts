@@ -38,7 +38,9 @@ export function commandPerm(command: string, sub: string | null): PermKey | Perm
     case "blacklist.add": case "blacklist.remove": return "blacklist";
     case "blacklist.lock": case "blacklist.unlock": return "blacklist.lock";
     // את הרשימה רואים גם מי שרק נועל ופותח
-    case "blacklist.list": case "blacklist.check": return ["blacklist", "blacklist.lock"];
+    case "blacklist.list": return ["blacklist", "blacklist.lock"];
+    // בדיקה לפי Discord ID: לכל מי שיש לו צפייה (כמו באתר)
+    case "blacklist.check": return "view";
     case "rankhold.add": case "rankhold.remove": return "rankhold";
     case "rankhold.lock": case "rankhold.unlock": return "rankhold.lock";
     case "activity.import": return "activity";

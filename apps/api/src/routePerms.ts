@@ -20,8 +20,10 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
   ["GET", /^\/api\/admin\/activity$/, "view"],
   ["POST", /^\/api\/admin\/activity\/import$/, "activity"],
   ["GET", /^\/api\/admin\/promo$/, "view"],
-  // את הרשימה רואים גם מי שרק נועל ופותח
-  ["GET", /^\/api\/admin\/blacklist(\/\d+)?$/, ["blacklist", "blacklist.lock"]],
+  // בדיקה של Discord ID בודד: כל מי שרואה את האתר
+  ["GET", /^\/api\/admin\/blacklist\/\d+$/, "view"],
+  // את הרשימה המלאה רואים מי שחוסם, וגם מי שרק נועל ופותח
+  ["GET", /^\/api\/admin\/blacklist$/, ["blacklist", "blacklist.lock"]],
   ["POST", /^\/api\/admin\/blacklist(\/\d+\/lift)?$/, "blacklist"],
   ["POST", /^\/api\/admin\/blacklist\/\d+\/lock$/, "blacklist.lock"],
   ["GET", /^\/api\/admin\/rankholds$/, "view"],

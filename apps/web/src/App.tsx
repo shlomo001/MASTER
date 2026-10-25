@@ -72,7 +72,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
-  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: ["blacklist", "blacklist.lock"] },
+  // הבדיקה לפי Discord ID פתוחה לכל מי שרואה את האתר. הרשימה המלאה והחסימה: לפי ההרשאות בעמוד
+  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: "view" },
   { to: "/admin/reports", label: "דוחות וגרפים", icon: "📚", need: "reports" },
   { to: "/admin/log", label: "יומן פעולות", icon: "📜", need: "log" },
   { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
