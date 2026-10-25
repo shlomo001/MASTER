@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ng/db";
 import {
-  activeBlacklist, addLeave, assertCanActOn, addNote, addRankHold, addStaff, addToBlacklist, audit, buildWeeklyReport, decideLeaveRequest,
+  activeBlacklist, blacklistCheck, addLeave, assertCanActOn, addNote, addRankHold, addStaff, addToBlacklist, audit, buildWeeklyReport, decideLeaveRequest,
   eligibleForPromotion, endLeave, endOfIsraelDay, enqueue, evaluateActivity, extractNiceName, getSettings, giveWarning,
   leaseHolder, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, listStaff, LOG_KINDS, NgError, notifyRankChange,
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
@@ -224,10 +224,25 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   app.get("/admin/blacklist", async (c) => c.json(await withLockNames(await listBlacklist())));
 
+  // בדיקה לפי Discord ID (לכל מי שרואה את האתר): חסום עכשיו? והיסטוריה. גם למי שלא בשרת
   app.get("/admin/blacklist/:id", async (c) => {
     const id = discordId.parse(c.req.param("id"));
-    const [active, past] = await Promise.all([activeBlacklist(id), prisma.blacklist.count({ where: { discordId: id } })]);
-    return c.json({ active, total: past });
+    const [check, user] = await Promise.all([blacklistCheck(id), deps.discord.user(id).catch(() => null)]);
+    const names = await displayNames(deps, check.history.flatMap((h) => [h.by, h.liftedBy ?? "", h.lockedBy ?? ""]));
+    const [active] = check.active ? await withLockNames([check.active]) : [null];
+    const ranks = Object.fromEntries((await prisma.rankConfig.findMany()).map((r) => [r.key, r.displayName]));
+    const nameOf = (x: string | null) => (x ? names.get(x) ?? null : null);
+    return c.json({
+      ...check,
+      // משתמש שלא קיים בדיסקורד: כנראה ה-ID הועתק לא נכון
+      user: user ? { name: user.name } : null,
+      active: active ? { ...active, byName: nameOf(active.by), lockedByName: nameOf(active.lockedBy) } : null,
+      staff: check.staff ? { ...check.staff, rankName: ranks[check.staff.rankKey] ?? check.staff.rankKey } : null,
+      history: check.history.map((h) => ({
+        ...h, byName: nameOf(h.by), liftedByName: nameOf(h.liftedBy), staffRankName: h.staffRank ? ranks[h.staffRank] ?? h.staffRank : null,
+      })),
+      total: check.history.length,
+    });
   });
 
   // לפי Discord ID, גם של מי שלא בשרת. ה-ID נבדק מול דיסקורד, והשם נשמר

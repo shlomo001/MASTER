@@ -3,7 +3,7 @@ import {
 } from "discord.js";
 import { prisma } from "@ng/db";
 import {
-  activeBlacklist, addRankHold, addToBlacklist, DURATIONS, formatDate, liftBlacklist, liftRankHold, listBlacklist,
+  addRankHold, blacklistCheck, addToBlacklist, DURATIONS, formatDate, liftBlacklist, liftRankHold, listBlacklist,
   listRankHolds, NgError, parseRequestDate, rankTimeline, resolveExpiry, setBlacklistLock, setRankHoldLock, untilText,
   type Actor, type DiscordGateway, type Duration,
 } from "@ng/core";
@@ -34,9 +34,9 @@ export function holdCommandBuilders() {
       .addSubcommand((s) => s.setName("unlock").setDescription("פתיחת חסימה נעולה")
         .addStringOption((o) => o.setName("entry").setDescription("בחר מהרשימה").setRequired(true).setAutocomplete(true)))
       .addSubcommand((s) => s.setName("list").setDescription("טבלת הרשימה השחורה עם זמנים"))
-      .addSubcommand((s) => s.setName("check").setDescription("האם משתמש ברשימה השחורה")
+      .addSubcommand((s) => s.setName("check").setDescription("האם משתמש ברשימה השחורה, וחסימות קודמות")
         .addUserOption((o) => o.setName("user").setDescription("המשתמש"))
-        .addStringOption((o) => o.setName("user_id").setDescription("או: מספר המשתמש בדיסקורד"))),
+        .addStringOption((o) => o.setName("user_id").setDescription("או: Discord ID, גם של מי שלא בשרת"))),
 
     new SlashCommandBuilder().setName("rankhold").setDescription("עיכוב דרגה: חסימת קידום לזמן מוגדר")
       .addSubcommand((s) => s.setName("add").setDescription("עיכוב קידום")
@@ -135,15 +135,7 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
       return locked ? `🔒 החסימה של <@${id}> (#${e.number}) נעולה.${LOCKED.replace(" 🔒 נעול:", "")}` : `🔓 החסימה של <@${id}> (#${e.number}) נפתחה.`;
     }
     case "blacklist.list": return blacklistTable();
-    case "blacklist.check": {
-      const { id, name } = await resolveTarget(i);
-      const [e, past] = await Promise.all([
-        activeBlacklist(id),
-        prisma.blacklist.count({ where: { discordId: id } }),
-      ]);
-      if (!e) return `✅ ${who(id, name)} לא ברשימה השחורה.${past ? ` (היו לו ${past} חסימות בעבר)` : ""}`;
-      return `⛔ ${who(id, name)} ברשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}${left(e.expiresAt)}\nסיבה: ${e.reason} · נחסם ${formatDate(e.createdAt)} על ידי <@${e.by}>`;
-    }
+    case "blacklist.check": return checkText(i);
     case "rankhold.add": {
       const user = i.options.getUser("user")!;
       const lock = await lockOnAdd(i, "rankhold.lock");
@@ -165,6 +157,54 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
     case "promo.track": return trackEmbed(i.options.getUser("user")!.id);
   }
   return null;
+}
+
+const HISTORY_LABEL = { active: "פעילה", lifted: "הורדה", expired: "פג תוקף" } as const;
+
+/**
+ * בדיקה לפי משתמש או Discord ID: חסום עכשיו? ומה היה בעבר.
+ * גם כשאין משתמש כזה בדיסקורד (חשבון שנמחק) מציגים מה שרשום אצלנו, עם אזהרה.
+ */
+async function checkText(i: ChatInputCommandInteraction): Promise<string> {
+  const picked = i.options.getUser("user");
+  let id = picked?.id;
+  if (!id) {
+    const raw = i.options.getString("user_id");
+    if (!raw) throw new NgError("צריך לבחור user או לכתוב user_id (מספר המשתמש בדיסקורד)");
+    id = raw.match(/(?<!\d)\d{17,20}(?!\d)/)?.[0];
+    if (!id) throw new NgError("user_id צריך להיות מספר של 17-20 ספרות. מעתיקים אותו בקליק ימני על המשתמש ← Copy User ID (צריך Developer Mode)");
+  }
+  const [r, user, ranks] = await Promise.all([
+    blacklistCheck(id),
+    picked ?? i.client.users.fetch(id).catch(() => null),
+    prisma.rankConfig.findMany(),
+  ]);
+  const rankName = (k: string | null) => (k ? ranks.find((x) => x.key === k)?.displayName ?? k : null);
+  const name = r.name ?? (user ? user.globalName ?? user.username : null);
+  if (!user && !r.history.length && !r.staff) {
+    return `⚠️ אין בדיסקורד משתמש עם ה-ID ${id}, ואין עליו רישום. כדאי לבדוק שהמספר הועתק נכון.`;
+  }
+  const lines: string[] = [];
+  const staff = r.staff ? ` · ${r.staff.status === "REMOVED" ? "היה " : ""}${rankName(r.staff.rankKey)}` : "";
+  if (r.active) {
+    const a = r.active;
+    lines.push(`⛔ ${who(id, name ?? "משתמש")}${staff} **ברשימה השחורה** (#${a.number}) ${untilText(a.expiresAt)}${left(a.expiresAt)}${a.locked ? " · 🔒 נעול" : ""}`);
+    lines.push(`סיבה: ${a.reason} · נחסם ${formatDate(a.createdAt)} על ידי <@${a.by}>`);
+  } else {
+    lines.push(`✅ ${who(id, name ?? "משתמש")}${staff} **לא ברשימה השחורה.**`);
+  }
+  if (!user) lines.push("⚠️ המשתמש לא נמצא בדיסקורד כרגע.");
+  const past = r.history.filter((h) => h.status !== "active");
+  if (past.length) {
+    lines.push("", `**חסימות קודמות (${past.length}):**`);
+    for (const h of past.slice(0, 5)) {
+      const end = h.liftedAt ? formatDate(h.liftedAt) : h.expiresAt ? formatDate(h.expiresAt) : "-";
+      const how = h.status === "lifted" ? ` · הורד על ידי <@${h.liftedBy}>${h.liftWhy ? `: ${h.liftWhy}` : ""}` : "";
+      lines.push(`• #${h.number} ${HISTORY_LABEL[h.status]} · ${formatDate(h.createdAt)} עד ${end} · ${h.reason}${how}`);
+    }
+    if (past.length > 5) lines.push(`ועוד ${past.length - 5}. את כולן רואים באתר.`);
+  }
+  return lines.join("\n");
 }
 
 const left = (expiresAt: Date | null) => {

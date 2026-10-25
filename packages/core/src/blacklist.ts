@@ -101,3 +101,37 @@ export async function expireBlacklist(now = new Date()) {
   }
   return n;
 }
+
+export type BlacklistEntryStatus = "active" | "lifted" | "expired";
+
+/**
+ * בדיקה לפי Discord ID: האם חסום עכשיו, ומה ההיסטוריה שלו ברשימה השחורה.
+ * לאתר ולבוט (/blacklist check). גם למי שאף פעם לא היה בשרת.
+ */
+export async function blacklistCheck(discordId: string, now = new Date()) {
+  const [entries, staff] = await Promise.all([
+    prisma.blacklist.findMany({ where: { discordId }, orderBy: { createdAt: "desc" } }),
+    prisma.staffMember.findUnique({ where: { discordId }, select: { niceName: true, rankKey: true, status: true } }),
+  ]);
+  const statusOf = (e: (typeof entries)[number]): BlacklistEntryStatus =>
+    e.liftedAt ? "lifted" : e.expiresAt && e.expiresAt <= now ? "expired" : "active";
+  const history = entries.map((e) => ({
+    id: e.id, number: e.number, status: statusOf(e), reason: e.reason, by: e.by, staffRank: e.staffRank,
+    createdAt: e.createdAt, expiresAt: e.expiresAt, liftedAt: e.liftedAt, liftedBy: e.liftedBy, liftWhy: e.liftWhy,
+    ...lockView(e),
+  }));
+  const cur = entries.find((e) => statusOf(e) === "active") ?? null;
+  return {
+    discordId,
+    // שם: מהצוות, אחרת מה שנשמר בחסימה האחרונה שיש בה שם
+    name: staff?.niceName ?? entries.find((e) => e.name)?.name ?? null,
+    staff,
+    active: cur ? {
+      id: cur.id, number: cur.number, reason: cur.reason, by: cur.by, staffRank: cur.staffRank,
+      createdAt: cur.createdAt, expiresAt: cur.expiresAt, daysLeft: daysLeft(cur.expiresAt, now), ...lockView(cur),
+    } : null,
+    history,
+  };
+}
+
+export type BlacklistCheck = Awaited<ReturnType<typeof blacklistCheck>>;

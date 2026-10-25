@@ -18,6 +18,7 @@ import { SystemPage } from "./pages/admin/System";
 import { PermissionsPage } from "./pages/admin/Permissions";
 import { LogPage } from "./pages/admin/Log";
 import { ReportsPage } from "./pages/admin/Reports";
+import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
 
 export function App() {
@@ -72,7 +73,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
-  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: ["blacklist", "blacklist.lock"] },
+  // הבדיקה לפי Discord ID פתוחה לכל מי שרואה את האתר. הרשימה המלאה והחסימה: לפי ההרשאות בעמוד
+  { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: "view" },
   { to: "/admin/reports", label: "דוחות וגרפים", icon: "📚", need: "reports" },
   { to: "/admin/log", label: "יומן פעולות", icon: "📜", need: "log" },
   { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
@@ -123,6 +125,7 @@ function Shell({ me }: { me: Me }) {
         {/* כל עמוד הצוות (רשימה + פרופיל) חולק מפתח אחד, כדי שהרשימה לא תיבנה מחדש ותקפוץ לראש בכל מעבר בין אנשים */}
         <main className={`main${staffPage ? " wide" : ""}`} key={staffPage ? "/admin/staff" : loc.pathname}>
           {manager && can("view") && <StaffSearch />}
+          <PageErrorBoundary>
           <Routes>
             <Route path="/" element={<Navigate to={home} replace />} />
             <Route path="/me" element={<MePage />} />
@@ -150,6 +153,7 @@ function Shell({ me }: { me: Me }) {
             )}
             <Route path="*" element={<Navigate to={home} replace />} />
           </Routes>
+          </PageErrorBoundary>
         </main>
       </div>
     </MeContext.Provider>

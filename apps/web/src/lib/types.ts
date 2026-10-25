@@ -88,6 +88,22 @@ export interface HoldRow extends LockInfo {
   id: string; number: number; discordId: string; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null;
 }
 export interface BlacklistRow extends HoldRow { name: string | null; staffRank: string | null }
+
+/** בדיקה לפי Discord ID: GET /admin/blacklist/:id */
+export interface BlacklistCheck {
+  discordId: string;
+  name: string | null;
+  /** המשתמש בדיסקורד. null = אין משתמש עם ה-ID הזה. undefined = השרת לא בדק (גרסה ישנה של ה-API) */
+  user?: { name: string } | null;
+  staff: { niceName: string; rankKey: string; rankName: string; status: "ACTIVE" | "ON_LEAVE" | "REMOVED" } | null;
+  active: (BlacklistRow & { byName: string | null; lockedByName: string | null }) | null;
+  history: ({
+    id: string; number: number; status: "active" | "lifted" | "expired"; reason: string; by: string; byName: string | null;
+    staffRank: string | null; staffRankName: string | null; createdAt: string; expiresAt: string | null;
+    liftedAt: string | null; liftedBy: string | null; liftedByName: string | null; liftWhy: string | null;
+  } & LockInfo)[];
+  total: number;
+}
 export interface RankHoldRow extends HoldRow { niceName: string; rankName: string }
 
 export interface MemberActivity {

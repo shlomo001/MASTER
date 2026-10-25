@@ -355,6 +355,39 @@ describe("management actions go through the same rules and reach Discord via the
     expect(await outside.json()).toMatchObject({ removedFromStaff: false });
   });
 
+  it("blacklist check by ID: anyone with view can check; the list and blocking stay restricted", async () => {
+    const boss = await as(id.boss);
+    await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "ספאם" }, boss);
+    await updateSettings({ permissions: { view: [MGR, SUP], blacklist: [MGR] } });
+    try {
+      const sup = await as(id.sup);
+      const res = await get(`/admin/blacklist/${id.stranger}`, sup);
+      expect(res.status).toBe(200);
+      const r = await res.json() as {
+        active: { number: number; reason: string; daysLeft: number; byName: string | null } | null;
+        user: { name: string } | null; total: number; history: { status: string }[];
+      };
+      expect(r.active).toMatchObject({ reason: "ספאם", daysLeft: 7 });
+      expect(r.user).toEqual({ name: "user5" });
+      expect(r.total).toBe(1);
+      expect(r.history[0]!.status).toBe("active");
+
+      // לא חסום, ומשתמש שלא קיים בדיסקורד
+      expect(await (await get(`/admin/blacklist/${id.outsider}`, sup)).json()).toMatchObject({ active: null, total: 0, user: { name: "user4" } });
+      expect(await (await get("/admin/blacklist/100000000000000099", sup)).json()).toMatchObject({ active: null, user: null });
+      // חבר צוות: הדרגה מוצגת
+      expect(await (await get(`/admin/blacklist/${id.me}`, sup)).json()).toMatchObject({ staff: { niceName: "Me", rankName: "הלפר" } });
+
+      // הרשימה המלאה וחסימה: רק למורשים
+      expect((await get("/admin/blacklist", sup)).status).toBe(403);
+      expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x" }, sup)).status).toBe(403);
+      // ID לא תקין
+      expect((await get("/admin/blacklist/123", sup)).status).toBe(400);
+    } finally {
+      await updateSettings({ permissions: { view: [MGR], blacklist: [MGR] } });
+    }
+  });
+
   it("deciding a request updates the Discord card and DMs the member", async () => {
     const r = await requestLeave({ id: id.me, source: "DISCORD" }, id.me, leaveRange(new Date(Date.now() + 86_400_000), new Date(Date.now() + 2 * 86_400_000)), "x");
     expect((await post(`/admin/absence-requests/${r.id}/decide`, { approve: true }, await as(id.boss))).status).toBe(200);
