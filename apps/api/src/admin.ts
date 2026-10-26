@@ -332,7 +332,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     activityThresholds: z.object({ active: z.number().int().min(1).max(100), partial: z.number().int().min(0).max(100) }).partial(),
     activityStreak: z.object({ enabled: z.boolean(), weeks: z.number().int().min(1).max(12) }).partial(),
     promoActiveWeeks: z.number().int().min(0).max(12),
-    mgmt: z.object({ adminRoleId: snowflake.nullable(), excludedRoleIds: z.array(snowflake).max(50) }).partial(),
+    mgmt: z.object({ adminRoleId: snowflake.nullable(), ignoredRoleIds: z.array(snowflake).max(50), excludedRoleIds: z.array(snowflake).max(50) }).partial(),
   }).partial().strict();
 
   // ---------- מטריצת ההרשאות (רק לבעלים, נאכף ב-routePerms) ----------

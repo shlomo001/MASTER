@@ -7,8 +7,11 @@ import {
 
 const boss: Actor = { id: "100000000000000900", source: "WEB" };
 const role = (id: string, position: number, managed = false): RoleInfo => ({ id, name: `r${id}`, position, managed });
-// רולים: 2 = הלפר, 5 = אדמין ראשי (רול הדרגה הכי גבוה), 8 = Advisor, 12 = מנהל קהילה, 20 = Main Access (מוחרג), 30 = רול של בוט
-const ROLES = [role("h", 2), role("sa", 5), role("adv", 8), role("cm", 12), role("main", 20), role("bot", 30, true)];
+// רולים: 2 = הלפר, 5 = אדמין ראשי (רול הדרגה הכי גבוה), 8 = Advisor, 12 = מנהל קהילה,
+// 20 = Main Access (רול בוט שמתעלמים ממנו), 25 = בעלים (מוציא מההנהלה), 30 = רול מנוהל של בוט
+const ROLES = [role("h", 2), role("sa", 5), role("adv", 8), role("cm", 12), role("main", 20), role("owner", 25), role("bot", 30, true)];
+const OPTS = { ignored: ["main"], excluded: ["owner"] };
+const NONE = { ignored: [], excluded: [] };
 const RANKS = ["h", "sa"];
 
 function gw(): DiscordGateway & { dms: { id: string; title?: string }[] } {
@@ -33,13 +36,21 @@ beforeEach(reset);
 afterAll(async () => { await reset(); await prisma.$disconnect(); });
 
 describe("who is management", () => {
-  it("top role above the highest rank role; excluded and bot roles do not count", () => {
-    expect(mgmtRoleOf(["h", "adv"], ROLES, RANKS, [])?.id).toBe("adv");
-    expect(mgmtRoleOf(["h", "sa"], ROLES, RANKS, [])).toBeNull();
-    expect(mgmtRoleOf(["h", "main"], ROLES, RANKS, ["main"])).toBeNull();
-    expect(mgmtRoleOf(["adv", "main"], ROLES, RANKS, ["main"])?.id).toBe("adv");
-    expect(mgmtRoleOf(["bot"], ROLES, RANKS, [])).toBeNull();
-    expect(mgmtRoleOf(["adv"], ROLES, [], [])).toBeNull(); // בלי רולי דרגה מוגדרים
+  it("top role above the highest rank role; ignored and bot roles do not count", () => {
+    expect(mgmtRoleOf(["h", "adv"], ROLES, RANKS, NONE)?.id).toBe("adv");
+    expect(mgmtRoleOf(["h", "sa"], ROLES, RANKS, NONE)).toBeNull();
+    expect(mgmtRoleOf(["h", "main"], ROLES, RANKS, OPTS)).toBeNull();
+    expect(mgmtRoleOf(["bot"], ROLES, RANKS, NONE)).toBeNull();
+    expect(mgmtRoleOf(["adv"], ROLES, [], NONE)).toBeNull(); // בלי רולי דרגה מוגדרים
+  });
+
+  it("always shows the highest real role, skipping bot roles; owners are not management at all", () => {
+    // רול בוט מעל: מוצג הרול האמיתי הכי גבוה שמתחתיו, לא רול הבוט
+    expect(mgmtRoleOf(["adv", "cm", "main", "bot"], ROLES, RANKS, OPTS)?.id).toBe("cm");
+    expect(mgmtRoleOf(["adv", "main"], ROLES, RANKS, OPTS)?.id).toBe("adv");
+    // בעלים לא מופיעים בהנהלה, גם אם יש להם עוד רולים של הנהלה
+    expect(mgmtRoleOf(["owner"], ROLES, RANKS, OPTS)).toBeNull();
+    expect(mgmtRoleOf(["owner", "cm", "main"], ROLES, RANKS, OPTS)).toBeNull();
   });
 });
 

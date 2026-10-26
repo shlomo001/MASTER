@@ -11,12 +11,12 @@ import { fetchAllMembers } from "./members.js";
 async function context(guild: Guild) {
   const [{ mgmt }, ranks] = await Promise.all([getSettings(), prisma.rankConfig.findMany({ where: { roleId: { not: null } } })]);
   const roles: RoleInfo[] = [...guild.roles.cache.values()].map((r) => ({ id: r.id, name: r.name, position: r.position, managed: r.managed }));
-  return { roles, rankRoleIds: ranks.map((r) => r.roleId!), excluded: mgmt.excludedRoleIds, everyoneId: guild.id };
+  return { roles, rankRoleIds: ranks.map((r) => r.roleId!), opts: { ignored: mgmt.ignoredRoleIds ?? [], excluded: mgmt.excludedRoleIds ?? [] }, everyoneId: guild.id };
 }
 
 function entryOf(m: GuildMember, ctx: Awaited<ReturnType<typeof context>>): MgmtSyncEntry | null {
   if (m.user.bot) return null;
-  const role = mgmtRoleOf([...m.roles.cache.keys()], ctx.roles, ctx.rankRoleIds, ctx.excluded, ctx.everyoneId);
+  const role = mgmtRoleOf([...m.roles.cache.keys()], ctx.roles, ctx.rankRoleIds, ctx.opts, ctx.everyoneId);
   return role ? { discordId: m.id, name: m.displayName, role: { id: role.id, name: role.name, position: role.position } } : null;
 }
 

@@ -49,10 +49,13 @@ export interface Settings {
   /** ערוצי לוג לפי נושא */
   logChannels: Record<LogKind, string | null>;
   /**
-   * הנהלה (מעל הצוות): adminRoleId = הרול שממנו ומעלה מנהלים את אזהרות ההנהלה (מנהל קהילה).
-   * excludedRoleIds = רולים מעל הצוות שלא הופכים מישהו להנהלה (למשל Main Access).
+   * הנהלה (מעל הצוות):
+   * - adminRoleId: מהרול הזה ומעלה מנהלים את אזהרות ההנהלה (מנהל קהילה).
+   * - ignoredRoleIds: רולי בוט שמתעלמים מהם לגמרי (לא דרגה ולא מוצגים), למשל Main Access.
+   * - excludedRoleIds: מי שיש לו אחד מהרולים האלה לא נחשב הנהלה בכלל, למשל בעלים.
+   * הדרגה שמוצגת היא תמיד הרול הכי גבוה של האדם שאינו רול בוט.
    */
-  mgmt: { adminRoleId: string | null; excludedRoleIds: string[] };
+  mgmt: { adminRoleId: string | null; ignoredRoleIds: string[]; excludedRoleIds: string[] };
 }
 
 /** leaveRequests: ערוץ בקשות ההיעדרות (עם כפתורי אישור), לא יעד של לוגים */
@@ -83,7 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activityStreak: { enabled: true, weeks: 2 },
   promoActiveWeeks: 2,
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
-  mgmt: { adminRoleId: null, excludedRoleIds: [] },
+  mgmt: { adminRoleId: null, ignoredRoleIds: [], excludedRoleIds: [] },
 };
 
 const KEY = "settings";

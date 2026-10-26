@@ -16,20 +16,27 @@ const SYSTEM: Actor = { id: "system", source: "SYSTEM" };
 
 export interface RoleInfo { id: string; name: string; position: number; managed: boolean }
 
-/** הרול הכי גבוה שנחשב (בלי @everyone, רולי בוטים ורולים מוחרגים). */
-export function effectiveTopRole(memberRoleIds: string[], roles: RoleInfo[], excluded: string[], everyoneId?: string): RoleInfo | null {
-  const ex = new Set(excluded);
+/** הרול הכי גבוה שנחשב דרגה (בלי @everyone, רולים מנוהלים של בוטים ורולי בוט שמתעלמים מהם). */
+export function effectiveTopRole(memberRoleIds: string[], roles: RoleInfo[], ignored: string[], everyoneId?: string): RoleInfo | null {
+  const ex = new Set(ignored);
   const mine = new Set(memberRoleIds);
   return roles
     .filter((r) => mine.has(r.id) && !r.managed && !ex.has(r.id) && r.id !== everyoneId)
     .sort((a, b) => b.position - a.position)[0] ?? null;
 }
 
-/** הנהלה = הרול האפקטיבי הכי גבוה מעל רול הדרגה הגבוה של הצוות. מחזיר את הרול, או null. */
-export function mgmtRoleOf(memberRoleIds: string[], roles: RoleInfo[], rankRoleIds: string[], excluded: string[], everyoneId?: string): RoleInfo | null {
+/**
+ * הנהלה = הרול הכי גבוה שלו (שאינו רול בוט) מעל רול הדרגה הגבוה של הצוות,
+ * ואין לו אף רול שמוציא מההנהלה (למשל בעלים). מחזיר את הרול שמוצג כדרגה, או null.
+ */
+export function mgmtRoleOf(
+  memberRoleIds: string[], roles: RoleInfo[], rankRoleIds: string[],
+  opts: { ignored: string[]; excluded: string[] }, everyoneId?: string,
+): RoleInfo | null {
   const rankTop = Math.max(-1, ...roles.filter((r) => rankRoleIds.includes(r.id)).map((r) => r.position));
   if (rankTop < 0) return null; // בלי רולי דרגה מוגדרים אין "מעל הצוות"
-  const top = effectiveTopRole(memberRoleIds, roles, excluded, everyoneId);
+  if (memberRoleIds.some((id) => opts.excluded.includes(id))) return null;
+  const top = effectiveTopRole(memberRoleIds, roles, opts.ignored, everyoneId);
   return top && top.position > rankTop ? top : null;
 }
 

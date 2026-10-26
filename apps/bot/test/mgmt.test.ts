@@ -12,6 +12,7 @@ const ROLES = [
   { id: "r-adv", name: "Advisor", position: 8, managed: false },
   { id: "r-cm", name: "מנהל קהילה", position: 12, managed: false },
   { id: "r-main", name: "Main Access", position: 20, managed: false },
+  { id: "r-owner", name: "בעלים", position: 25, managed: false },
   { id: "r-bot", name: "Bot", position: 30, managed: true },
 ];
 // כל פעולת כתיבה שהבוט יכול לעשות על חבר: אם נקראת, הבדיקה נכשלת
@@ -45,19 +46,20 @@ beforeEach(async () => {
   await seedRanks();
   await prisma.rankConfig.update({ where: { key: "helper" }, data: { roleId: "r-helper" } });
   await prisma.rankConfig.update({ where: { key: "senior_admin" }, data: { roleId: "r-sa" } });
-  await updateSettings({ mgmt: { adminRoleId: "r-cm", excludedRoleIds: ["r-main"] } });
+  await updateSettings({ mgmt: { adminRoleId: "r-cm", ignoredRoleIds: ["r-main"], excludedRoleIds: ["r-owner"] } });
   Object.values(writes).forEach((w) => w.mockClear());
 });
 afterAll(async () => { await prisma.mgmtMember.deleteMany(); await prisma.$disconnect(); });
 
 describe("management sync (read-only)", () => {
-  it("records who is above the staff, ignores excluded/bot roles, never writes to Discord", async () => {
-    const cm = member("1", ["r-cm"]);
+  it("records who is above the staff by their highest real role, skips owners and bot roles, never writes to Discord", async () => {
+    const cm = member("1", ["r-cm", "r-main"]); // Main Access מעליו: מוצג מנהל קהילה
     const adv = member("2", ["r-adv", "r-helper"]);
     const staff = member("3", ["r-sa"]);
     const mainOnly = member("4", ["r-main", "r-helper"]);
     const bot = member("5", ["r-bot"], true);
-    const g = guild([cm, adv, staff, mainOnly, bot]);
+    const owner = member("6", ["r-owner", "r-cm", "r-main"]);
+    const g = guild([cm, adv, staff, mainOnly, bot, owner]);
     const r = await syncMgmt(g);
     expect(r.joined).toBe(2);
     expect((await listMgmt()).map((m) => [m.discordId, m.topRoleName])).toEqual([["1", "מנהל קהילה"], ["2", "Advisor"]]);

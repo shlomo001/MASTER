@@ -43,7 +43,7 @@ beforeEach(async () => {
   for (const t of ["pendingAction", "webSession", "auditLog", "mgmtMember", "setting"] as const) {
     await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
   }
-  await updateSettings({ mgmt: { adminRoleId: R.cm, excludedRoleIds: [R.access] } });
+  await updateSettings({ mgmt: { adminRoleId: R.cm, ignoredRoleIds: [R.access], excludedRoleIds: [] } });
   await syncMgmtMembers([
     { discordId: U.cm1, name: "cm1", role: role(R.cm, "מנהל קהילה", 12) },
     { discordId: U.cm2, name: "cm2", role: role(R.cm, "מנהל קהילה", 12) },

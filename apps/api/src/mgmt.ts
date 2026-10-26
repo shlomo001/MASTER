@@ -17,7 +17,8 @@ const DAY = 86_400_000;
 export async function mgmtStanding(deps: Deps, discordId: string): Promise<{ position: number; admin: boolean } | null> {
   const [member, roles, { mgmt }] = await Promise.all([deps.discord.member(discordId), deps.discord.roles(), getSettings()]);
   if (!member) return null;
-  const top = effectiveTopRole(member.roles, roles, mgmt.excludedRoleIds);
+  // הגובה לפי הרול הכי גבוה שאינו רול בוט (בעלים נחשבים גבוהים, גם אם הם לא ברשימת ההנהלה)
+  const top = effectiveTopRole(member.roles, roles, mgmt.ignoredRoleIds ?? []);
   const position = top?.position ?? 0;
   const adminPos = mgmt.adminRoleId ? roles.find((r) => r.id === mgmt.adminRoleId)?.position : undefined;
   return { position, admin: adminPos !== undefined && position >= adminPos };
