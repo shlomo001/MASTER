@@ -23,6 +23,17 @@ export async function mgmtStanding(deps: Deps, discordId: string): Promise<{ pos
   return { position, admin: adminPos !== undefined && position >= adminPos };
 }
 
+/**
+ * באיזה אתר ההנהלה פעילה. בשלב הבדיקות: רק באתר dev ובפיתוח מקומי, והאתר הראשי לא רואה כלום.
+ * האתר שולח את הכתובת שלו בכותרת x-ng-site. MGMT_SITES ב-.env מחליף את הרשימה ("*" = כל האתרים, כשעוברים לאתר הראשי).
+ */
+const DEFAULT_MGMT_SITES = ["dev--ng-staff-manager.netlify.app", "localhost:5173"];
+export function mgmtSiteEnabled(site: string | undefined): boolean {
+  const list = (process.env.MGMT_SITES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const sites = list.length ? list : DEFAULT_MGMT_SITES;
+  return sites.includes("*") || (!!site && sites.includes(site));
+}
+
 /** רק מנהל קהילה ומעלה (או הבעלים). נבדק בכל בקשה (עם המטמון של ההתחברות) */
 const mgmtGate: MiddlewareHandler<Env> = async (c, next) => {
   if (!c.get("mgmtAdmin")) return c.json({ error: "העמוד הזה זמין רק למנהל קהילה ומעלה" }, 403);
@@ -84,6 +95,6 @@ export function registerMgmt(app: Hono<Env>, deps: Deps, gw: DiscordGateway, aut
     return c.json({ ok: true });
   });
 
-  // האזור האישי של חבר הנהלה: רק האזהרות שלו
-  app.get("/me/mgmt", async (c) => c.json(await myMgmt(c.get("user").discordId)));
+  // האזור האישי של חבר הנהלה: רק האזהרות שלו (ורק באתר שבו ההנהלה פעילה)
+  app.get("/me/mgmt", async (c) => c.json(c.get("mgmtMember") ? await myMgmt(c.get("user").discordId) : null));
 }

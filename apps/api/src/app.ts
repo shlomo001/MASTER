@@ -10,7 +10,7 @@ import {
 } from "@ng/core";
 import { requiredPerm } from "./routePerms.js";
 import { registerAdmin } from "./admin.js";
-import { mgmtStanding, registerMgmt } from "./mgmt.js";
+import { mgmtSiteEnabled, mgmtStanding, registerMgmt } from "./mgmt.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
@@ -150,8 +150,7 @@ export function createApp(deps: Deps) {
     const mgmtMember = !!member && mgmt?.status === "ACTIVE";
     const mgmtAdmin = owner || !!standing?.admin;
     // חבר הנהלה או מנהל קהילה שאינו בצוות ואין לו הרשאת צפייה: מקבל גישה לאזור האישי (ולעמוד ההנהלה אם מורשה)
-    const role: WebRole = owner || (member && perms.has("view")) ? "manager"
-      : isStaff || mgmtMember || mgmtAdmin ? "staff" : "none";
+    const role: WebRole = owner || (member && perms.has("view")) ? "manager" : isStaff ? "staff" : "none";
     const access = { role, perms, owner, staff: isStaff, mgmtMember, mgmtAdmin };
     roleCache.set(discordId, { ...access, until: Date.now() + ROLE_CACHE_MS });
     return access;
@@ -165,12 +164,17 @@ export function createApp(deps: Deps) {
     // טעינת דף (/api/me) או פעולה שמשנה משהו: תמיד בדיקה טרייה מול דיסקורד
     const fresh = c.req.path === "/api/me" || c.req.method !== "GET";
     const access = await accessOf(user.discordId, fresh);
-    c.set("role", access.role);
+    // הנהלה (מעל הצוות): בשלב הבדיקות רק מאתר dev (ראו mgmtSiteEnabled)
+    const mgmtOn = mgmtSiteEnabled(c.req.header("x-ng-site"));
+    const mgmtMember = mgmtOn && access.mgmtMember;
+    const mgmtAdmin = mgmtOn && access.mgmtAdmin;
+    // חבר הנהלה או מנהל קהילה שאינו בצוות ואין לו הרשאת צפייה: מקבל גישה לאזור האישי (ולעמוד ההנהלה אם מורשה)
+    c.set("role", access.role === "none" && (mgmtMember || mgmtAdmin) ? "staff" : access.role);
     c.set("perms", access.perms);
     c.set("owner", access.owner);
-    c.set("mgmtAdmin", access.mgmtAdmin);
+    c.set("mgmtAdmin", mgmtAdmin);
     c.set("staffMember", access.staff);
-    c.set("mgmtMember", access.mgmtMember);
+    c.set("mgmtMember", mgmtMember);
     c.set("actor", { id: user.discordId, source: "WEB" });
     await next();
   };
