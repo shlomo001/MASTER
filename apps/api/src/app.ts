@@ -10,6 +10,7 @@ import {
 } from "@ng/core";
 import { requiredPerm } from "./routePerms.js";
 import { registerAdmin } from "./admin.js";
+import { mgmtStanding, registerMgmt } from "./mgmt.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
@@ -124,7 +125,8 @@ export function createApp(deps: Deps) {
 
   // ---------- מי מחובר ומה מותר לו ----------
 
-  type Access = { role: WebRole; perms: Set<PermKey>; owner: boolean };
+  /** staff: רשומה פעילה בצוות. mgmtMember: חבר הנהלה (מעל הצוות). mgmtAdmin: מנהל קהילה ומעלה (ניהול אזהרות ההנהלה) */
+  type Access = { role: WebRole; perms: Set<PermKey>; owner: boolean; staff: boolean; mgmtMember: boolean; mgmtAdmin: boolean };
   const isOwner = (discordId: string) => cfg.ownerIds.includes(discordId);
   const roleCache = new Map<string, Access & { until: number }>();
   /**
@@ -134,17 +136,23 @@ export function createApp(deps: Deps) {
   async function accessOf(discordId: string, fresh: boolean): Promise<Access> {
     const hit = roleCache.get(discordId);
     if (!fresh && hit && hit.until > Date.now()) return hit;
-    const [member, staff, managerRole, settings] = await Promise.all([
+    const [member, staff, managerRole, settings, mgmt, standing] = await Promise.all([
       deps.discord.member(discordId),
       prisma.staffMember.findUnique({ where: { discordId }, select: { status: true } }),
       managerRoleId(),
       getSettings(),
+      prisma.mgmtMember.findUnique({ where: { discordId }, select: { status: true } }),
+      mgmtStanding(deps, discordId),
     ]);
     const owner = isOwner(discordId);
     const perms = permsFor(member?.roles ?? null, owner, settings.permissions, managerRole);
+    const isStaff = !!member && !!staff && staff.status !== "REMOVED";
+    const mgmtMember = !!member && mgmt?.status === "ACTIVE";
+    const mgmtAdmin = owner || !!standing?.admin;
+    // חבר הנהלה או מנהל קהילה שאינו בצוות ואין לו הרשאת צפייה: מקבל גישה לאזור האישי (ולעמוד ההנהלה אם מורשה)
     const role: WebRole = owner || (member && perms.has("view")) ? "manager"
-      : member && staff && staff.status !== "REMOVED" ? "staff" : "none";
-    const access = { role, perms, owner };
+      : isStaff || mgmtMember || mgmtAdmin ? "staff" : "none";
+    const access = { role, perms, owner, staff: isStaff, mgmtMember, mgmtAdmin };
     roleCache.set(discordId, { ...access, until: Date.now() + ROLE_CACHE_MS });
     return access;
   }
@@ -160,6 +168,9 @@ export function createApp(deps: Deps) {
     c.set("role", access.role);
     c.set("perms", access.perms);
     c.set("owner", access.owner);
+    c.set("mgmtAdmin", access.mgmtAdmin);
+    c.set("staffMember", access.staff);
+    c.set("mgmtMember", access.mgmtMember);
     c.set("actor", { id: user.discordId, source: "WEB" });
     await next();
   };
@@ -180,7 +191,10 @@ export function createApp(deps: Deps) {
   app.use("/me/*", auth, async (c, next) => (c.req.path === "/api/me" ? next() : staffOnly(c, next)));
   app.use("/admin/*", auth, adminGate);
 
-  app.get("/me", (c) => c.json({ user: c.get("user"), role: c.get("role"), owner: c.get("owner"), perms: [...c.get("perms")] }));
+  app.get("/me", (c) => c.json({
+    user: c.get("user"), role: c.get("role"), owner: c.get("owner"), perms: [...c.get("perms")],
+    staff: c.get("staffMember"), mgmtMember: c.get("mgmtMember"), mgmtAdmin: c.get("mgmtAdmin"),
+  }));
 
   // ---------- האזור האישי: רק הנתונים של המחובר ----------
   // אף נתיב כאן לא מקבל מזהה משתמש. הזהות נלקחת רק מההתחברות.
@@ -203,5 +217,6 @@ export function createApp(deps: Deps) {
   });
 
   registerAdmin(app, deps, gw);
+  registerMgmt(app, deps, gw, auth);
   return app;
 }

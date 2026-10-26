@@ -22,6 +22,7 @@ import { prepareExceptionsChannel } from "./exceptions.js";
 import { handlePromoConfirmButton } from "./promoConfirm.js";
 import { markDeparted, removeDepartedStaff } from "./departed.js";
 import { fetchAllMembers } from "./members.js";
+import { mgmtMemberLeft, syncMgmt, syncMgmtMember } from "./mgmt.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
@@ -47,6 +48,15 @@ client.once(Events.ClientReady, async (c) => {
     .then((g) => removeDepartedStaff(c, g, gw))
     .then((notes) => { if (notes.length) console.log(`[startup] removed departed staff:\n${notes.join("\n")}`); })
     .catch((e) => reportError("בדיקת חברי צוות שכבר לא בשרת (בעלייה)", e));
+  // הנהלה (מעל הצוות): רק תיעוד מי הנהלה ובאיזו דרגה, בלי שום פעולה בדיסקורד
+  await c.guilds.fetch(env.guildId())
+    .then((g) => syncMgmt(g))
+    .then((r) => console.log(`[startup] management: +${r.joined} joined, ${r.changed} changed, ${r.removed} left`))
+    .catch((e) => reportError("סנכרון רשימת ההנהלה (בעלייה)", e));
+  // פעם בשעה: אם פספסנו אירוע של שינוי רולים
+  setInterval(() => {
+    void c.guilds.fetch(env.guildId()).then((g) => syncMgmt(g)).catch((e) => reportError("סנכרון רשימת ההנהלה", e));
+  }, 60 * 60_000);
   startScheduler(gw);
   startAuditRelay(c);
   // פעולות שהאתר רשם בתור (סנכרון, הודעות פרטיות, הסרה וכו')
@@ -75,9 +85,16 @@ client.on(Events.MessageCreate, (m) => void onActivityMessage(m).catch((e) => re
 client.on(Events.GuildMemberRemove, (m) => {
   if (m.guild.id !== env.guildId() || m.user.bot) return;
   setTimeout(() => void markDeparted(client, m.guild, m.id, gw, { live: true }).catch((e) => reportError(`יציאה מהשרת · <@${m.id}>`, e)), 2000);
+  void mgmtMemberLeft(m.id).catch((e) => reportError(`יציאה מהשרת (הנהלה) · <@${m.id}>`, e));
 });
 
-client.on(Events.GuildMemberUpdate, (o, n) => void onMemberUpdate(o, n, gw).catch((e) => reportError(`שינוי רולים · <@${n.id}>`, e)));
+client.on(Events.GuildMemberUpdate, (o, n) => {
+  void onMemberUpdate(o, n, gw).catch((e) => reportError(`שינוי רולים · <@${n.id}>`, e));
+  // הנהלה: רק כשהרולים השתנו. תיעוד בלבד
+  if (n.guild.id === env.guildId() && (!o.roles || !o.roles.cache.equals(n.roles.cache))) {
+    void syncMgmtMember(n).catch((e) => reportError(`שינוי רולים (הנהלה) · <@${n.id}>`, e));
+  }
+});
 
 // רק מופע אחד מתחבר לדיסקורד: אם הבוט כבר רץ במקום אחר, מחכים שייכבה
 await holdInstanceLease();

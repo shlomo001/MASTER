@@ -9,6 +9,8 @@ export interface AuditRow {
 export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): LogKind | null {
   const p = (row.payload ?? {}) as Record<string, unknown>;
   const [group] = row.action.split(".");
+  // הנהלה: אין לוגים בדיסקורד בכלל. הכול נשאר במסד ובאתר
+  if (group === "mgmt") return null;
   switch (row.action) {
     case "staff.add":
       return "join";

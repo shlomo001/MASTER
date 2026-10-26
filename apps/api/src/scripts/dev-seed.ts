@@ -2,7 +2,7 @@ import "../load-env.js";
 import { prisma } from "@ng/db";
 import {
   addLeave, addRankHold, addStaff, addToBlacklist, evaluateActivity, giveWarning, leaveRange, requestLeave, saveSnapshot, seedRanks,
-  setNotSlot, type Actor,
+  setNotSlot, syncMgmtMembers, giveMgmtWarning, type Actor,
 } from "@ng/core";
 
 // פיתוח מקומי בלבד: נתוני דוגמה כדי לראות את האתר. מוחק את הנתונים במסד המקומי!
@@ -17,7 +17,7 @@ const ago = (d: number) => new Date(Date.now() - d * DAY);
 const sys: Actor = { id: "system", source: "SYSTEM" };
 const boss: Actor = { id: "100000000000000010", source: "WEB" };
 
-for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "blacklist", "activitySnapshot", "staffMember"] as const) {
+for (const t of ["pendingAction", "webSession", "auditLog", "notificationLog", "blacklist", "activitySnapshot", "staffMember", "mgmtMember"] as const) {
   await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
 }
 await seedRanks();
@@ -58,6 +58,22 @@ await saveSnapshot(sys, "TICKETS", [
   { place: 4, discordId: "100000000000000015", tickets: 11 },
 ], updated, "dev-tickets");
 await evaluateActivity(sys, { update: true });
+
+// הנהלה (מעל הצוות): תיעוד דרגה ואזהרות בלבד
+await prisma.mgmtMember.deleteMany();
+const mgmtRole = (id: string, name: string, position: number) => ({ id, name, position });
+await syncMgmtMembers([
+  { discordId: "100000000000000020", name: "שירה", role: mgmtRole("100000000000000920", "『💎』 מנהל קהילה", 16) },
+  { discordId: "100000000000000021", name: "עידו", role: mgmtRole("100000000000000921", "『🔰』מפקח", 12) },
+  { discordId: "100000000000000022", name: "ליאור", role: mgmtRole("100000000000000922", "『〽️』אחראי צוות", 9) },
+]);
+await syncMgmtMembers([
+  { discordId: "100000000000000020", name: "שירה", role: mgmtRole("100000000000000920", "『💎』 מנהל קהילה", 16) },
+  { discordId: "100000000000000021", name: "עידו", role: mgmtRole("100000000000000921", "『🔰』מפקח", 12) },
+  { discordId: "100000000000000022", name: "ליאור", role: mgmtRole("100000000000000923", "『🔰』אחראי תחום", 13) },
+]);
+await giveMgmtWarning(boss, "100000000000000021", { reason: "לא הגיע לשיחת הנהלה", expiresAt: new Date(Date.now() + 9 * DAY) });
+await giveMgmtWarning(boss, "100000000000000022", { reason: "עיכוב בטיפול בדיווח", type: "DOUBLE" });
 
 console.log(`Seeded ${staff.length} staff members. Manager: 100000000000000010, staff member: 100000000000000014`);
 await prisma.$disconnect();

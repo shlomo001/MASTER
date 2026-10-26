@@ -1,12 +1,27 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE } from "../lib/format";
 import type { MyProfile, Timeline } from "../lib/types";
-import { Card, ConfirmDialog, Empty, errText, Field, PageHead, Tag, useToast } from "../ui";
+import { Card, ConfirmDialog, Empty, errText, Field, MeContext, PageHead, Tag, useToast } from "../ui";
+import { MyMgmtCard } from "./Mgmt";
 
 /** העמוד האישי: רק הנתונים של מי שמחובר (ה-API לא מחזיר שום דבר אחר). */
 export function MePage() {
+  const me = useContext(MeContext);
+  // חבר הנהלה שאינו בצוות: רק האזהרות שלו כהנהלה
+  if (me && me.staff === false) {
+    return (
+      <>
+        <PageHead title="העמוד שלי" />
+        {me.mgmtMember ? <div className="stack"><MyMgmtCard /></div> : <Card tone="neutral" desc="אין כאן מידע עליך כרגע." />}
+      </>
+    );
+  }
+  return <StaffMePage mgmt={!!me?.mgmtMember} />;
+}
+
+function StaffMePage({ mgmt }: { mgmt: boolean }) {
   const q = useQuery({ queryKey: ["my-profile"], queryFn: () => api<MyProfile>("/me/profile") });
   if (q.isLoading) return <PageHead title="העמוד שלי" />;
   if (q.error) return (<><PageHead title="העמוד שלי" /><Card tone="neutral" desc={errText(q.error)} /></>);
@@ -14,6 +29,7 @@ export function MePage() {
   return (
     <>
       <RankHero p={p} />
+      {mgmt && <div className="stack mt"><MyMgmtCard /></div>}
       {p.hold && (
         <Card tone="warning" title="⏸️ הקידום שלך מעוכב" className="mt">
           <div className="fields">

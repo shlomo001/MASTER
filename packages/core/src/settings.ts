@@ -48,6 +48,11 @@ export interface Settings {
   promoActiveWeeks: number;
   /** ערוצי לוג לפי נושא */
   logChannels: Record<LogKind, string | null>;
+  /**
+   * הנהלה (מעל הצוות): adminRoleId = הרול שממנו ומעלה מנהלים את אזהרות ההנהלה (מנהל קהילה).
+   * excludedRoleIds = רולים מעל הצוות שלא הופכים מישהו להנהלה (למשל Main Access).
+   */
+  mgmt: { adminRoleId: string | null; excludedRoleIds: string[] };
 }
 
 /** leaveRequests: ערוץ בקשות ההיעדרות (עם כפתורי אישור), לא יעד של לוגים */
@@ -78,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activityStreak: { enabled: true, weeks: 2 },
   promoActiveWeeks: 2,
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
+  mgmt: { adminRoleId: null, excludedRoleIds: [] },
 };
 
 const KEY = "settings";

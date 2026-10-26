@@ -11,6 +11,12 @@ export interface Me {
   owner: boolean;
   /** מה מותר למחובר לפי מטריצת ההרשאות (השרת אוכף; האתר רק מסתיר) */
   perms: Perm[];
+  /** רשומה פעילה בצוות (יש לו עמוד צוות אישי) */
+  staff?: boolean;
+  /** חבר הנהלה (מעל הצוות): רואה את אזהרות ההנהלה שלו באזור האישי */
+  mgmtMember?: boolean;
+  /** מנהל קהילה ומעלה: עמוד "הנהלה" לניהול אזהרות ההנהלה */
+  mgmtAdmin?: boolean;
 }
 
 export type Perm =
@@ -134,3 +140,26 @@ export interface Stats {
   activity: { reports: { at: string; total: number }[]; tickets: { at: string; total: number }[] };
   team: (TeamStats & { at: string })[];
 }
+
+// ---------- הנהלה (מעל הצוות): תיעוד דרגה ואזהרות ----------
+
+export interface MgmtWarningView {
+  id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; reason: string;
+  issuedAt: string; expiresAt: string | null; active: boolean; removedAt: string | null; removeWhy: string | null;
+  issuedBy?: string; removedBy?: string | null;
+}
+
+export interface MgmtRow {
+  discordId: string; name: string; topRoleId: string | null; topRoleName: string | null; topRolePosition: number;
+  activeWarnings: number; weight: number; score: number; canAct: boolean;
+}
+
+export interface MgmtProfile {
+  discordId: string; name: string; status: "ACTIVE" | "REMOVED"; firstSeenAt: string;
+  topRoleId: string | null; topRoleName: string | null; topRolePosition: number;
+  weight: number; score: number; canAct: boolean;
+  active: MgmtWarningView[]; past: MgmtWarningView[];
+  history: { fromRoleName: string | null; toRoleName: string | null; changedAt: string }[];
+}
+
+export interface MyMgmt { topRoleName: string | null; weight: number; score: number; active: MgmtWarningView[]; past: MgmtWarningView[] }

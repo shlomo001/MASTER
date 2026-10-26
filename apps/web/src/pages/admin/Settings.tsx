@@ -16,6 +16,7 @@ interface Settings {
   alertWeightThreshold: number; expiryReminderDays: number;
   activityThresholds: { active: number; partial: number };
   activityStreak: { enabled: boolean; weeks: number };
+  mgmt: { adminRoleId: string | null; excludedRoleIds: string[] };
   promoActiveWeeks: number;
 }
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
@@ -44,6 +45,7 @@ export function SettingsPage() {
       <h2 className="card-title" style={{ margin: "8px 0 12px" }}>דרגות</h2>
       <div className="grid-2">{cfg.data.ranks.map((r) => <RankCard key={r.key} rank={r} roles={roleList} cats={cats} />)}</div>
       <SettingsForm s={cfg.data.settings} logKinds={cfg.data.logKinds} roles={roleList} text={text} cats={cats} />
+      <MgmtSettings s={cfg.data.settings} roles={roleList} />
     </>
   );
 }
@@ -174,5 +176,31 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
         </form>
       </Card>
     </div>
+  );
+}
+
+/** הנהלה (מעל הצוות): מי מנהל את האזהרות שלהם, ואילו רולים לא הופכים מישהו להנהלה */
+function MgmtSettings({ s, roles }: { s: Settings; roles: Role[] }) {
+  const act = useAction();
+  const [m, setM] = useState(s.mgmt ?? { adminRoleId: null, excludedRoleIds: [] });
+  const toggle = (id: string) => setM({ ...m, excludedRoleIds: m.excludedRoleIds.includes(id) ? m.excludedRoleIds.filter((x) => x !== id) : [...m.excludedRoleIds, id] });
+  return (
+    <Card className="mt" tone="gold" title="👑 הנהלה (מעל הצוות)"
+      desc="מי שהרול הכי גבוה שלו מעל רול הדרגה הגבוה של הצוות נחשב הנהלה: מתעדים לו דרגה ואזהרות בלבד. בדיסקורד לא נפתח לו חדר ולא ניתנים לו רולים.">
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => patch("/admin/config/settings", { mgmt: m }), "הגדרות ההנהלה נשמרו. רשימת ההנהלה תתעדכן בעוד כמה שניות."); }}>
+        <label className="lbl">מנהל קהילה: מהרול הזה ומעלה מנהלים את אזהרות ההנהלה
+          <Pick value={m.adminRoleId} onChange={(v) => setM({ ...m, adminRoleId: v })} items={roles} empty="לא מוגדר (רק הבעלים)" />
+        </label>
+        <fieldset className="lbl">
+          <legend>רולים שלא נחשבים הנהלה (למשל Main Access)</legend>
+          <div className="checks">
+            {roles.map((r) => (
+              <label key={r.id} className="check"><input type="checkbox" checked={m.excludedRoleIds.includes(r.id)} onChange={() => toggle(r.id)} /> {r.name}</label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="btns"><button className="btn primary">שמירה</button></div>
+      </form>
+    </Card>
   );
 }

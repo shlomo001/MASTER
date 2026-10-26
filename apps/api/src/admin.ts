@@ -332,6 +332,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     activityThresholds: z.object({ active: z.number().int().min(1).max(100), partial: z.number().int().min(0).max(100) }).partial(),
     activityStreak: z.object({ enabled: z.boolean(), weeks: z.number().int().min(1).max(12) }).partial(),
     promoActiveWeeks: z.number().int().min(0).max(12),
+    mgmt: z.object({ adminRoleId: snowflake.nullable(), excludedRoleIds: z.array(snowflake).max(50) }).partial(),
   }).partial().strict();
 
   // ---------- מטריצת ההרשאות (רק לבעלים, נאכף ב-routePerms) ----------
@@ -359,6 +360,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const b = await body(c, settingsPatch);
     await updateSettings(b as Partial<Settings>);
     await audit(c.get("actor"), "config.settings", undefined, b);
+    // הגדרות ההנהלה השתנו: הבוט מחשב מחדש מי הנהלה (בלי לחכות לסנכרון השעתי)
+    if (b.mgmt) await enqueue("sync_mgmt", {});
     return c.json({ ok: true });
   });
 
@@ -532,7 +535,7 @@ async function logRows(deps: Deps, q: { member?: string; group?: string; before?
   const rows = await prisma.auditLog.findMany({
     where: {
       // כפילויות שלא נשלחות גם ללוג בדיסקורד
-      action: { notIn: ["role.detected", "activity.snapshot"] },
+      action: { notIn: ["role.detected", "activity.snapshot"], not: { startsWith: "mgmt." } },
       ...(prefixes ? { OR: prefixes.map((p) => ({ action: { startsWith: p } })) } : {}),
       ...(member ? { AND: [{ OR: [{ target: member }, { actor: member }] }] } : {}),
       ...(q.before && !isNaN(+q.before) ? { createdAt: { lt: q.before } } : {}),

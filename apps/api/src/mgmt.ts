@@ -1,0 +1,89 @@
+import type { Context, Hono, MiddlewareHandler } from "hono";
+import { z } from "zod";
+import { prisma } from "@ng/db";
+import {
+  effectiveTopRole, endOfIsraelDay, getSettings, giveMgmtWarning, listMgmt, mgmtProfile, myMgmt, NgError, removeMgmtWarning,
+  type DiscordGateway,
+} from "@ng/core";
+import type { Deps } from "./app.js";
+import { body, parseDay, text, type Env } from "./http.js";
+
+const DAY = 86_400_000;
+
+/**
+ * הגובה של משתמש בשרת לצורך ההנהלה: מיקום הרול האפקטיבי הכי גבוה (בלי רולי בוטים ורולים מוחרגים),
+ * והאם הוא "מנהל קהילה ומעלה" (adminRoleId בהגדרות). null = לא בשרת.
+ */
+export async function mgmtStanding(deps: Deps, discordId: string): Promise<{ position: number; admin: boolean } | null> {
+  const [member, roles, { mgmt }] = await Promise.all([deps.discord.member(discordId), deps.discord.roles(), getSettings()]);
+  if (!member) return null;
+  const top = effectiveTopRole(member.roles, roles, mgmt.excludedRoleIds);
+  const position = top?.position ?? 0;
+  const adminPos = mgmt.adminRoleId ? roles.find((r) => r.id === mgmt.adminRoleId)?.position : undefined;
+  return { position, admin: adminPos !== undefined && position >= adminPos };
+}
+
+/** רק מנהל קהילה ומעלה (או הבעלים). נבדק בכל בקשה (עם המטמון של ההתחברות) */
+const mgmtGate: MiddlewareHandler<Env> = async (c, next) => {
+  if (!c.get("mgmtAdmin")) return c.json({ error: "העמוד הזה זמין רק למנהל קהילה ומעלה" }, 403);
+  await next();
+};
+
+/** מותר לפעול רק על מי שנמוך ממך (הבעלים: על כולם). לא על עצמך. */
+async function assertCanActOnMgmt(c: Context<Env>, deps: Deps, targetId: string) {
+  const actorId = c.get("actor").id;
+  if (actorId === targetId) throw new NgError("אי אפשר לפעול על עצמך", "FORBIDDEN");
+  if (c.get("owner")) return;
+  const [me, target] = await Promise.all([mgmtStanding(deps, actorId), mgmtStanding(deps, targetId)]);
+  const stored = await prisma.mgmtMember.findUnique({ where: { discordId: targetId }, select: { topRolePosition: true } });
+  const targetPos = target?.position ?? stored?.topRolePosition ?? 0;
+  if (!me || me.position <= targetPos) throw new NgError("אפשר לתת או להסיר אזהרה רק למי שנמוך ממך", "FORBIDDEN");
+}
+
+const warnType = z.enum(["SINGLE", "DOUBLE", "PRE_REMOVAL"]);
+
+export function registerMgmt(app: Hono<Env>, deps: Deps, gw: DiscordGateway, auth: MiddlewareHandler<Env>) {
+  app.use("/mgmt/*", auth, mgmtGate);
+
+  app.get("/mgmt/members", async (c) => {
+    const rows = await listMgmt();
+    // מה מותר למחובר: רק מי שנמוך ממנו (האתר מסתיר כפתורים, השרת אוכף)
+    const me = c.get("owner") ? null : await mgmtStanding(deps, c.get("actor").id);
+    return c.json(rows.map((r) => ({ ...r, canAct: r.discordId !== c.get("actor").id && (c.get("owner") || (!!me && me.position > r.topRolePosition)) })));
+  });
+
+  app.get("/mgmt/members/:id", async (c) => {
+    const id = c.req.param("id");
+    const p = await mgmtProfile(id);
+    const me = c.get("owner") ? null : await mgmtStanding(deps, c.get("actor").id);
+    return c.json({ ...p, canAct: id !== c.get("actor").id && (c.get("owner") || (!!me && me.position > p.topRolePosition)) });
+  });
+
+  app.post("/mgmt/members/:id/warnings", async (c) => {
+    const b = await body(c, z.object({
+      reason: text(500), type: warnType.optional(),
+      days: z.number().int().min(0).max(3650).nullish(), until: z.string().max(20).nullish(),
+    }));
+    const id = c.req.param("id");
+    await assertCanActOnMgmt(c, deps, id);
+    // כמו באזהרות הצוות: תאריך = עד סוף אותו יום, 0 ימים = ללא תפוגה, בלי כלום = ברירת המחדל לפי סוג
+    const expiresAt = b.until ? endOfIsraelDay(parseDay(b.until))
+      : b.days === 0 ? null
+      : b.days ? new Date(Date.now() + b.days * DAY)
+      : undefined;
+    const w = await giveMgmtWarning(c.get("actor"), id, { reason: b.reason, type: b.type, expiresAt }, gw);
+    return c.json({ number: w.number, expiresAt: w.expiresAt }, 201);
+  });
+
+  app.post("/mgmt/warnings/:id/remove", async (c) => {
+    const b = await body(c, z.object({ why: z.string().max(300).optional() }));
+    const w = await prisma.mgmtWarning.findUnique({ where: { id: c.req.param("id") }, include: { member: true } });
+    if (!w) throw new NgError("האזהרה לא נמצאה", "NOT_FOUND");
+    await assertCanActOnMgmt(c, deps, w.member.discordId);
+    await removeMgmtWarning(c.get("actor"), w.id, b.why, gw);
+    return c.json({ ok: true });
+  });
+
+  // האזור האישי של חבר הנהלה: רק האזהרות שלו
+  app.get("/me/mgmt", async (c) => c.json(await myMgmt(c.get("user").discordId)));
+}

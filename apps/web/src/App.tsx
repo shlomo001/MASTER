@@ -4,6 +4,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { api, ApiError, post } from "./lib/api";
 import type { Me, Perm } from "./lib/types";
 import { MePage } from "./pages/Me";
+import { MgmtPage } from "./pages/Mgmt";
 import { Overview } from "./pages/admin/Overview";
 import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
@@ -86,6 +87,7 @@ function Shell({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const staffPage = loc.pathname === "/admin/staff" || loc.pathname.startsWith("/admin/staff/");
+  const mgmtPage = loc.pathname === "/mgmt" || loc.pathname.startsWith("/mgmt/");
   const manager = me.role === "manager";
   const home = manager ? "/admin" : "/me";
   const can = (need: Perm | Perm[] | "owner") => me.owner || (need !== "owner" && (Array.isArray(need) ? need : [need]).some((k) => me.perms.includes(k)));
@@ -107,6 +109,8 @@ function Shell({ me }: { me: Me }) {
           </button>
           <nav className="nav" onClick={() => setOpen(false)}>
             <NavLink to="/me">🙋 העמוד שלי</NavLink>
+            {/* הנהלה (מעל הצוות): רק מנהל קהילה ומעלה, בלי קשר למטריצת ההרשאות */}
+            {me.mgmtAdmin && <NavLink to="/mgmt">👑 הנהלה</NavLink>}
             {manager && NAV.filter((n) => can(n.need)).map((n) => (
               <Group key={n.to} group={n.group}>
                 <NavLink to={n.to} end={n.to === "/admin"}>
@@ -123,12 +127,13 @@ function Shell({ me }: { me: Me }) {
           </div>
         </aside>
         {/* כל עמוד הצוות (רשימה + פרופיל) חולק מפתח אחד, כדי שהרשימה לא תיבנה מחדש ותקפוץ לראש בכל מעבר בין אנשים */}
-        <main className={`main${staffPage ? " wide" : ""}`} key={staffPage ? "/admin/staff" : loc.pathname}>
+        <main className={`main${staffPage || mgmtPage ? " wide" : ""}`} key={staffPage ? "/admin/staff" : mgmtPage ? "/mgmt" : loc.pathname}>
           {manager && can("view") && <StaffSearch />}
           <PageErrorBoundary>
           <Routes>
             <Route path="/" element={<Navigate to={home} replace />} />
             <Route path="/me" element={<MePage />} />
+            {me.mgmtAdmin && <Route path="/mgmt/*" element={<MgmtPage />} />}
             {manager && (
               <>
                 {allowed("/admin") && <Route path="/admin" element={<Overview owner={can("system")} />} />}
