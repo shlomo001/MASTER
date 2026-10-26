@@ -30,7 +30,7 @@ const app = createApp({
 process.env.MANAGER_ROLE_ID = R.access;
 
 const as = async (who: string) => `ng_session=${await createSession({ discordId: who, name: "x", avatar: null })}`;
-// בשלב הבדיקות ההנהלה פעילה רק באתר dev: האתר שולח את הכתובת שלו
+// האתר שולח את הכתובת שלו. ברירת המחדל: ההנהלה פעילה בכל האתרים
 const DEV = "dev--ng-staff-manager.netlify.app";
 const get = (path: string, cookie: string, site: string | null = DEV) =>
   app.request(`/api${path}`, { headers: { cookie, ...(site ? { "x-ng-site": site } : {}) } });
@@ -54,15 +54,29 @@ beforeEach(async () => {
 afterAll(async () => { await prisma.mgmtMember.deleteMany(); await prisma.$disconnect(); });
 
 describe("management warnings API", () => {
-  it("only on the dev site: the main site sees nothing and cannot use it", async () => {
-    for (const site of [null, "staff.new-gamers.co.il"]) {
-      expect((await get("/mgmt/members", await as(U.cm1), site)).status).toBe(403);
-      expect((await post(`/mgmt/members/${U.adv}/warnings`, { reason: "x" }, await as(U.owner), site)).status).toBe(403);
+  it("on every site by default, including the main site", async () => {
+    for (const site of [null, "ng-staff-manager.netlify.app", DEV]) {
+      expect((await get("/mgmt/members", await as(U.cm1), site)).status).toBe(200);
       const me = await (await get("/me", await as(U.adv), site)).json() as { role: string; mgmtMember: boolean; mgmtAdmin: boolean };
-      expect(me).toMatchObject({ role: "none", mgmtMember: false, mgmtAdmin: false });
-      expect(await (await get("/me/mgmt", await as(U.cm1), site)).json()).toBeNull();
+      expect(me).toMatchObject({ role: "staff", mgmtMember: true, mgmtAdmin: false });
     }
-    expect(await prisma.mgmtWarning.count()).toBe(0);
+  });
+
+  it("MGMT_SITES limits it to the listed sites: the others see nothing and cannot use it", async () => {
+    process.env.MGMT_SITES = DEV;
+    try {
+      for (const site of [null, "ng-staff-manager.netlify.app"]) {
+        expect((await get("/mgmt/members", await as(U.cm1), site)).status).toBe(403);
+        expect((await post(`/mgmt/members/${U.adv}/warnings`, { reason: "x" }, await as(U.owner), site)).status).toBe(403);
+        const me = await (await get("/me", await as(U.adv), site)).json() as { role: string; mgmtMember: boolean; mgmtAdmin: boolean };
+        expect(me).toMatchObject({ role: "none", mgmtMember: false, mgmtAdmin: false });
+        expect(await (await get("/me/mgmt", await as(U.cm1), site)).json()).toBeNull();
+      }
+      expect(await prisma.mgmtWarning.count()).toBe(0);
+      expect((await get("/mgmt/members", await as(U.cm1), DEV)).status).toBe(200);
+    } finally {
+      delete process.env.MGMT_SITES;
+    }
   });
 
   it("only community manager and above (or owner) can open the management area", async () => {

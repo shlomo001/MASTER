@@ -164,7 +164,7 @@ export function createApp(deps: Deps) {
     // טעינת דף (/api/me) או פעולה שמשנה משהו: תמיד בדיקה טרייה מול דיסקורד
     const fresh = c.req.path === "/api/me" || c.req.method !== "GET";
     const access = await accessOf(user.discordId, fresh);
-    // הנהלה (מעל הצוות): בשלב הבדיקות רק מאתר dev (ראו mgmtSiteEnabled)
+    // הנהלה (מעל הצוות): בכל האתרים, אלא אם MGMT_SITES מגביל (ראו mgmtSiteEnabled)
     const mgmtOn = mgmtSiteEnabled(c.req.header("x-ng-site"));
     const mgmtMember = mgmtOn && access.mgmtMember;
     const mgmtAdmin = mgmtOn && access.mgmtAdmin;
