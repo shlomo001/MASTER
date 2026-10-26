@@ -25,14 +25,13 @@ export async function mgmtStanding(deps: Deps, discordId: string): Promise<{ pos
 }
 
 /**
- * באיזה אתר ההנהלה פעילה. בשלב הבדיקות: רק באתר dev ובפיתוח מקומי, והאתר הראשי לא רואה כלום.
- * האתר שולח את הכתובת שלו בכותרת x-ng-site. MGMT_SITES ב-.env מחליף את הרשימה ("*" = כל האתרים, כשעוברים לאתר הראשי).
+ * באיזה אתר ההנהלה פעילה. ברירת המחדל: בכל האתרים (הראשי ו-dev).
+ * האתר שולח את הכתובת שלו בכותרת x-ng-site. MGMT_SITES ב-.env מגביל לרשימת אתרים,
+ * למשל "dev--ng-staff-manager.netlify.app" כדי לבדוק שינוי רק ב-dev.
  */
-const DEFAULT_MGMT_SITES = ["dev--ng-staff-manager.netlify.app", "localhost:5173"];
 export function mgmtSiteEnabled(site: string | undefined): boolean {
-  const list = (process.env.MGMT_SITES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const sites = list.length ? list : DEFAULT_MGMT_SITES;
-  return sites.includes("*") || (!!site && sites.includes(site));
+  const sites = (process.env.MGMT_SITES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return !sites.length || sites.includes("*") || (!!site && sites.includes(site));
 }
 
 /** רק מנהל קהילה ומעלה (או הבעלים). נבדק בכל בקשה (עם המטמון של ההתחברות) */

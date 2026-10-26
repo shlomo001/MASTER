@@ -9,7 +9,7 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method: init.method ?? "GET",
-    // x-ng-site: באיזה אתר אנחנו (dev / ראשי). השרת מפעיל את אזור ההנהלה רק באתר dev בשלב הבדיקות
+    // x-ng-site: באיזה אתר אנחנו (dev / ראשי). השרת יכול להגביל את אזור ההנהלה לאתרים מסוימים (MGMT_SITES)
     headers: { "content-type": "application/json", "x-ng-csrf": "1", "x-ng-site": location.host },
     credentials: "same-origin",
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
