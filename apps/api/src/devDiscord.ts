@@ -15,7 +15,10 @@ export function devDiscord(): DiscordApi {
     async member(userId) {
       const staff = await prisma.staffMember.findUnique({ where: { discordId: userId } });
       if (managers.has(userId)) return { roles: [(await managerRoleId()) ?? "dev-manager"], displayName: staff?.niceName ?? "Dev Manager" };
-      return staff ? { roles: [], displayName: staff.niceName } : null;
+      if (staff) return { roles: [], displayName: staff.niceName };
+      // חברי הנהלה מקומיים: "בשרת" עם הרול העליון שנשמר להם
+      const mgmt = await prisma.mgmtMember.findUnique({ where: { discordId: userId } });
+      return mgmt?.status === "ACTIVE" ? { roles: mgmt.topRoleId ? [mgmt.topRoleId] : [], displayName: mgmt.name } : null;
     },
     async user(userId) { return { id: userId, name: `user-${userId.slice(-4)}` }; },
     async roles() { return [{ id: "100000000000000901", name: "『〽️』 הלפר", position: 3, managed: false }, { id: "100000000000000902", name: "Gamers Bot [Staff]", position: 2, managed: false }]; },

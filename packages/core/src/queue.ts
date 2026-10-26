@@ -16,6 +16,7 @@ export const QUEUE_KINDS = [
   "post_leave_request", // בקשת היעדרות לערוץ הבקשות, עם כפתורים
   "refresh_leave_request", // עדכון כרטיס הבקשה אחרי החלטה או ביטול
   "import_message", // קליטת טבלת פעילות מקישור
+  "sync_mgmt", // רשימת ההנהלה מחדש (אחרי שינוי בהגדרות ההנהלה). קריאה בלבד מדיסקורד
 ] as const;
 export type QueueKind = (typeof QUEUE_KINDS)[number];
 

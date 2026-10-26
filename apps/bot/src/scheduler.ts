@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -13,6 +13,9 @@ export function startScheduler(gw: DiscordGateway) {
   cron.schedule("0 3 * * *", () => run("expire", async () => {
     const n = (await expireWarnings(gw)).length;
     if (n) console.log(`[cron] expired ${n} warnings`);
+    // אזהרות הנהלה: רק הודעה פרטית, בלי לוגים בדיסקורד
+    const m = (await expireMgmtWarnings(gw)).length;
+    if (m) console.log(`[cron] expired ${m} management warnings`);
   }), TZ);
   // כל שעה: היעדרויות שהגיעו לתאריך הסיום (נרשמות לערוץ ההיעדרויות)
   cron.schedule("15 * * * *", () => run("leaves", () => syncLeaveStatuses(gw)), TZ);

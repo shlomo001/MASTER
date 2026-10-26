@@ -16,6 +16,7 @@ interface Settings {
   alertWeightThreshold: number; expiryReminderDays: number;
   activityThresholds: { active: number; partial: number };
   activityStreak: { enabled: boolean; weeks: number };
+  mgmt: { adminRoleId: string | null; ignoredRoleIds?: string[]; excludedRoleIds: string[] };
   promoActiveWeeks: number;
 }
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
@@ -44,6 +45,7 @@ export function SettingsPage() {
       <h2 className="card-title" style={{ margin: "8px 0 12px" }}>דרגות</h2>
       <div className="grid-2">{cfg.data.ranks.map((r) => <RankCard key={r.key} rank={r} roles={roleList} cats={cats} />)}</div>
       <SettingsForm s={cfg.data.settings} logKinds={cfg.data.logKinds} roles={roleList} text={text} cats={cats} />
+      <MgmtSettings s={cfg.data.settings} roles={roleList} />
     </>
   );
 }
@@ -174,5 +176,39 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
         </form>
       </Card>
     </div>
+  );
+}
+
+/** הנהלה (מעל הצוות): מי מנהל את האזהרות שלהם, אילו רולים הם רולי בוט, ומי לא נחשב הנהלה בכלל */
+function MgmtSettings({ s, roles }: { s: Settings; roles: Role[] }) {
+  const act = useAction();
+  const [m, setM] = useState({ adminRoleId: s.mgmt?.adminRoleId ?? null, ignoredRoleIds: s.mgmt?.ignoredRoleIds ?? [], excludedRoleIds: s.mgmt?.excludedRoleIds ?? [] });
+  const toggle = (key: "ignoredRoleIds" | "excludedRoleIds", id: string) =>
+    setM({ ...m, [key]: m[key].includes(id) ? m[key].filter((x) => x !== id) : [...m[key], id] });
+  const checks = (key: "ignoredRoleIds" | "excludedRoleIds") => (
+    <div className="checks">
+      {roles.map((r) => (
+        <label key={r.id} className="check"><input type="checkbox" checked={m[key].includes(r.id)} onChange={() => toggle(key, r.id)} /> {r.name}</label>
+      ))}
+    </div>
+  );
+  return (
+    <Card className="mt" tone="gold" title="👑 הנהלה (מעל הצוות)"
+      desc="מי שהרול הכי גבוה שלו מעל רול הדרגה הגבוה של הצוות נחשב הנהלה, והדרגה שמוצגת לו היא תמיד הרול הכי גבוה שלו. מתעדים לו דרגה ואזהרות בלבד: בדיסקורד לא נפתח לו חדר ולא ניתנים לו רולים.">
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => patch("/admin/config/settings", { mgmt: m }), "הגדרות ההנהלה נשמרו. רשימת ההנהלה תתעדכן בעוד כמה שניות."); }}>
+        <label className="lbl">מנהל קהילה: מהרול הזה ומעלה מנהלים את אזהרות ההנהלה
+          <Pick value={m.adminRoleId} onChange={(v) => setM({ ...m, adminRoleId: v })} items={roles} empty="לא מוגדר (רק הבעלים)" />
+        </label>
+        <fieldset className="lbl">
+          <legend>רולי בוט: מתעלמים מהם לגמרי, לא נחשבים דרגה ולא מוצגים (למשל Main Access)</legend>
+          {checks("ignoredRoleIds")}
+        </fieldset>
+        <fieldset className="lbl">
+          <legend>מי שיש לו אחד מהרולים האלה לא מופיע בהנהלה בכלל (למשל בעלים)</legend>
+          {checks("excludedRoleIds")}
+        </fieldset>
+        <div className="btns"><button className="btn primary">שמירה</button></div>
+      </form>
+    </Card>
   );
 }

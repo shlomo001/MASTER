@@ -3,7 +3,13 @@ import { z } from "zod";
 import { DURATIONS, NgError, parseRequestDate, resolveExpiry, type Actor, type Duration, type SessionUser, type WebRole, type PermKey } from "@ng/core";
 
 /** perms: מה מותר למחובר לפי מטריצת ההרשאות. owner: הבעלים (OWNER_IDS) */
-export type Env = { Variables: { user: SessionUser; role: WebRole; actor: Actor; perms: Set<PermKey>; owner: boolean } };
+export type Env = {
+  Variables: {
+    user: SessionUser; role: WebRole; actor: Actor; perms: Set<PermKey>; owner: boolean;
+    /** staffMember: רשומה פעילה בצוות. mgmtMember: חבר הנהלה. mgmtAdmin: מנהל קהילה ומעלה */
+    staffMember: boolean; mgmtMember: boolean; mgmtAdmin: boolean;
+  };
+};
 export type Ctx = Context<Env>;
 
 /** קוד שגיאה במערכת → קוד HTTP. */

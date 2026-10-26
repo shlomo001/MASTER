@@ -310,3 +310,58 @@ model ActivityWeek {
   @@unique([staffId, weekStart])
   @@index([weekStart])
 }
+
+// ---------- הנהלה (מעל הצוות): רק תיעוד דרגה ואזהרות. בדיסקורד לא עושים להם כלום ----------
+
+enum MgmtStatus {
+  ACTIVE
+  REMOVED
+}
+
+/** מי שהרול הכי גבוה שלו מעל רולי הצוות. מסונכרן מדיסקורד (קריאה בלבד) */
+model MgmtMember {
+  id              String            @id @default(cuid())
+  discordId       String            @unique
+  name            String
+  topRoleId       String?
+  topRoleName     String?
+  topRolePosition Int               @default(0)
+  status          MgmtStatus        @default(ACTIVE)
+  firstSeenAt     DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  warnings        MgmtWarning[]
+  history         MgmtRankHistory[]
+}
+
+model MgmtWarning {
+  id        String      @id @default(cuid())
+  number    Int         @unique @default(autoincrement()) // מספר קצר להצגה, נפרד מאזהרות הצוות
+  memberId  String
+  member    MgmtMember  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  type      WarningType @default(SINGLE)
+  reason    String
+  issuedBy  String
+  issuedAt  DateTime    @default(now())
+  expiresAt DateTime?
+  active    Boolean     @default(true)
+  removedBy String?
+  removedAt DateTime?
+  removeWhy String?
+
+  @@index([memberId, active])
+  @@index([active, expiresAt])
+}
+
+/** תיעוד דרגה: כניסה להנהלה (from = null), החלפת רול עליון, ויציאה (to = null) */
+model MgmtRankHistory {
+  id           String     @id @default(cuid())
+  memberId     String
+  member       MgmtMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  fromRoleId   String?
+  fromRoleName String?
+  toRoleId     String?
+  toRoleName   String?
+  changedAt    DateTime   @default(now())
+
+  @@index([memberId, changedAt])
+}
