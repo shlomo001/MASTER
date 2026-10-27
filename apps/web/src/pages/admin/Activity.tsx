@@ -1,36 +1,83 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
-import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, moment } from "../../lib/format";
+import { ACTIVITY, ACTIVITY_TONE, moment } from "../../lib/format";
 import type { Evaluation, MemberActivity } from "../../lib/types";
-import { Card, DiscordId, Empty, ExportButton, PageHead, useAction, useCan } from "../../ui";
+import { Card, DiscordId, Empty, ExportButton, PageHead, Tag, useAction, useCan } from "../../ui";
 
 /**
- * פעילות שבועית: עמודה לכל חבר צוות (אחוז מול המינימום של הדרגה, עד 100%).
- * הצבע לפי סטטוס, ותמיד גם אייקון ומילה, כך שלא נשענים על צבע בלבד.
+ * פעילות שבועית: קוביות סיכום (לחיצה מסננת), וטבלה שורה לכל חבר צוות:
+ * כמה רפורטים וטיקטים מתוך המינימום של הדרגה, פס עם האחוז ותגית מצב. הכל גלוי גם בטלפון.
  */
+type Filter = "ACTIVE" | "PARTIAL" | "INACTIVE" | "LEAVE";
+const TILES: { key: Filter; icon: string; label: string }[] = [
+  { key: "ACTIVE", icon: "🟢", label: "פעילים" },
+  { key: "PARTIAL", icon: "🟡", label: "פעילים חלקית" },
+  { key: "INACTIVE", icon: "🔴", label: "לא פעילים" },
+  { key: "LEAVE", icon: "🗓️", label: "בהיעדרות" },
+];
+const matches = (r: MemberActivity, f: Filter) => (f === "LEAVE" ? !!r.onLeave : !r.onLeave && r.status === f);
+
 export function ActivityPage() {
   const can = useCan();
+  const skippedId = useId();
   const q = useQuery({ queryKey: ["activity"], queryFn: () => api<Evaluation>("/admin/activity") });
-  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [filter, setFilter] = useState<Filter | null>(null);
+  const [term, setTerm] = useState("");
   const ev = q.data;
-  const rows = (ev?.results ?? []).filter((r) => !onlyMissing || r.pct < 100);
+  const results = ev?.results ?? [];
+  const t = term.trim().toLowerCase();
+  // השרת כבר ממיין מהאחוז הנמוך לגבוה
+  const rows = results.filter((r) => (!filter || matches(r, filter)) && (!t || r.niceName.toLowerCase().includes(t) || r.discordId.includes(t)));
+  const title = filter ? TILES.find((x) => x.key === filter)!.label : "פעילות הצוות";
   return (
     <>
       <PageHead title="פעילות" sub={ev?.reportsAt ? `טבלת רפורטים: ${moment(ev.reportsAt)} · טבלת טיקטים: ${ev.ticketsAt ? moment(ev.ticketsAt) : "-"}` : undefined} actions={<ExportButton kind="activity" />} />
       {ev?.error ? <Card tone="warning" title="⏳ אין עדיין חישוב לשבוע הזה" desc={ev.error} /> : (
-        <Card tone="info" title={onlyMissing ? `📉 לא עברו את המינימום (${rows.length}/${ev?.results.length ?? 0})` : `📊 פעילות הצוות (${rows.length})`}
-          actions={<label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> רק מי שלא עבר</label>}>
-          <div className="bar-legend" aria-hidden="true">
-            <span><i className="swatch" style={{ background: "var(--success)" }} />🟢 פעיל (100%)</span>
-            <span><i className="swatch" style={{ background: "var(--warning)" }} />🟡 פעיל חלקית</span>
-            <span><i className="swatch" style={{ background: "var(--danger)" }} />🔴 לא פעיל</span>
-            <span><i className="swatch" style={{ background: "var(--info)" }} />🗓️ בהיעדרות (נחשב פעיל)</span>
+        <Card tone="info" title={`📊 ${title} (${rows.length})`}>
+          <div className="rep-tiles">
+            {TILES.map((x) => {
+              const n = results.filter((r) => matches(r, x.key)).length;
+              return (
+                <button key={x.key} type="button" className="rep-tile" aria-pressed={filter === x.key} disabled={!n}
+                  onClick={() => setFilter(filter === x.key ? null : x.key)}>
+                  <span className="rep-tile-num num">{n}</span>
+                  <span className="rep-tile-label">{x.icon} {x.label}</span>
+                </button>
+              );
+            })}
+            <button type="button" className="rep-tile" disabled={!ev?.skipped.length}
+              onClick={() => document.getElementById(skippedId)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              <span className="rep-tile-num num">{ev?.skipped.length ?? 0}</span>
+              <span className="rep-tile-label">⚪ לא נספרו</span>
+            </button>
           </div>
-          {rows.length ? <ul className="bars">{rows.map((r) => <BarRow key={r.discordId} r={r} />)}</ul>
-            : <Empty>{q.isLoading ? "טוען..." : onlyMissing ? "כולם עברו את המינימום 🎉" : "אין נתונים."}</Empty>}
-          {ev && ev.skipped.length > 0 && <p className="hint mt">לא נספרו: {ev.skipped.map((s) => `${s.niceName}: ${s.why}`).join(" · ")}</p>}
+          <div className="rep-tools">
+            <input type="search" className="list-search" value={term} placeholder="🔎 חיפוש לפי שם או ID" aria-label="חיפוש בפעילות" onChange={(e) => setTerm(e.target.value)} />
+            {filter && <button type="button" className="btn small" onClick={() => setFilter(null)}>הצגת כולם</button>}
+          </div>
+          {rows.length ? (
+            <table className="rep-table">
+              <thead><tr><th>שם</th><th>דרגה</th><th>רפורטים</th><th>טיקטים</th><th>השבוע</th><th>מצב</th></tr></thead>
+              <tbody>{rows.map((r) => <ActivityRow key={r.discordId} r={r} />)}</tbody>
+            </table>
+          ) : <Empty>{q.isLoading ? "טוען..." : t ? "לא נמצא אף אחד בחיפוש." : filter ? `אין אף אחד ב${title}.` : "אין נתונים."}</Empty>}
+          {ev && ev.skipped.length > 0 && (
+            <>
+              <h3 className="rep-head" id={skippedId}>⚪ לא נספרו ({ev.skipped.length})</h3>
+              <ul className="rows">
+                {ev.skipped.map((s) => (
+                  <li className="row" key={s.discordId}>
+                    <div className="grow">
+                      <Link className="title" to={`/admin/staff/${s.discordId}`}><bdi>{s.niceName}</bdi></Link>
+                      <div className="meta">{s.why}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Card>
       )}
       {can("activity") && <ImportCard />}
@@ -38,18 +85,38 @@ export function ActivityPage() {
   );
 }
 
-function BarRow({ r }: { r: MemberActivity }) {
-  const parts = r.parts.map((p) => `${p.label} ${p.value}/${p.min}`).join(" · ");
-  const label = r.onLeave ? "בהיעדרות (נחשב פעיל)" : `${ACTIVITY_ICON[r.status]} ${ACTIVITY[r.status]}`;
+/** "45/20" מול המינימום, ירוק כשעבר. בלי מינימום לדרגה: "-" */
+function PartCell({ r, label, title }: { r: MemberActivity; label: string; title: string }) {
+  const p = r.parts.find((x) => x.label === label);
   return (
-    <li className="bar-row row-link" tabIndex={0} aria-label={`${r.niceName}: ${r.pct}%, ${label}. ${parts}`}>
-      <span className="bar-label"><span aria-hidden="true">{r.onLeave ? "🗓️" : ACTIVITY_ICON[r.status]}</span> <Link className="stretch" to={`/admin/staff/${r.discordId}`}>{r.niceName}</Link> <small>· {r.rankName}</small> <DiscordId id={r.discordId} /></span>
-      <span className="bar-track">
-        <span className={`bar-fill ${r.onLeave ? "leave" : ACTIVITY_TONE[r.status]}`} style={{ width: `${Math.max(1, r.pct)}%` }} />
-      </span>
-      <span className="bar-value num">{r.pct}%</span>
-      <span className="bar-tip" role="tooltip">{label} · {parts}{r.questions ? ` · Q ${r.questions}` : ""}</span>
-    </li>
+    <td className="rep-part num" data-label={title}>
+      {p ? <span className={p.value >= p.min ? "part-ok" : undefined}>{p.value}/{p.min}</span> : <span className="hint">-</span>}
+      {label === "R" && r.questions > 0 && <small className="hint"> · Q {r.questions}</small>}
+    </td>
+  );
+}
+
+function ActivityRow({ r }: { r: MemberActivity }) {
+  const tone = r.onLeave ? "leave" : ACTIVITY_TONE[r.status];
+  return (
+    <tr>
+      <td className="rep-name">
+        <Link to={`/admin/staff/${r.discordId}`}><bdi>{r.niceName}</bdi></Link>
+        <div><DiscordId id={r.discordId} /></div>
+      </td>
+      <td className="rep-rank">{r.rankName}</td>
+      <PartCell r={r} label="R" title="רפורטים" />
+      <PartCell r={r} label="טיקטים" title="טיקטים" />
+      <td className="rep-week">
+        <span className="rep-bar" aria-label={`${r.pct}% מהמינימום`}>
+          <span className="bar-track"><span className={`bar-fill ${tone}`} style={{ width: `${Math.max(1, r.pct)}%` }} /></span>
+          <span className="rep-pct num">{r.pct}%</span>
+        </span>
+      </td>
+      <td className="rep-tags">
+        {r.onLeave ? <Tag tone="info">🗓️ בהיעדרות (נחשב פעיל)</Tag> : <Tag tone={ACTIVITY_TONE[r.status]}>{ACTIVITY[r.status]}</Tag>}
+      </td>
+    </tr>
   );
 }
 

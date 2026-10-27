@@ -83,8 +83,13 @@ export interface Rank {
   promoNote: string | null;
 }
 
+/** אדם ברשימה בדוח (נתונים לאתר): אחוז השבוע, ימים בדרגה, עד מתי, הערה */
+export interface NoticeItem { id: string; pct?: number; days?: number; until?: string; note?: string }
+/** key / count / items: רק בדוחות מהגרסה הזו ואילך (בדוח ישן יש רק name ו-value) */
+export interface NoticeField { name: string; value: string; inline?: boolean; key?: string; count?: number; items?: NoticeItem[] }
+
 export interface Notice {
-  tone: Tone; title: string; description?: string; fields?: { name: string; value: string; inline?: boolean }[];
+  tone: Tone; title: string; description?: string; fields?: NoticeField[];
 }
 
 /** נעילה: רק מי שבדרגה של הנועל ומעלה מוריד או פותח */

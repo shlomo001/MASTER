@@ -4,10 +4,26 @@
  */
 export type NoticeTone = "info" | "success" | "warning" | "danger" | "neutral";
 
+/** אדם ברשימה בתוך שדה, כנתונים לאתר (בדיסקורד מוצג רק value). */
+export interface NoticeItem {
+  id: string;
+  /** אחוז הפעילות השבוע */
+  pct?: number;
+  /** ימים בדרגה (זכאים לקידום) */
+  days?: number;
+  /** עד מתי (היעדרות, עיכוב קידום), ISO */
+  until?: string;
+  note?: string;
+}
+
 export interface NoticeField {
   name: string;
   value: string;
   inline?: boolean;
+  /** לאתר בלבד: מזהה קבוע של השדה, המספר, והאנשים שבו. הבוט מתעלם מהם. */
+  key?: string;
+  count?: number;
+  items?: NoticeItem[];
 }
 
 export interface Notice {

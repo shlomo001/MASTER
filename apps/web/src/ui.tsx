@@ -37,15 +37,16 @@ export const Field = ({ name, children, wide }: { name: string; children: ReactN
   </div>
 );
 
-/** הודעה מהמערכת (אותו מבנה כמו הכרטיסים בדיסקורד, למשל הדוח השבועי). */
+/** טקסט בפורמט של דיסקורד → טקסט לאתר: אזכורים לשמות, תאריכים רגילים, בלי הפניות לפקודות */
+export const cleanNoticeText = (s: string, names?: Record<string, string>) => s
+  .replace(/<@!?(\d+)>/g, (_, id: string) => names?.[id] ?? "חבר צוות")
+  .replace(/<t:(\d+):[A-Za-z]>/g, (_, t: string) => day(new Date(Number(t) * 1000)))
+  .replace(/\s*·?\s*`\/[^`]*`/g, "")
+  .replace(/`/g, "");
+
+/** הודעה מהמערכת (אותו מבנה כמו הכרטיסים בדיסקורד). */
 export function NoticeCard({ n, names }: { n: Notice; names?: Record<string, string> }) {
-  // אזכורים ותאריכים בפורמט של דיסקורד → שמות ותאריכים רגילים
-  const clean = (s: string) => s
-    .replace(/<@!?(\d+)>/g, (_, id: string) => names?.[id] ?? "חבר צוות")
-    .replace(/<t:(\d+):[A-Za-z]>/g, (_, t: string) => day(new Date(Number(t) * 1000)))
-    // הפניות לפקודות בדיסקורד לא רלוונטיות באתר
-    .replace(/\s*·?\s*`\/[^`]*`/g, "")
-    .replace(/`/g, "");
+  const clean = (s: string) => cleanNoticeText(s, names);
   return (
     <Card tone={n.tone} title={n.title} desc={n.description ? clean(n.description) : undefined}>
       {n.fields && <div className="fields">{n.fields.map((f) => { const v = clean(f.value); return <Field key={f.name} name={f.name} wide={v.length > 60}>{v}</Field>; })}</div>}
