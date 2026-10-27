@@ -2,7 +2,7 @@ import { prisma } from "@ng/db";
 import { evaluateActivity } from "./activity.js";
 import { listBlacklist } from "./blacklist.js";
 import { untilText } from "./duration.js";
-import { day, type Notice } from "./notice.js";
+import { day, type Notice, type NoticeItem } from "./notice.js";
 import { eligibleForPromotion } from "./promo.js";
 import { listRankHolds } from "./rankHold.js";
 import type { DiscordGateway } from "./types.js";
@@ -30,19 +30,31 @@ export async function buildWeeklyReport(now = new Date()): Promise<Notice> {
   ]);
   const ev = await evaluateActivity({ id: "system", source: "SYSTEM" }, { update: false });
   const below = ev.results.filter((r) => r.pct < 100);
+  // לאתר: אחוז הפעילות של כל אחד השבוע (בהיעדרות: אין אחוז)
+  const pct = new Map(ev.results.filter((r) => !r.onLeave).map((r) => [r.discordId, r.pct]));
+  const item = (id: string, extra: Omit<NoticeItem, "id"> = {}): NoticeItem =>
+    ({ id, ...(pct.has(id) ? { pct: pct.get(id) } : {}), ...extra });
   return {
     tone: "info",
     title: "📊 דוח שבועי · צוות",
     description: `סיכום מצב הצוות נכון ל-${day(now)}.`,
     fields: [
-      { name: `🔴 לא פעילים (${inactive.length})`, value: list(inactive.map((m) => `<@${m.discordId}>`)) },
-      { name: `📉 לא עברו את המינימום${ev.error ? "" : ` (${below.length})`}`, value: ev.error ?? list(below.map((r) => `<@${r.discordId}> ${r.pct}%`)) },
-      { name: `🆕 הצטרפו השבוע (${newMembers.length})`, value: list(newMembers.map((m) => `<@${m.discordId}>`)) },
-      { name: `⌛ אזהרות שפגו (${expired.length})`, value: list(expired.map((w) => `<@${w.staff.discordId}>`)) },
-      { name: `🗓️ בהיעדרות כעת (${onLeave.length})`, value: list(onLeave.map((l) => `<@${l.staff.discordId}>`)) },
-      { name: `⬆️ זכאים לקידום (${promo.length})`, value: list(promo.map((p) => `<@${p.discordId}> (${p.daysInRank} ימים)${p.note ? ` ⚠️ ${p.note}` : ""}`)) },
-      { name: `⏸️ קידום מעוכב (${holds.length})`, value: list(holds.map((h) => `<@${h.discordId}> ${untilText(h.expiresAt)}`)) },
-      { name: "⛔ רשימה שחורה", value: `${blacklist.length} רשומות פעילות · \`/blacklist list\`` },
+      { name: `🔴 לא פעילים (${inactive.length})`, value: list(inactive.map((m) => `<@${m.discordId}>`)),
+        key: "inactive", count: inactive.length, items: inactive.map((m) => item(m.discordId)) },
+      { name: `📉 לא עברו את המינימום${ev.error ? "" : ` (${below.length})`}`, value: ev.error ?? list(below.map((r) => `<@${r.discordId}> ${r.pct}%`)),
+        // אין טבלאות פעילות תקינות: בלי items, והאתר מציג את ההודעה מ-value
+        key: "below", count: below.length, ...(ev.error ? {} : { items: below.map((r) => item(r.discordId)) }) },
+      { name: `🆕 הצטרפו השבוע (${newMembers.length})`, value: list(newMembers.map((m) => `<@${m.discordId}>`)),
+        key: "joined", count: newMembers.length, items: newMembers.map((m) => item(m.discordId)) },
+      { name: `⌛ אזהרות שפגו (${expired.length})`, value: list(expired.map((w) => `<@${w.staff.discordId}>`)),
+        key: "expired", count: expired.length, items: expired.map((w) => item(w.staff.discordId)) },
+      { name: `🗓️ בהיעדרות כעת (${onLeave.length})`, value: list(onLeave.map((l) => `<@${l.staff.discordId}>`)),
+        key: "leave", count: onLeave.length, items: onLeave.map((l) => item(l.staff.discordId, { until: l.toDate.toISOString() })) },
+      { name: `⬆️ זכאים לקידום (${promo.length})`, value: list(promo.map((p) => `<@${p.discordId}> (${p.daysInRank} ימים)${p.note ? ` ⚠️ ${p.note}` : ""}`)),
+        key: "promo", count: promo.length, items: promo.map((p) => item(p.discordId, { days: p.daysInRank, ...(p.note ? { note: p.note } : {}) })) },
+      { name: `⏸️ קידום מעוכב (${holds.length})`, value: list(holds.map((h) => `<@${h.discordId}> ${untilText(h.expiresAt)}`)),
+        key: "holds", count: holds.length, items: holds.map((h) => item(h.discordId, h.expiresAt ? { until: h.expiresAt.toISOString() } : {})) },
+      { name: "⛔ רשימה שחורה", value: `${blacklist.length} רשומות פעילות · \`/blacklist list\``, key: "blacklist", count: blacklist.length },
     ],
   };
 }

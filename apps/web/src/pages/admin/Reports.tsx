@@ -4,7 +4,8 @@ import { api } from "../../lib/api";
 import { day } from "../../lib/format";
 import type { Notice, ReportListItem, Stats } from "../../lib/types";
 import { BarChart } from "../../charts";
-import { Card, Empty, NoticeCard, PageHead, useStaff } from "../../ui";
+import { Card, Empty, PageHead, useStaff } from "../../ui";
+import { ReportCard } from "./WeeklyReport";
 
 const short = (d: string) => new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" }).format(new Date(d));
 
@@ -73,7 +74,7 @@ function ReportRow({ r }: { r: ReportListItem }) {
         <div className="meta">
           {sender} · {r.stats.staff} בצוות · {r.stats.active} פעילים · {r.stats.inactive} לא פעילים · {r.stats.warnings} אזהרות פעילות · {r.stats.promo} זכאים לקידום
         </div>
-        {open && <div className="mt">{full.data ? <NoticeCard n={full.data.notice} names={names} /> : <Empty>טוען...</Empty>}</div>}
+        {open && <div className="mt">{full.data ? <ReportCard n={full.data.notice} /> : <Empty>טוען...</Empty>}</div>}
       </div>
     </li>
   );

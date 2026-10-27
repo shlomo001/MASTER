@@ -3,9 +3,10 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { day } from "../../lib/format";
 import type { Notice } from "../../lib/types";
-import { Card, Empty, Field, NoticeCard, PageHead, Tag, useStaff } from "../../ui";
+import { Card, Empty, Field, PageHead, Tag, useStaff } from "../../ui";
 import type { AbsencesData } from "./Absences";
 import type { Status } from "./System";
+import { ReportCard } from "./WeeklyReport";
 
 /** סקירה להנהלה: מה דורש טיפול עכשיו, והדוח השבועי. מצב המערכת: רק לבעלים. */
 export function Overview({ owner }: { owner: boolean }) {
@@ -13,7 +14,6 @@ export function Overview({ owner }: { owner: boolean }) {
   const report = useQuery({ queryKey: ["report"], queryFn: () => api<Notice>("/admin/report") });
   const absences = useQuery({ queryKey: ["absences"], queryFn: () => api<AbsencesData>("/admin/absences") });
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<Status>("/admin/status"), refetchInterval: 30_000, enabled: owner });
-  const names = Object.fromEntries((staff.data ?? []).map((m) => [m.discordId, m.niceName]));
   const pending = absences.data?.pending ?? [];
   return (
     <>
@@ -46,7 +46,7 @@ export function Overview({ owner }: { owner: boolean }) {
         </Card>}
       </div>
       <div className="mt">
-        {report.data ? <NoticeCard n={report.data} names={names} /> : <Card title="📊 דוח שבועי" desc="טוען..." />}
+        {report.data ? <ReportCard n={report.data} /> : <Card title="📊 דוח שבועי" desc="טוען..." />}
       </div>
     </>
   );

@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../../lib/api";
 import { moment, relative } from "../../lib/format";
 import type { Notice } from "../../lib/types";
-import { Card, Empty, Field, NoticeCard, PageHead, Tag, useAction, useStaff, useCan } from "../../ui";
+import { Card, Empty, Field, PageHead, Tag, useAction, useCan } from "../../ui";
+import { ReportCard } from "./WeeklyReport";
 
 export interface Status {
   bot: { alive: boolean; instance: string | null; leaseUntil: string | null };
@@ -20,11 +21,9 @@ const KIND: Record<string, string> = {
 export function SystemPage() {
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<Status>("/admin/status"), refetchInterval: 15_000 });
   const report = useQuery({ queryKey: ["report"], queryFn: () => api<Notice>("/admin/report") });
-  const staff = useStaff();
   const act = useAction();
   const can = useCan()("maintenance");
   const s = status.data;
-  const names = Object.fromEntries((staff.data ?? []).map((m) => [m.discordId, m.niceName]));
   return (
     <>
       <PageHead title="מצב המערכת" />
@@ -65,7 +64,7 @@ export function SystemPage() {
         </div>
       </Card>}
 
-      <div className="mt">{report.data && <NoticeCard n={report.data} names={names} />}</div>
+      <div className="mt">{report.data && <ReportCard n={report.data} />}</div>
     </>
   );
 }
