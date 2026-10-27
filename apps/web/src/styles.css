@@ -242,7 +242,9 @@ div.rep-tile { cursor: default; }
 .rep-table th { text-align: start; font-size: 13px; font-weight: 700; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .rep-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .rep-table tbody tr:last-child td { border-bottom: 0; }
-.rep-table tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+@media (hover: hover) and (min-width: 641px) {
+  .rep-table tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+}
 .rep-name { font-weight: 700; }
 .rep-name a { color: var(--text); text-decoration: none; }
 .rep-name a:hover { color: var(--gold); text-decoration: underline; }
@@ -251,6 +253,11 @@ div.rep-tile { cursor: default; }
 .rep-bar { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; }
 .rep-pct { text-align: end; font-weight: 700; }
 .rep-days { white-space: nowrap; }
+/* עמוד הפעילות: חיפוש מעל הטבלה, ועמודות רפורטים / טיקטים מול המינימום */
+.rep-tools { display: flex; gap: 8px; align-items: center; margin: 14px 0 4px; }
+.rep-tools .list-search { margin: 0; max-width: 320px; }
+.rep-part { white-space: nowrap; }
+.part-ok { color: var(--success); font-weight: 700; }
 @media (max-width: 640px) {
   .rep-table thead { display: none; }
   .rep-table, .rep-table tbody { display: block; }
@@ -260,6 +267,9 @@ div.rep-tile { cursor: default; }
   .rep-table .rep-week { grid-column: 1 / -1; width: auto; min-width: 0; }
   /* הפס והאחוז באותה שורה (בלי הכלל של עמוד הפעילות שמוריד את הפס לשורה נפרדת) */
   .rep-bar .bar-track { grid-column: auto; grid-row: auto; }
+  /* בלי כותרות עמודה: שם העמודה לפני המספר */
+  .rep-table .rep-part::before { content: attr(data-label) " "; color: var(--muted); font-size: 13px; }
+  .rep-tools .list-search { max-width: none; }
   .rep-table .rep-tags { grid-column: 1 / -1; }
   .rep-table .rep-tags:empty { display: none; }
 }
