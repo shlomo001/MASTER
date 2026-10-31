@@ -1,0 +1,35 @@
+# חזרה לגרסה הקודמת של הבוט וה-API: רק בלחיצה ידנית.
+# מיגרציות לא מתבטלות, ולכן הן נכתבות כך שגם הגרסה הקודמת עובדת מולן (ראו docs/runbooks/deploy.md).
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment
+        required: true
+        type: choice
+        options: [prod, staging]
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/deploy-ssh
+        with:
+          key: ${{ secrets.NG_DEPLOY_SSH_KEY }}
+          known-hosts: ${{ secrets.NG_DEPLOY_KNOWN_HOSTS }}
+      - name: Roll back
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          HOST: ${{ secrets.NG_DEPLOY_HOST }}
+        run: ssh "$HOST" "rollback $ENVIRONMENT"

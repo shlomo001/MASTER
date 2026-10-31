@@ -1,6 +1,7 @@
-# הבוט בשרת. הסודות ב-.env בתיקייה הראשית של הפרויקט (chmod 600), ראו deploy/README.md.
-# מתוך ~/newgamers-staff:  docker compose -f deploy/docker-compose.yml up -d --build
-name: newgamers-staff
+# אותו קובץ לייצור ולסביבת הבדיקות. מה שונה ביניהן: deploy/env/<סביבה>.compose
+# בדרך כלל לא מריצים ידנית: העלאה נעשית דרך deploy/server/ng-deploy.sh (ראו deploy/README.md).
+# הסודות: .env בתיקייה הראשית של הפרויקט (chmod 600). split-env.sh מפצל אותו, כך שכל שירות מקבל רק את שלו.
+name: ${NG_PROJECT:-newgamers-staff}
 
 x-hardening: &hardening
   # תהליך ראשון שמעביר אותות ומנקה תהליכים, כדי שכיבוי יהיה מיידי
@@ -15,10 +16,10 @@ x-hardening: &hardening
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
     restart: unless-stopped
-    # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB מה-.env
-    env_file: ../.env
+    # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+    env_file: ../.env.postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
     # בלי ports: המסד נגיש רק לקונטיינרים ברשת הפנימית
@@ -27,7 +28,7 @@ services:
       test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       retries: 10
-    mem_limit: 256m
+    mem_limit: ${NG_MEM_POSTGRES:-256m}
     logging:
       driver: json-file
       options: { max-size: '10m', max-file: '5' }
@@ -35,22 +36,22 @@ services:
   # חד-פעמי בכל העלאה: מעדכן את מבנה המסד לפני שהבוט עולה
   migrate:
     <<: *hardening
+    image: newgamers-staff:${NG_VERSION:-local}
     build: { context: .., dockerfile: Dockerfile }
-    image: newgamers-staff:local
     command: ['node', '--import', 'tsx', 'packages/db/scripts/migrate.ts']
-    env_file: ../.env
+    env_file: ../.env.migrate
     networks: [internal]
     depends_on:
       postgres: { condition: service_healthy }
     restart: 'no'
-    mem_limit: 384m
+    mem_limit: ${NG_MEM_MIGRATE:-384m}
 
   bot:
     <<: *hardening
+    image: newgamers-staff:${NG_VERSION:-local}
     build: { context: .., dockerfile: Dockerfile }
-    image: newgamers-staff:local
     restart: unless-stopped
-    env_file: ../.env
+    env_file: ../.env.bot
     # egress: יציאה לאינטרנט (דיסקורד). internal: המסד
     networks: [internal, egress]
     depends_on:
@@ -59,28 +60,28 @@ services:
     stop_grace_period: 20s
     # קובץ הדופק מתעדכן כל 20 שניות בחידוש הנעילה
     healthcheck:
-      test: ['CMD-SHELL', 'test $(( $(date +%s) - $(stat -c %Y /tmp/heartbeat) )) -lt 90']
+      test: ['CMD-SHELL', 'test $$(( $$(date +%s) - $$(stat -c %Y /tmp/heartbeat) )) -lt 90']
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
-    mem_limit: 512m
+      start_period: 90s
+    mem_limit: ${NG_MEM_BOT:-512m}
     cpus: '1.0'
     pids_limit: 200
 
   # ה-API של האתר. נגיש מבחוץ רק דרך Caddy (רשת edge), בלי פורט פתוח בשרת
   api:
     <<: *hardening
+    image: newgamers-staff:${NG_VERSION:-local}
     build: { context: .., dockerfile: Dockerfile }
-    image: newgamers-staff:local
     command: ['node', '--import', 'tsx', 'apps/api/src/index.ts']
     restart: unless-stopped
-    env_file: ../.env
+    env_file: ../.env.api
     # internal: המסד. egress: דיסקורד (REST). edge: Caddy
     networks:
       internal: {}
       egress: {}
-      edge: { aliases: [newgamers-api] }
+      edge: { aliases: ['${NG_API_ALIAS:-newgamers-api}'] }
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:
@@ -89,7 +90,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-    mem_limit: 384m
+    mem_limit: ${NG_MEM_API:-384m}
     cpus: '1.0'
     pids_limit: 200
 

@@ -3,7 +3,7 @@
 # שימוש:  deploy/alert.sh "הודעה"
 # הכתובת: ALERT_WEBHOOK_URL בסביבה או ב-.env של הפרויקט. בלי כתובת: רק מדפיס.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 0
 
 MESSAGE="${1:-}"
 URL="${ALERT_WEBHOOK_URL:-}"

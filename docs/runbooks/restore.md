@@ -35,7 +35,7 @@
    ```
 6. **מעלים חזרה:**
    ```bash
-   docker compose -f deploy/docker-compose.yml up -d
+   NG_VERSION=$(cat .current-version) docker compose -f deploy/docker-compose.yml --env-file deploy/env/prod.compose up -d --no-build
    ```
    אם הגיבוי ישן מהקוד, שירות `migrate` משלים את המיגרציות החסרות בעלייה.
 7. **בודקים:**

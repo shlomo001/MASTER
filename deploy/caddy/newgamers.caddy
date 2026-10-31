@@ -1,0 +1,10 @@
+# הבלוקים של האתר ב-Caddyfile של family-bot (~/family-bot/deploy/Caddyfile).
+# הקובץ שם לא בניהול של הפרויקט הזה: אם family-bot מועלה מחדש והקובץ מוחלף, מחזירים אותם מכאן.
+# הכתובת הישנה נשארת עד שהאתר עובר לחלוטין לכתובת החדשה.
+ng.2-28-15-125.sslip.io, api.staff.new-gamers.co.il {
+	reverse_proxy newgamers-api:3001
+}
+
+api-staging.staff.new-gamers.co.il {
+	reverse_proxy newgamers-api-staging:3001
+}

@@ -1,0 +1,6 @@
+NG_PROJECT=newgamers-staging
+NG_API_ALIAS=newgamers-api-staging
+NG_MEM_POSTGRES=128m
+NG_MEM_MIGRATE=256m
+NG_MEM_BOT=256m
+NG_MEM_API=192m
