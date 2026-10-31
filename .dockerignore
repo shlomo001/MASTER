@@ -3,9 +3,16 @@ node_modules
 .env
 .env.*
 .git
+.github
 .claude
-deploy
 *.log
 dist
-# האתר נבנה ב-Netlify
+coverage
+docs
+# האתר לא רץ מהאימג'
 apps/web
+# בדיקות לא נכנסות לייצור
+**/test
+**/*.test.ts
+# מ-deploy רק מה שהשרת צריך, שמגיע עם הגרסה
+deploy/README.md
