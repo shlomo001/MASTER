@@ -1,7 +1,6 @@
 import { prisma, type Activity, type LeaderboardKind } from "@ng/db";
 import { audit } from "./audit.js";
 import { startOfIsraelWeek } from "./dates.js";
-import { leaveOverlapping } from "./leave.js";
 import type { LeaderboardRow } from "./leaderboard.js";
 import { getSettings, type Settings } from "./settings.js";
 import type { Actor } from "./types.js";
@@ -107,6 +106,10 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
   // השבוע בהיסטוריה: ראשון 00:00 של השבוע שבו עודכנה הטבלה האחרונה
   const week = startOfIsraelWeek(weekEnd);
   const out: Evaluation = { error: null, results: [], skipped: [], reportsAt: rep.sourceUpdatedAt, ticketsAt: tic.sourceUpdatedAt };
+  // שאילתה אחת לכולם: מי היה בהיעדרות בשבוע הטבלאות
+  const onLeave = new Set((await prisma.leave.findMany({
+    where: { fromDate: { lte: weekEnd }, toDate: { gte: weekStart } }, select: { staffId: true },
+  })).map((l) => l.staffId));
 
   for (const m of staff) {
     if (m.notSlot) { out.skipped.push({ discordId: m.discordId, niceName: m.niceName, why: `לא סלוט${m.notSlotReason ? ` (${m.notSlotReason})` : ""}` }); continue; }
@@ -115,7 +118,7 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
     const questions = r.get(m.discordId)?.questions ?? 0;
     const tickets = t.get(m.discordId)?.tickets ?? 0;
     const base = { discordId: m.discordId, niceName: m.niceName, rankName: m.rank.displayName, reports, questions, tickets };
-    if (await leaveOverlapping(m.id, weekStart, weekEnd)) {
+    if (onLeave.has(m.id)) {
       // יום היעדרות אחד בשבוע = כל השבוע פעיל, בלי חישוב (המספרים מוצגים לידיעה)
       out.results.push({ ...base, onLeave: true, pct: 100, status: "ACTIVE", parts: computeActivity(m.rank, { reports, tickets }, activityThresholds).parts });
       if (opts.update) {

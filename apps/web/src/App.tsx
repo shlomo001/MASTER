@@ -64,7 +64,13 @@ function NoAccess({ me }: { me: Me }) {
 
 function LogoutButton() {
   const qc = useQueryClient();
-  return <button className="btn small" onClick={async () => { await post("/auth/logout"); qc.clear(); location.href = "/"; }}>יציאה</button>;
+  const out = async (path: string) => { await post(path); qc.clear(); location.href = "/"; };
+  return (
+    <>
+      <button className="btn small" onClick={() => void out("/auth/logout")}>יציאה</button>
+      <button className="linklike hint" onClick={() => void out("/auth/logout-all")}>ניתוק מכל המכשירים</button>
+    </>
+  );
 }
 
 /** כל פריט בתפריט: ההרשאה שהוא דורש (השרת אוכף בכל מקרה). "owner" = רק הבעלים */

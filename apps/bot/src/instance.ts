@@ -1,9 +1,13 @@
 import { writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { acquireLease, leaseHolder, releaseLease } from "@ng/core";
 
-/** שם המופע. ברירת מחדל: שם המחשב, כך שהפעלה מחדש באותו מחשב תופסת את הנעילה מיד. */
-const HOLDER = process.env.INSTANCE_NAME || hostname();
+/**
+ * שם המופע, עם מזהה ייחודי לכל תהליך: שני בוטים עם אותו INSTANCE_NAME לא יחזיקו בנעילה יחד.
+ * בכיבוי רגיל הנעילה משתחררת מיד. אחרי קריסה: מחכים עד שהיא פגה (עד דקה).
+ */
+const HOLDER = `${process.env.INSTANCE_NAME || hostname()}#${randomUUID().slice(0, 8)}`;
 const TTL_MS = 60_000;
 const RENEW_MS = 20_000;
 const RETRY_MS = 15_000;

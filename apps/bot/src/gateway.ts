@@ -14,7 +14,7 @@ export function createGateway(client: Client): DiscordGateway & { guild(): Promi
   const guild = () => client.guilds.fetch(env.guildId());
 
   async function sendTo(channelId: string, m: string | Notice) {
-    if (!channelId) return console.warn("[gateway] channel id not configured, message dropped:", noticeText(m));
+    if (!channelId) return console.warn("[gateway] channel id not configured, message dropped:", noticeText(m).replace(/[\r\n]+/g, " "));
     const ch = await client.channels.fetch(channelId).catch(() => null);
     if (ch?.isTextBased() && "send" in ch) await ch.send({ ...toPayload(m), allowedMentions: { parse: [] } });
   }

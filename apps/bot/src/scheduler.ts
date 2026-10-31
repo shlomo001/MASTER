@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, wasNotified, pruneOldRecords, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -29,14 +29,31 @@ export function startScheduler(gw: DiscordGateway) {
   // כל שעה: כשמתחיל שבוע חדש, מי שהיה מתחת למינימום כמה שבועות ברצף (בשבועות שהסתיימו)
   cron.schedule("30 * * * *", () => run("streaks", () => alertActivityStreaks(gw)), TZ);
   // בדיקה שעתית אם הגיע זמן הדוח השבועי
-  cron.schedule("5 * * * *", () => run("weekly", async () => {
-    const s = (await getSettings()).weeklyReport;
-    const now = new Date();
-    const { weekday, hour } = israelWeekdayHour(now);
-    if (!s.enabled || weekday !== s.day || hour !== s.hour) return;
-    if (!(await notifyOnce(`weekly:${now.toISOString().slice(0, 10)}`))) return;
-    await publishWeeklyReport(gw, "system");
+  cron.schedule("5 * * * *", () => run("weekly", () => sendWeeklyReportIfDue(gw)), TZ);
+  // יומי: ניקוי שורות ישנות
+  cron.schedule("40 3 * * *", () => run("prune", async () => {
+    const r = await pruneOldRecords();
+    if (r.queue + r.logs + r.auth + r.notifications) console.log("[cron] pruned", r);
   }), TZ);
+}
+
+/**
+ * הדוח נשלח בשעה שהוגדרה, ואם הבוט היה למטה אז: בשעה שאחרי, עד סוף היום שאחריו.
+ * נרשם רק אחרי שהצליח, כך שכישלון ינוסה שוב בשעה הבאה.
+ */
+export async function sendWeeklyReportIfDue(gw: DiscordGateway, now = new Date()) {
+  const s = (await getSettings()).weeklyReport;
+  const { weekday, hour } = israelWeekdayHour(now);
+  if (!s.enabled) return false;
+  const today = weekday === s.day && hour >= s.hour;
+  const yesterday = weekday === (s.day + 1) % 7;
+  if (!today && !yesterday) return false;
+  const scheduled = new Date(+now - (yesterday ? 86_400_000 : 0));
+  const key = `weekly:${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(scheduled)}`;
+  if (await wasNotified(key)) return false;
+  await publishWeeklyReport(gw, "system");
+  await notifyOnce(key);
+  return true;
 }
 
 const WEEK_MS = 7 * 86_400_000;

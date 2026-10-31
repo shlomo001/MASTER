@@ -35,6 +35,7 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
   ["GET", /^\/api\/admin\/report$/, "view"],
   ["POST", /^\/api\/admin\/report\/send$/, "maintenance"],
   ["POST", /^\/api\/admin\/sync$/, "maintenance"],
+  ["POST", /^\/api\/admin\/queue\/[a-z0-9]+\/retry$/, "maintenance"],
   ["GET", /^\/api\/admin\/status$/, "system"],
   ["POST", /^\/api\/admin\/staff\/\d+\/message$/, "message"],
   ["GET", /^\/api\/admin\/log$/, "log"],

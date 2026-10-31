@@ -1,6 +1,6 @@
 import { EmbedBuilder, type Client, type GuildChannel } from "discord.js";
 import { prisma, type AuditLog } from "@ng/db";
-import { describeAudit, getSettings, isException, routeAudit, type LogKind } from "@ng/core";
+import { backoffMs, describeAudit, getSettings, isException, routeAudit, type LogKind } from "@ng/core";
 import { reportError } from "./errors.js";
 import { env } from "./env.js";
 import { decorate, withBrandFiles } from "./brand.js";
@@ -8,7 +8,7 @@ import { ensureMentionPermission } from "./exceptions.js";
 
 const INTERVAL_MS = 5_000;
 const BATCH = 20;
-const MAX_TRIES = 5;
+const MAX_TRIES = 8;
 
 const COLORS: Record<LogKind, number> = {
   errors: 0xed4245, join: 0x57f287, promote: 0x3ba55d, demote: 0xed4245,
@@ -27,9 +27,9 @@ export function startAuditRelay(client: Client) {
   }, INTERVAL_MS);
 }
 
-export async function relayOnce(client: Client) {
+export async function relayOnce(client: Client, now = new Date()) {
   const rows = await prisma.auditLog.findMany({
-    where: { postedAt: null, postTries: { lt: MAX_TRIES } },
+    where: { postedAt: null, postTries: { lt: MAX_TRIES }, OR: [{ nextPostAt: null }, { nextPostAt: { lte: now } }] },
     orderBy: { createdAt: "asc" },
     take: BATCH,
   });
@@ -49,7 +49,18 @@ export async function relayOnce(client: Client) {
     const channelId = kind ? logChannels[kind] : null;
     // חריג (רשימה שחורה, עיכוב דרגה, קידום מוקדם): עותק לערוץ החריגים עם תיוג, בנוסף ללוג הרגיל
     if (exceptionsChannelId && isException(row)) {
-      await relayException(client, row, kind ?? "maintenance", rankName, exceptionsChannelId, exceptionsRoleId);
+      try {
+        await relayException(client, row, kind ?? "maintenance", rankName, exceptionsChannelId, exceptionsRoleId);
+      } catch (e) {
+        // נכשל: השורה תישלח שוב, כולל העותק. אחרי הניסיון האחרון מדווחים וממשיכים ללוג הרגיל
+        const tries = row.postTries + 1;
+        if (tries >= MAX_TRIES) {
+          await reportError(`ערוץ החריגים · ${row.action}`, e);
+        } else {
+          await prisma.auditLog.update({ where: { id: row.id }, data: { postTries: tries, nextPostAt: new Date(+now + backoffMs(tries)) } });
+          continue;
+        }
+      }
     }
     if (!kind || !channelId) {
       // לא נשלח (כפילות / אין ערוץ מוגדר): מסמנים כדי לא לחזור עליו
@@ -63,34 +74,30 @@ export async function relayOnce(client: Client) {
       await prisma.auditLog.update({ where: { id: row.id }, data: { postedAt: new Date() } });
     } catch (e) {
       const tries = row.postTries + 1;
-      await prisma.auditLog.update({ where: { id: row.id }, data: { postTries: tries } });
+      await prisma.auditLog.update({ where: { id: row.id }, data: { postTries: tries, nextPostAt: new Date(+now + backoffMs(tries)) } });
       if (tries >= MAX_TRIES) await reportError(`ממסר לוגים · ${row.action} · ערוץ ${kind}`, e);
     }
   }
 }
 
-/** עותק של הכרטיס לערוץ החריגים. פעם אחת לכל שורה (גם אם הלוג הרגיל נשלח שוב). כשל מדווח, לא עוצר. */
+/** עותק של הכרטיס לערוץ החריגים. פעם אחת לכל שורה (גם אם הלוג הרגיל נשלח שוב). כשל נזרק, והשורה תנוסה שוב. */
 async function relayException(
   client: Client, row: AuditLog, kind: LogKind, rankName: Record<string, string>, channelId: string, roleId: string | null,
 ) {
   const key = `exception:${row.id}`;
   if (await prisma.notificationLog.findUnique({ where: { key } })) return;
-  try {
-    const ch = await client.channels.fetch(channelId);
-    if (!ch?.isTextBased() || !("send" in ch)) throw new Error(`ערוץ החריגים ${channelId} לא נמצא או שאין גישה`);
-    if (roleId && "permissionOverwrites" in ch) await ensureMentionPermission(ch as GuildChannel);
-    const embed = await buildEmbed(row, kind, rankName);
-    const early = ((row.payload ?? {}) as { early?: { daysInRank: number; minDays: number } }).early;
-    if (early) embed.addFields({ name: "⚠️ קידום לפני זמן המינימום", value: `${early.daysInRank} ימים בדרגה מתוך ${early.minDays} הנדרשים` });
-    await ch.send(withBrandFiles({
-      ...(roleId ? { content: `<@&${roleId}>` } : {}),
-      embeds: [embed],
-      allowedMentions: roleId ? { roles: [roleId] } : { parse: [] },
-    }));
-    await prisma.notificationLog.create({ data: { key } });
-  } catch (e) {
-    await reportError(`ערוץ החריגים · ${row.action}`, e);
-  }
+  const ch = await client.channels.fetch(channelId);
+  if (!ch?.isTextBased() || !("send" in ch)) throw new Error(`ערוץ החריגים ${channelId} לא נמצא או שאין גישה`);
+  if (roleId && "permissionOverwrites" in ch) await ensureMentionPermission(ch as GuildChannel);
+  const embed = await buildEmbed(row, kind, rankName);
+  const early = ((row.payload ?? {}) as { early?: { daysInRank: number; minDays: number } }).early;
+  if (early) embed.addFields({ name: "⚠️ קידום לפני זמן המינימום", value: `${early.daysInRank} ימים בדרגה מתוך ${early.minDays} הנדרשים` });
+  await ch.send(withBrandFiles({
+    ...(roleId ? { content: `<@&${roleId}>` } : {}),
+    embeds: [embed],
+    allowedMentions: roleId ? { roles: [roleId] } : { parse: [] },
+  }));
+  await prisma.notificationLog.create({ data: { key } });
 }
 
 async function buildEmbed(row: AuditLog, kind: LogKind, rankName: Record<string, string>): Promise<EmbedBuilder> {

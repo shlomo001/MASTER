@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { secureHeaders } from "hono/secure-headers";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z, ZodError } from "zod";
+import { randomUUID } from "node:crypto";
 import { prisma } from "@ng/db";
 import {
-  cancelLeaveRequest, createSession, deleteSession, enqueue, getSession, leaseHolder, leaveRange, managerRoleId, myProfile, NgError,
+  audit, cancelLeaveRequest, createSession, deleteSession, deleteUserSessions, enqueue, getSession, leaseHolder, leaveRange, managerRoleId, myProfile, NgError,
   getSettings, permsFor, queueGateway, requestLeave, SESSION_TTL_MS, type DiscordGateway, type PermKey, type WebRole,
 } from "@ng/core";
 import { requiredPerm } from "./routePerms.js";
@@ -14,6 +16,7 @@ import { mgmtSiteEnabled, mgmtStanding, registerMgmt } from "./mgmt.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
+import { logEvent } from "./log.js";
 import { clientIp, DEFAULT_LIMITS, limiter, rateLimited, sessionKey, type Limits } from "./rateLimit.js";
 
 export interface Deps {
@@ -32,6 +35,8 @@ const OAUTH_COOKIE = "ng_oauth";
  * רק קריאות הנתונים שהדף שולח מיד אחרי הטעינה משתמשות בתוצאה של השניות האחרונות.
  */
 const ROLE_CACHE_MS = 10_000;
+/** תקלה בדיסקורד: קריאה (לא כתיבה) ממשיכה לפי התוצאה האחרונה עד הזמן הזה */
+const ROLE_STALE_MS = 5 * 60_000;
 
 /**
  * כתובת בתוך האתר בלבד (לא קישור החוצה). הדפדפן קורא \ כמו / ומדלג על טאבים,
@@ -54,6 +59,20 @@ export function createApp(deps: Deps) {
   const app = new Hono<Env>().basePath("/api");
   const cookie = { httpOnly: true, secure: cfg.cookieSecure, sameSite: "Lax", path: "/" } as const;
 
+  app.use("*", secureHeaders());
+  // לוג לכל בקשה (בלי query, שם יש קוד התחברות). דחיות נרשמות כאירוע אבטחה
+  app.use("*", async (c, next) => {
+    const id = randomUUID();
+    const started = Date.now();
+    c.header("X-Request-Id", id);
+    await next();
+    const path = c.req.path;
+    if (path === "/api/health" || path === "/api/ready") return;
+    const status = c.res.status;
+    logEvent([401, 403, 429].includes(status) ? "warn" : "info", [401, 403, 429].includes(status) ? "security.denied" : "http.request", {
+      requestId: id, method: c.req.method, path, status, ms: Date.now() - started, ip: clientIp(c),
+    });
+  });
   app.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "הבקשה גדולה מדי" }, 413) }));
 
   app.onError((err, c) => {
@@ -61,7 +80,7 @@ export function createApp(deps: Deps) {
       return c.json({ error: err.message, ...(err.code === "NEEDS_CONFIRM" ? { needsConfirm: true } : {}) }, STATUS[err.code] ?? 400);
     }
     if (err instanceof ZodError) return c.json({ error: err.issues.map((i) => i.message).join(" · ") || "קלט לא תקין" }, 400);
-    console.error("[api]", err);
+    logEvent("error", "http.error", { path: c.req.path, method: c.req.method, message: err.message, stack: err.stack });
     return c.json({ error: "שגיאה פנימית" }, 500);
   });
 
@@ -133,7 +152,11 @@ export function createApp(deps: Deps) {
     if (!state || state !== c.req.query("state") || !code) return c.redirect("/?login=failed");
     const u = await deps.discord.login(code, `${siteOrigin(c, site)}/api/auth/callback`);
     // רק מי שבשרת הדיסקורד (או הבעלים) מקבל סשן: אחרת כל חשבון דיסקורד יכול לגרום לקריאות עם הטוקן של הבוט
-    if (!isOwner(u.id) && !(await deps.discord.member(u.id))) return c.redirect("/?login=denied");
+    if (!isOwner(u.id) && !(await deps.discord.member(u.id))) {
+      await audit({ id: u.id, source: "WEB" }, "auth.denied", u.id, { ip: clientIp(c) });
+      return c.redirect("/?login=denied");
+    }
+    await audit({ id: u.id, source: "WEB" }, "auth.login", u.id, { ip: clientIp(c) });
     const token = await createSession({ discordId: u.id, name: u.name, avatar: u.avatar });
     setCookie(c, SESSION_COOKIE, token, { ...cookie, maxAge: Math.floor(SESSION_TTL_MS / 1000) });
     return c.redirect(safePath(back.join("|")));
@@ -146,6 +169,17 @@ export function createApp(deps: Deps) {
     return c.json({ ok: true });
   });
 
+  // ניתוק מכל המכשירים (למשל אחרי חשד שחשבון נפרץ)
+  app.post("/auth/logout-all", async (c) => {
+    const token = getCookie(c, SESSION_COOKIE);
+    const user = token ? await getSession(token) : null;
+    if (!user) return c.json({ error: "צריך להתחבר" }, 401);
+    const closed = await deleteUserSessions(user.discordId);
+    await audit({ id: user.discordId, source: "WEB" }, "auth.logout_all", user.discordId, { closed, ip: clientIp(c) });
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true, closed });
+  });
+
   // ---------- מי מחובר ומה מותר לו ----------
 
   /** staff: רשומה פעילה בצוות. mgmtMember: חבר הנהלה (מעל הצוות). mgmtAdmin: מנהל קהילה ומעלה (ניהול אזהרות ההנהלה) */
@@ -156,17 +190,23 @@ export function createApp(deps: Deps) {
    * מה מותר למחובר: הרולים שלו בדיסקורד מול מטריצת ההרשאות.
    * הנהלה = מי שמורשה לצפות באזור ההנהלה (view). חבר צוות = רשומה פעילה בצוות.
    */
-  async function accessOf(discordId: string, fresh: boolean): Promise<Access> {
+  async function accessOf(discordId: string, fresh: boolean, allowStale: boolean): Promise<Access> {
     const hit = roleCache.get(discordId);
     if (!fresh && hit && hit.until > Date.now()) return hit;
-    const [member, staff, managerRole, settings, mgmt, standing] = await Promise.all([
+    const loaded = await Promise.all([
       deps.discord.member(discordId),
       prisma.staffMember.findUnique({ where: { discordId }, select: { status: true } }),
       managerRoleId(),
       getSettings(),
       prisma.mgmtMember.findUnique({ where: { discordId }, select: { status: true } }),
       mgmtStanding(deps, discordId),
-    ]);
+    ]).catch((e: unknown) => {
+      // דיסקורד לא זמין: קריאה ממשיכה לפי התוצאה האחרונה. פעולה שמשנה משהו תמיד נכשלת
+      if (allowStale && hit && Date.now() - hit.until < ROLE_STALE_MS) return null;
+      throw e;
+    });
+    if (!loaded) return hit!;
+    const [member, staff, managerRole, settings, mgmt, standing] = loaded;
     const owner = isOwner(discordId);
     const perms = permsFor(member?.roles ?? null, owner, settings.permissions, managerRole);
     const isStaff = !!member && !!staff && staff.status !== "REMOVED";
@@ -175,6 +215,7 @@ export function createApp(deps: Deps) {
     // חבר הנהלה או מנהל קהילה שאינו בצוות ואין לו הרשאת צפייה: מקבל גישה לאזור האישי (ולעמוד ההנהלה אם מורשה)
     const role: WebRole = owner || (member && perms.has("view")) ? "manager" : isStaff ? "staff" : "none";
     const access = { role, perms, owner, staff: isStaff, mgmtMember, mgmtAdmin };
+    if (roleCache.size > 5_000) roleCache.clear();
     roleCache.set(discordId, { ...access, until: Date.now() + ROLE_CACHE_MS });
     return access;
   }
@@ -186,7 +227,8 @@ export function createApp(deps: Deps) {
     c.set("user", user);
     // טעינת דף (/api/me) או פעולה שמשנה משהו: תמיד בדיקה טרייה מול דיסקורד
     const fresh = c.req.path === "/api/me" || c.req.method !== "GET";
-    const access = await accessOf(user.discordId, fresh);
+    const reading = c.req.method === "GET" || c.req.method === "HEAD";
+    const access = await accessOf(user.discordId, fresh, reading);
     // הנהלה (מעל הצוות): בכל האתרים, אלא אם MGMT_SITES מגביל (ראו mgmtSiteEnabled)
     const mgmtOn = mgmtSiteEnabled(c.req.header("x-ng-site"));
     const mgmtMember = mgmtOn && access.mgmtMember;

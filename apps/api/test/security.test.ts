@@ -116,6 +116,82 @@ describe("rate limits", () => {
   });
 });
 
+describe("hardening", () => {
+  it("security headers on every answer, and a request id", async () => {
+    const res = await app.request("/api/health");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("strict-transport-security")).toContain("max-age");
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("a Discord outage: reads continue from the last result, writes fail closed", async () => {
+    const cookie = await as(U.manager);
+    expect((await app.request("/api/admin/staff", { headers: { cookie } })).status).toBe(200);
+    vi.mocked(discord.member).mockRejectedValue(new Error("Discord down"));
+    try {
+      expect((await app.request("/api/me", { headers: { cookie } })).status).toBe(200);
+      expect((await post(app, "/admin/staff", { discordId: U.target, rankKey: "helper" }, cookie)).status).toBe(500);
+      // מי שאין לו תוצאה קודמת לא מקבל גישה
+      expect((await app.request("/api/me", { headers: { cookie: await as(U.target) } })).status).toBe(500);
+    } finally {
+      vi.mocked(discord.member).mockImplementation(async (u: string) => (u in inGuild ? { roles: inGuild[u]!, displayName: "name" } : null));
+    }
+    expect(await prisma.staffMember.count()).toBe(0);
+  });
+
+  it("logout everywhere needs a session, and closes all of them", async () => {
+    const [a, b] = [await as(U.member), await as(U.member)];
+    expect((await post(app, "/auth/logout-all", {}, "")).status).toBe(401);
+    const res = await post(app, "/auth/logout-all", {}, a);
+    expect(await res.json()).toMatchObject({ closed: 2 });
+    expect((await app.request("/api/me", { headers: { cookie: b } })).status).toBe(401);
+  });
+
+  it("logins are recorded for investigation, and stay out of the general log", async () => {
+    loginAs = U.member;
+    await loginFlow(app);
+    loginAs = U.stranger;
+    await loginFlow(app);
+    expect((await prisma.auditLog.findMany({ orderBy: { createdAt: "asc" } })).map((a) => a.action)).toEqual(["auth.login", "auth.denied"]);
+    const log = await (await app.request("/api/admin/log", { headers: { cookie: await as(U.owner) } })).json() as { rows: unknown[] };
+    expect(log.rows).toHaveLength(0);
+  });
+
+  it("a manager with a delegated settings permission cannot point the bot at a higher role or an unknown channel", async () => {
+    const owner = await as(U.owner);
+    const patch = (cookie: string, data: unknown) => app.request("/api/admin/config/settings", {
+      method: "PATCH", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify(data),
+    });
+    const put = await app.request("/api/admin/permissions", {
+      method: "PUT", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie: owner },
+      body: JSON.stringify({ matrix: { settings: [MGR], view: [MGR] } }),
+    });
+    expect(put.status).toBe(200);
+    const manager = await as(U.manager);
+    expect((await patch(manager, { staffBaseRoleIds: [ADMIN_ROLE] })).status).toBe(403);
+    expect((await patch(manager, { staffBaseRoleIds: [MGR] })).status).toBe(403);
+    expect((await patch(manager, { activityChannelId: "900000000000000099" })).status).toBe(400);
+    expect((await patch(manager, { staffBaseRoleIds: [HELPER_ROLE] })).status).toBe(200);
+    expect((await patch(owner, { staffBaseRoleIds: [ADMIN_ROLE] })).status).toBe(200);
+  });
+
+  it("a bad id on the management routes never reaches Discord", async () => {
+    const cookie = await as(U.owner);
+    vi.mocked(discord.member).mockClear();
+    const res = await app.request(`/api/mgmt/members/${encodeURIComponent("../../users/@me")}`, { headers: { cookie } });
+    expect(res.status).toBe(400);
+    expect(vi.mocked(discord.member).mock.calls.every(([u]) => /^\d+$/.test(u))).toBe(true);
+  });
+
+  it("activity import accepts only links to this server", async () => {
+    const a = createApp({ config: { ...config, guildId: "900000000000000050" }, discord, limits: roomy });
+    const owner = await as(U.owner);
+    const link = (g: string) => ({ link: `https://discord.com/channels/${g}/900000000000000051/900000000000000052` });
+    expect((await post(a, "/admin/activity/import", link("900000000000000999"), owner)).status).toBe(400);
+    expect((await post(a, "/admin/activity/import", link("900000000000000050"), owner)).status).toBe(202);
+  });
+});
+
 describe("readiness for outside monitoring", () => {
   it("ok only while the bot holds a valid lease; says nothing else", async () => {
     const check = async () => { const r = await app.request("/api/ready"); return [r.status, await r.json()]; };

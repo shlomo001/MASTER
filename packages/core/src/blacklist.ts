@@ -42,6 +42,7 @@ export async function addToBlacklist(
 export async function liftBlacklist(actor: Actor, discordId: string, why?: string, level?: RoleLevel) {
   const cur = await activeBlacklist(discordId);
   if (!cur) throw new NgError(`<@${discordId}> לא ברשימה השחורה`, "NOT_FOUND");
+  if (actor.id === discordId && !level?.owner) throw new NgError("אי אפשר להסיר את עצמך מהרשימה השחורה", "FORBIDDEN");
   assertCanPassLock(cur, level, `החסימה #${cur.number}`);
   const updated = await prisma.blacklist.update({
     where: { id: cur.id },

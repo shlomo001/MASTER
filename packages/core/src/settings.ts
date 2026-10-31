@@ -98,13 +98,14 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = deepMerge(await getSettings(), patch);
-  await prisma.setting.upsert({
-    where: { key: KEY },
-    create: { key: KEY, value: next as object },
-    update: { value: next as object },
+  // נעילת השורה: שני מנהלים ששומרים במקביל לא דורסים זה את זה
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`INSERT INTO "Setting" ("key", "value") VALUES (${KEY}, '{}'::jsonb) ON CONFLICT ("key") DO NOTHING`;
+    const [row] = await tx.$queryRaw<{ value: Partial<Settings> }[]>`SELECT "value" FROM "Setting" WHERE "key" = ${KEY} FOR UPDATE`;
+    const next = deepMerge(deepMerge(DEFAULT_SETTINGS, row?.value ?? {}), patch);
+    await tx.setting.update({ where: { key: KEY }, data: { value: next as object } });
+    return next;
   });
-  return next;
 }
 
 function deepMerge<T>(base: T, patch: unknown): T {

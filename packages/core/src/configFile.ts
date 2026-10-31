@@ -1,5 +1,6 @@
 import { prisma } from "@ng/db";
 import { z } from "zod";
+import { audit } from "./audit.js";
 import { getSettings, updateSettings, type Settings } from "./settings.js";
 import { NgError } from "./types.js";
 
@@ -49,5 +50,6 @@ export async function importConfig(cfg: ServerConfig) {
   const { ranks, settings } = parsed.data;
   await prisma.$transaction(ranks.map((r) => prisma.rankConfig.upsert({ where: { key: r.key }, create: r, update: r })));
   await updateSettings(settings as Partial<Settings>);
+  await audit({ id: "cli", source: "IMPORT" }, "config.import", undefined, { ranks: ranks.length, settings: Object.keys(settings) });
   return { ranks: ranks.length };
 }
