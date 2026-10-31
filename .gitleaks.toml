@@ -1,0 +1,8 @@
+# סריקת סודות ב-CI. חריג רק לממצא שנבדק, עם הסבר, ולא לקובץ שלם.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "מזהה דיסקורד מומצא בבדיקה, לא סוד"
+paths = ['''packages/core/test/holds\.test\.ts''']
+commits = ["4dde5b3"]

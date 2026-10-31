@@ -1,0 +1,22 @@
+# עדכוני תלויות פעם בשבוע, מקובצים כדי לחסוך PRים ודקות CI. עדכוני אבטחה מגיעים בנפרד ומיד.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly, day: sunday }
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly, day: sunday }
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly, day: sunday }
+    groups:
+      actions:
+        patterns: ["*"]

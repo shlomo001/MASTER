@@ -12,5 +12,13 @@ export default defineConfig({
     fileParallelism: false,
     globalSetup: ["./vitest.setup.ts"],
     env: { DATABASE_URL: testUrl },
+    coverage: {
+      provider: "v8",
+      include: ["apps/*/src/**", "packages/*/src/**"],
+      exclude: ["**/scripts/**"],
+      reporter: ["text-summary"],
+      // הרף הוא הרמה הנוכחית (מעוגלת למטה). מעלים אותו כשהכיסוי עולה, ולא מורידים
+      thresholds: { lines: 46, statements: 46, functions: 71, branches: 79 },
+    },
   },
 });
