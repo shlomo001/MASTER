@@ -33,6 +33,12 @@ installDryRunGuard(client.rest as unknown as Parameters<typeof installDryRunGuar
 const gw = createGateway(client);
 initErrorReporting(client);
 process.on("unhandledRejection", (e) => void reportError("שגיאה לא מטופלת", e));
+// מצב לא ידוע: מדווחים ונופלים, ו-restart: unless-stopped מעלה מחדש. הנעילה מתפנה כשתפוג
+process.on("uncaughtException", (e) => {
+  console.error("uncaught exception:", e);
+  void reportError("קריסה (uncaughtException)", e).finally(() => process.exit(1));
+  setTimeout(() => process.exit(1), 3_000).unref();
+});
 
 client.once(Events.ClientReady, async (c) => {
   console.log(`Logged in as ${c.user.tag} (dry-run: ${env.dryRun()})`);

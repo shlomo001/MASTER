@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ng/db";
-import { addStaff, createSession, seedRanks } from "@ng/core";
+import { acquireLease, addStaff, createSession, seedRanks } from "@ng/core";
 import { createApp } from "../src/app.js";
 import type { DiscordApi } from "../src/discord.js";
 import { limiter, type Limits } from "../src/rateLimit.js";
@@ -113,6 +113,17 @@ describe("rate limits", () => {
     expect(check("k")).toBe(1);
     t = 1000;
     expect(check("k")).toBe(0);
+  });
+});
+
+describe("readiness for outside monitoring", () => {
+  it("ok only while the bot holds a valid lease; says nothing else", async () => {
+    const check = async () => { const r = await app.request("/api/ready"); return [r.status, await r.json()]; };
+    expect(await check()).toEqual([503, { ok: false }]);
+    await acquireLease("bot", 60_000);
+    expect(await check()).toEqual([200, { ok: true }]);
+    await prisma.setting.update({ where: { key: "instanceLease" }, data: { value: { holder: "bot", expiresAt: new Date(Date.now() - 1000).toISOString() } } });
+    expect(await check()).toEqual([503, { ok: false }]);
   });
 });
 

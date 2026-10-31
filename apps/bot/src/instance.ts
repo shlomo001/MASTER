@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { acquireLease, leaseHolder, releaseLease } from "@ng/core";
 
@@ -7,6 +8,8 @@ const TTL_MS = 60_000;
 const RENEW_MS = 20_000;
 const RETRY_MS = 15_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** קובץ דופק לבדיקת התקינות של הקונטיינר: מתעדכן בכל חידוש נעילה מוצלח */
+const heartbeat = () => writeFile("/tmp/heartbeat", "").catch(() => undefined);
 
 /**
  * מחכה עד שאין בוט אחר שרץ, ואז מחזיק את הנעילה כל עוד התהליך חי.
@@ -23,11 +26,12 @@ export async function holdInstanceLease() {
     await sleep(RETRY_MS);
   }
   console.log(`[instance] running as "${HOLDER}"`);
+  await heartbeat();
 
   setInterval(() => {
     acquireLease(HOLDER, TTL_MS)
       .then((ok) => {
-        if (ok) return;
+        if (ok) return heartbeat();
         // מופע אחר תפס את הנעילה (התהליך הזה נתקע יותר מדקה): יוצאים כדי לא לפעול פעמיים
         console.error("[instance] lost the lease to another instance, exiting");
         process.exit(1);

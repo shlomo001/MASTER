@@ -5,7 +5,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z, ZodError } from "zod";
 import { prisma } from "@ng/db";
 import {
-  cancelLeaveRequest, createSession, deleteSession, enqueue, getSession, leaveRange, managerRoleId, myProfile, NgError,
+  cancelLeaveRequest, createSession, deleteSession, enqueue, getSession, leaseHolder, leaveRange, managerRoleId, myProfile, NgError,
   getSettings, permsFor, queueGateway, requestLeave, SESSION_TTL_MS, type DiscordGateway, type PermKey, type WebRole,
 } from "@ng/core";
 import { requiredPerm } from "./routePerms.js";
@@ -76,7 +76,13 @@ export function createApp(deps: Deps) {
     await next();
   });
 
+  // התהליך חי (לבדיקת הקונטיינר)
   app.get("/health", (c) => c.json({ ok: true }));
+  // המערכת עובדת: המסד עונה והבוט מחזיק נעילה בתוקף. לניטור מבחוץ, ולכן בלי פרטים
+  app.get("/ready", async (c) => {
+    const ok = await leaseHolder().then((l) => !!l && new Date(l.expiresAt) > new Date()).catch(() => false);
+    return c.json({ ok }, ok ? 200 : 503);
+  });
 
   // הגבלת קצב: כל בקשה של מחובר יכולה לעלות קריאות לדיסקורד עם הטוקן של הבוט
   const limits = deps.limits ?? DEFAULT_LIMITS;
