@@ -180,6 +180,9 @@ do_set_env() {
     key="${line%%=*}"; value="${line#*=}"
     echo "$key" | grep -Eqx "$allowed" || die "not allowed: $key"
     case "$value" in *$'\r'*|*"'"*|*'"'*|*'`'*|*'$'*) die "invalid value for $key" ;; esac
+    if [ "$key" = ALERT_WEBHOOK_URL ]; then
+      case "$value" in https://discord.com/api/webhooks/*) ;; *) die "ALERT_WEBHOOK_URL must be an https Discord webhook" ;; esac
+    fi
     grep -v "^$key=" "$file" > "$file.tmp" || true
     echo "$key=$value" >> "$file.tmp"
     mv "$file.tmp" "$file"

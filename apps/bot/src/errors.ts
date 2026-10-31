@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { EmbedBuilder, type Client } from "discord.js";
 import { getSettings } from "@ng/core";
 import { decorate, withBrandFiles } from "./brand.js";
@@ -11,13 +12,17 @@ export function initErrorReporting(c: Client) {
   client = c;
 }
 
+/** שגיאה של דיסקורד כוללת את כתובת הקריאה, ובכתובת של webhook או של תשובה לפקודה יש טוקן. הוא לא נכנס ללוג */
+export const redactTokens = (s: string) =>
+  s.replace(/(\/(?:webhooks|interactions)\/\d+\/)[^/\s'"`?]+/g, "$1***");
+
 /**
  * מדווח שגיאה לקונסול ולערוץ השגיאות.
  * context: איפה זה קרה (למשל "/staff add · @user"). אותה שגיאה נשלחת לערוץ לכל היותר פעם בדקה.
  */
 export async function reportError(context: string, err: unknown): Promise<void> {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`[error] ${context}:`, err);
+  const message = redactTokens(err instanceof Error ? err.message : String(err));
+  console.error(`[error] ${context}: ${redactTokens(inspect(err))}`);
   const key = `${context}|${message}`;
   const now = Date.now();
   if ((lastSent.get(key) ?? 0) > now - DEDUPE_MS) return;
@@ -34,10 +39,10 @@ export async function reportError(context: string, err: unknown): Promise<void> 
       .setTitle("❗ שגיאה")
       .addFields({ name: "איפה", value: context.slice(0, 1024) }, { name: "מה", value: `\`\`\`${message.slice(0, 1000)}\`\`\`` })
       .setTimestamp(new Date());
-    const stack = err instanceof Error && err.stack ? err.stack.split("\n").slice(1, 4).join("\n") : "";
+    const stack = err instanceof Error && err.stack ? redactTokens(err.stack.split("\n").slice(1, 4).join("\n")) : "";
     if (stack) embed.addFields({ name: "מקור", value: `\`\`\`${stack.slice(0, 1000)}\`\`\`` });
     await ch.send(withBrandFiles({ embeds: [decorate(embed)], allowedMentions: { parse: [] } }));
   } catch (e) {
-    console.error("[error] could not post to errors channel:", e);
+    console.error(`[error] could not post to errors channel: ${redactTokens(inspect(e))}`);
   }
 }
