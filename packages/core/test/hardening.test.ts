@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ng/db";
 import {
   addLeave, addStaff, addToBlacklist, createSession, decideLeaveRequest, deleteUserSessions, enqueue, getSession, getSettings, leaveRange, liftBlacklist,
-  pruneOldRecords, removeStaff, requestLeave, seedRanks, SESSION_IDLE_MS, updateSettings, type Actor,
+  removeStaff, requestLeave, seedRanks, SESSION_IDLE_MS, updateSettings, type Actor,
 } from "../src/index.js";
 
 /** תיקוני אבטחה ואמינות: מה שאסור שיקרה, וטרנזקציות שמחזירות הכול אחורה. */
@@ -99,26 +99,5 @@ describe("all or nothing", () => {
       updateSettings({ promoActiveWeeks: 3 }),
     ]);
     expect(await getSettings()).toMatchObject({ alertWeightThreshold: 7, expiryReminderDays: 9, promoActiveWeeks: 3 });
-  });
-});
-
-describe("retention", () => {
-  it("removes only what is old enough", async () => {
-    const old = (days: number) => new Date(Date.now() - days * DAY);
-    await prisma.pendingAction.createMany({ data: [
-      { kind: "dm", payload: {}, done: true, createdAt: old(31) },
-      { kind: "dm", payload: {}, done: true, createdAt: old(5) },
-      { kind: "dm", payload: {}, done: false, attempts: 8, createdAt: old(31) },
-    ] });
-    await prisma.auditLog.createMany({ data: [
-      { actor: "a", source: "WEB", action: "staff.add", createdAt: old(731) },
-      { actor: "a", source: "WEB", action: "staff.add", createdAt: old(400) },
-      { actor: "a", source: "WEB", action: "auth.login", createdAt: old(91) },
-      { actor: "a", source: "WEB", action: "auth.login", createdAt: old(5) },
-    ] });
-    const r = await pruneOldRecords();
-    expect(r).toMatchObject({ queue: 1, logs: 1, auth: 1 });
-    expect(await prisma.pendingAction.count()).toBe(2);
-    expect(await prisma.auditLog.count()).toBe(2);
   });
 });

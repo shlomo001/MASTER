@@ -44,7 +44,7 @@ INSTANCE_NAME=server
 `deploy/server/split-env.sh` מפצל אותו לקובץ לכל שירות (`.env.postgres`, `.env.migrate`, `.env.bot`, `.env.api`), כך שכל שירות מקבל רק את הסודות שלו. מריצים אותו אחרי כל שינוי, ראו [החלפת סודות](../docs/runbooks/secrets.md).
 
 ## גיבויים
-`deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 14 ימים ב-`~/backups/newgamers-*.dump`. כישלון או דיסק מלא שולחים התראה (`ALERT_WEBHOOK_URL`). `deploy/restore-drill.sh` בודק פעם בשבוע שהגיבוי באמת משתחזר.
+`deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 90 ימים ב-`~/backups/newgamers-*.dump`. כישלון או דיסק מלא שולחים התראה (`ALERT_WEBHOOK_URL`). `deploy/restore-drill.sh` בודק פעם בשבוע שהגיבוי באמת משתחזר.
 
 ## האתר (ניהול צוות)
 - **הדפים:** ב-Netlify, בכתובת `https://staff.new-gamers.co.il` (רשומת CNAME `staff` ← `ng-staff-manager.netlify.app` אצל mynames.co.il; הכתובת `ng-staff-manager.netlify.app` מפנה אליה). נבנים מהמאגר לפי `netlify.toml`: `main` הוא האתר הראשי ו-`dev` כתובת בדיקה (`dev--ng-staff-manager.netlify.app`).

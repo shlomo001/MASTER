@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# גיבוי יומי של מסד הבוט, נשמרים 14 ימים אחרונים. כישלון או דיסק מלא: התראה (deploy/alert.sh).
+# גיבוי יומי של מסד הבוט, נשמרים 90 ימים אחרונים. כישלון או דיסק מלא: התראה (deploy/alert.sh).
 # בשרת (משתמש deploy):  crontab -e  ←  25 4 * * * $HOME/newgamers-staff/deploy/backup.sh >> $HOME/backups/backup.log 2>&1
 # שחזור: docs/runbooks/restore.md
 set -euo pipefail
@@ -23,7 +23,7 @@ docker compose -f deploy/docker-compose.yml exec -T postgres sh -c 'pg_dump -U "
 # קובץ ריק או קטן מאוד הוא לא גיבוי
 [ "$(wc -c < "$TARGET")" -gt 1024 ]
 
-find "$BACKUP_DIR" -name 'newgamers-*.dump' -mtime +14 -delete
+find "$BACKUP_DIR" -name 'newgamers-*.dump' -mtime +90 -delete
 echo "Backup written: $TARGET"
 
 trap - ERR

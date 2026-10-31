@@ -65,7 +65,7 @@
 
 ## A09: Security Logging and Alerting Failures
 - **יומן פעולות:** כל שינוי נרשם ב-`AuditLog` ונשלח לערוצי הלוג.
-- **אירועי התחברות:** `auth.login`, `auth.denied`, `auth.logout_all`. נשמרים 90 יום.
+- **אירועי התחברות:** `auth.login`, `auth.denied`, `auth.logout_all`.
 - **לוגים מובנים:** JSON לכל בקשה, ודחיות כ-`security.denied` (`apps/api/src/log.ts`). בלי טוקנים ובלי query.
 - **התראות:** webhook שלא תלוי בבוט (`deploy/alert.sh`), וניטור חיצוני על `/api/ready`.
 - **מגבלה:** הלוגים נשמרים רק ב-Docker בשרת, ואין התראה אוטומטית על גל של דחיות.

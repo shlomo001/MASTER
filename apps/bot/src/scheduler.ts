@@ -2,7 +2,7 @@ import cron from "node-cron";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, wasNotified, pruneOldRecords, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -30,11 +30,6 @@ export function startScheduler(gw: DiscordGateway) {
   cron.schedule("30 * * * *", () => run("streaks", () => alertActivityStreaks(gw)), TZ);
   // בדיקה שעתית אם הגיע זמן הדוח השבועי
   cron.schedule("5 * * * *", () => run("weekly", () => sendWeeklyReportIfDue(gw)), TZ);
-  // יומי: ניקוי שורות ישנות
-  cron.schedule("40 3 * * *", () => run("prune", async () => {
-    const r = await pruneOldRecords();
-    if (r.queue + r.logs + r.auth + r.notifications) console.log("[cron] pruned", r);
-  }), TZ);
 }
 
 /**

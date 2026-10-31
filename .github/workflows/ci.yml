@@ -49,6 +49,8 @@ jobs:
       - name: Tests (includes the migrations drift check)
         run: pnpm test:coverage
       - run: pnpm --filter @ng/web build
+      - name: Migrations do not delete data
+        run: node scripts/check-migrations.mjs
       - name: Dependency vulnerabilities
         run: pnpm audit:check
 
