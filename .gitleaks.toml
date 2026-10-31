@@ -6,3 +6,8 @@ useDefault = true
 description = "מזהה דיסקורד מומצא בבדיקה, לא סוד"
 paths = ['''packages/core/test/holds\.test\.ts''']
 commits = ["4dde5b3"]
+
+[[allowlists]]
+description = "טוקן מומצא בבדיקת הסתרת הטוקנים בלוג, לא סוד. הוחלף בקומיט הבא"
+paths = ['''apps/bot/test/errors\.test\.ts''']
+commits = ["c96a465"]

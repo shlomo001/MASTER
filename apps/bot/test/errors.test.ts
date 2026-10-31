@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactTokens, reportError } from "../src/errors.js";
 
 /** טוקן של webhook לא נכנס ללוג, גם כשדיסקורד מחזיר שגיאה עם כתובת הקריאה. */
-const TOKEN = "aB3_dE-fGhIjKlMnOpQrStUvWxYz0123456789";
+const TOKEN = "x".repeat(40);
 const URL = `https://discord.com/api/v10/webhooks/123456789012345678/${TOKEN}`;
 
 afterEach(() => { vi.restoreAllMocks(); });
