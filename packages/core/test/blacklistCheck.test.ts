@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ng/db";
 import { addStaff, addToBlacklist, blacklistCheck, liftBlacklist, seedRanks, type Actor } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "WEB" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const DAY = 86_400_000;
 const ID = "100000000000000001";
 

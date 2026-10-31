@@ -1,0 +1,135 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@ng/db";
+import { addStaff, createSession, seedRanks } from "@ng/core";
+import { createApp } from "../src/app.js";
+import type { DiscordApi } from "../src/discord.js";
+import { limiter, type Limits } from "../src/rateLimit.js";
+
+/** כניסה רק לחברי השרת, הגבלת קצב, ועקיפת דרגות דרך האתר */
+const ORIGIN = "https://ng-staff-manager.netlify.app";
+const MGR = "900000000000000001";
+const ADMIN_ROLE = "900000000000000002";
+const HELPER_ROLE = "900000000000000003";
+const U = { owner: "100000000000000001", manager: "100000000000000002", member: "100000000000000003", stranger: "100000000000000004", target: "100000000000000005" };
+const inGuild: Record<string, string[]> = { [U.owner]: [], [U.manager]: [MGR], [U.member]: [], [U.target]: [] };
+
+let loginAs = U.member;
+const discord: DiscordApi = {
+  login: vi.fn(async () => ({ id: loginAs, name: "x", avatar: null })),
+  member: vi.fn(async (u: string) => (u in inGuild ? { roles: inGuild[u]!, displayName: "name" } : null)),
+  user: vi.fn(async (u: string) => ({ id: u, name: "x" })),
+  roles: vi.fn(async () => [
+    { id: HELPER_ROLE, name: "Helper", position: 2, managed: false },
+    { id: MGR, name: "Manager", position: 5, managed: false },
+    { id: ADMIN_ROLE, name: "Admin", position: 8, managed: false },
+  ]),
+  channels: vi.fn(async () => []),
+};
+const config = { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] };
+const roomy: Limits = { auth: { max: 1000, windowMs: 60_000 }, session: { max: 1000, windowMs: 60_000 }, write: { max: 1000, windowMs: 60_000 } };
+const app = createApp({ config, discord, limits: roomy });
+process.env.MANAGER_ROLE_ID = MGR;
+
+const as = async (who: string) => `ng_session=${await createSession({ discordId: who, name: "x", avatar: null })}`;
+const post = (a: typeof app, path: string, data: unknown, cookie: string) => a.request(`/api${path}`, {
+  method: "POST", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify(data),
+});
+
+async function loginFlow(a: typeof app) {
+  const start = await a.request("/api/auth/login");
+  const state = new URL(start.headers.get("location")!).searchParams.get("state");
+  return a.request(`/api/auth/callback?code=c&state=${state}`, { headers: { cookie: start.headers.get("set-cookie")!.split(";")[0]! } });
+}
+
+async function reset() {
+  for (const t of ["pendingAction", "webSession", "auditLog", "staffMember", "setting"] as const) {
+    await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
+  }
+  await seedRanks();
+}
+beforeEach(async () => {
+  await reset();
+  await prisma.rankConfig.update({ where: { key: "helper" }, data: { roleId: HELPER_ROLE } });
+  await prisma.rankConfig.update({ where: { key: "senior_admin" }, data: { roleId: ADMIN_ROLE } });
+});
+afterAll(async () => { await reset(); await prisma.$disconnect(); });
+
+describe("login", () => {
+  it("someone outside the Discord server gets no session", async () => {
+    loginAs = U.stranger;
+    const res = await loginFlow(app);
+    expect(res.headers.get("location")).toContain("login=denied");
+    expect(res.headers.get("set-cookie") ?? "").not.toContain("ng_session=");
+    expect(await prisma.webSession.count()).toBe(0);
+  });
+
+  it("a member of the server gets a session, and so does an owner outside it", async () => {
+    loginAs = U.member;
+    expect((await loginFlow(app)).headers.get("set-cookie")).toContain("ng_session=");
+    delete inGuild[U.owner];
+    loginAs = U.owner;
+    expect((await loginFlow(app)).headers.get("set-cookie")).toContain("ng_session=");
+    inGuild[U.owner] = [];
+  });
+});
+
+describe("rate limits", () => {
+  const tight = (over: Partial<Limits>) => createApp({ config, discord, limits: { ...roomy, ...over } });
+
+  it("login attempts are limited per address, with Retry-After", async () => {
+    const a = tight({ auth: { max: 2, windowMs: 60_000 } });
+    const hit = (ip: string) => a.request("/api/auth/login", { headers: { "x-nf-client-connection-ip": ip } });
+    expect((await hit("1.1.1.1")).status).toBe(302);
+    expect((await hit("1.1.1.1")).status).toBe(302);
+    const blocked = await hit("1.1.1.1");
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await hit("2.2.2.2")).status).toBe(302);
+  });
+
+  it("requests are limited per session, and a blocked request costs no Discord call", async () => {
+    const a = tight({ session: { max: 1, windowMs: 60_000 } });
+    const cookie = await as(U.member);
+    expect((await a.request("/api/me", { headers: { cookie } })).status).toBe(200);
+    vi.mocked(discord.member).mockClear();
+    expect((await a.request("/api/me", { headers: { cookie } })).status).toBe(429);
+    expect(discord.member).not.toHaveBeenCalled();
+    expect((await a.request("/api/me", { headers: { cookie: await as(U.target) } })).status).toBe(200);
+  });
+
+  it("writes have their own lower limit; health is not limited", async () => {
+    const a = tight({ write: { max: 1, windowMs: 60_000 }, session: { max: 1, windowMs: 60_000 } });
+    const cookie = await as(U.manager);
+    const write = () => post(a, "/admin/staff", {}, cookie);
+    expect((await write()).status).not.toBe(429);
+    expect((await write()).status).toBe(429);
+    for (let i = 0; i < 5; i++) expect((await a.request("/api/health")).status).toBe(200);
+  });
+
+  it("the window resets", () => {
+    let t = 0;
+    const check = limiter({ max: 1, windowMs: 1000 }, () => t);
+    expect(check("k")).toBe(0);
+    expect(check("k")).toBe(1);
+    t = 1000;
+    expect(check("k")).toBe(0);
+  });
+});
+
+describe("rank hierarchy through the website", () => {
+  it("a manager cannot add themselves or give a rank at or above their top role; the owner can", async () => {
+    const manager = await as(U.manager);
+    expect((await post(app, "/admin/staff", { discordId: U.manager, rankKey: "helper" }, manager)).status).toBe(403);
+    expect((await post(app, "/admin/staff", { discordId: U.target, rankKey: "senior_admin" }, manager)).status).toBe(403);
+    expect(await prisma.staffMember.count()).toBe(0);
+    expect((await post(app, "/admin/staff", { discordId: U.target, rankKey: "helper" }, manager)).status).toBe(201);
+    const promote = { rankKey: "senior_admin", confirmInactive: true };
+    expect((await post(app, `/admin/staff/${U.target}/rank`, promote, manager)).status).toBe(403);
+    expect((await post(app, `/admin/staff/${U.target}/rank`, promote, await as(U.owner))).status).toBe(200);
+  });
+
+  it("a member's old record does not let them act from outside the staff", async () => {
+    await addStaff({ id: "system", source: "SYSTEM" }, { discordId: U.target, niceName: "t", rankKey: "helper" });
+    expect((await post(app, `/admin/staff/${U.target}/rank`, { rankKey: "senior_admin" }, await as(U.member))).status).toBe(403);
+  });
+});

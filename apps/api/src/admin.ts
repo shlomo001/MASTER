@@ -60,14 +60,14 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const b = await body(c, z.object({ discordId, rankKey: z.string().min(1) }));
     const member = await deps.discord.member(b.discordId);
     if (!member) throw new NgError("המשתמש לא נמצא בשרת הדיסקורד", "NOT_FOUND");
-    const { member: m } = await addStaff(c.get("actor"), { discordId: b.discordId, niceName: extractNiceName(member.displayName), rankKey: b.rankKey }, gw);
+    const { member: m } = await addStaff(c.get("actor"), { discordId: b.discordId, niceName: extractNiceName(member.displayName), rankKey: b.rankKey }, gw, { level: await roleLevel(c) });
     return c.json({ discordId: m.discordId, niceName: m.niceName }, 201);
   });
 
   app.post("/admin/staff/:id/rank", async (c) => {
     const b = await body(c, z.object({ rankKey: z.string().min(1), confirmInactive: z.boolean().optional() }));
     const id = c.req.param("id");
-    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive });
+    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive, level: await roleLevel(c) });
     await notifyRankChange(gw, id, r.from.displayName, r.rank.displayName);
     return c.json({ rankName: r.rank.displayName });
   });

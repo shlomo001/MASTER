@@ -1,6 +1,7 @@
 import { prisma, type Activity, type StaffMember } from "@ng/db";
 import { audit } from "./audit.js";
-import { assertCanActOn } from "./permissions.js";
+import { assertCanActOn, assertCanGrantRank } from "./permissions.js";
+import type { RoleLevel } from "./lock.js";
 import { assertNotBlacklisted } from "./blacklist.js";
 import { activeRankHold } from "./rankHold.js";
 import { promotionActivityCheck, type PromoActivityCheck } from "./activity.js";
@@ -37,8 +38,9 @@ async function requireStaff(discordId: string) {
   return s;
 }
 
-export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordGateway) {
-  await requireRank(input.rankKey);
+export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordGateway, opts: { level?: RoleLevel } = {}) {
+  const rank = await requireRank(input.rankKey);
+  await assertCanGrantRank(actor, rank, input.discordId, opts.level);
   // כל דרך כניסה לצוות (פקודה, ייבוא, רול, אתר) עוברת כאן
   await assertNotBlacklisted(input.discordId);
   const existing = await prisma.staffMember.findUnique({ where: { discordId: input.discordId } });
@@ -75,6 +77,8 @@ export async function setRank(
     skipPermission?: boolean; at?: Date;
     /** קידום של מי שלא היה פעיל בשבועות האחרונים: בלי אישור נזרקת שגיאת NEEDS_CONFIRM */
     confirmInactive?: boolean;
+    /** הגובה של המבצע לפי הרולים בדיסקורד */
+    level?: RoleLevel;
   } = {},
 ) {
   const at = opts.at ?? new Date();
@@ -87,6 +91,7 @@ export async function setRank(
   }
   if (!opts.skipPermission) {
     await assertCanActOn(actor, discordId);
+    await assertCanGrantRank(actor, rank, discordId, opts.level);
   }
   // קידום של מי שלא היה פעיל: לא נחסם, אבל דורש אישור מפורש של מי שמקדם
   let inactive: PromoActivityCheck | null = null;

@@ -6,7 +6,7 @@ import {
   noticeText, seedRanks, setActivity, setBlacklistLock, setRank, setRankHoldLock, type Actor, type DiscordGateway, type Notice,
 } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "DISCORD" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const DAY = 86_400_000;
 const gw = (): DiscordGateway & { dms: string[] } => {
   const dms: string[] = [];

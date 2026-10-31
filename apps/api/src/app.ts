@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z, ZodError } from "zod";
@@ -14,12 +14,15 @@ import { mgmtSiteEnabled, mgmtStanding, registerMgmt } from "./mgmt.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
+import { clientIp, DEFAULT_LIMITS, limiter, rateLimited, sessionKey, type Limits } from "./rateLimit.js";
 
 export interface Deps {
   config: Config;
   discord: DiscordApi;
   /** פעולות בדיסקורד. ברירת מחדל: התור שהבוט מבצע */
   gw?: DiscordGateway;
+  /** הגבלות קצב. ברירת מחדל: DEFAULT_LIMITS */
+  limits?: Limits;
 }
 
 const SESSION_COOKIE = "ng_session";
@@ -75,6 +78,18 @@ export function createApp(deps: Deps) {
 
   app.get("/health", (c) => c.json({ ok: true }));
 
+  // הגבלת קצב: כל בקשה של מחובר יכולה לעלות קריאות לדיסקורד עם הטוקן של הבוט
+  const limits = deps.limits ?? DEFAULT_LIMITS;
+  const sessionOf = (c: Context<Env>) => {
+    const token = getCookie(c, SESSION_COOKIE);
+    return token ? sessionKey(token) : null;
+  };
+  const readLimited = rateLimited(limiter(limits.session), sessionOf);
+  const writeLimited = rateLimited(limiter(limits.write), sessionOf);
+  const perSession: MiddlewareHandler<Env> = (c, next) => (c.req.method === "GET" || c.req.method === "HEAD" ? readLimited : writeLimited)(c, next);
+  app.use("/auth/*", rateLimited(limiter(limits.auth), clientIp));
+  for (const path of ["/me/*", "/admin/*", "/mgmt/*"]) app.use(path, perSession);
+
   // ---------- התחברות עם דיסקורד ----------
 
   /**
@@ -111,6 +126,8 @@ export function createApp(deps: Deps) {
     const code = c.req.query("code");
     if (!state || state !== c.req.query("state") || !code) return c.redirect("/?login=failed");
     const u = await deps.discord.login(code, `${siteOrigin(c, site)}/api/auth/callback`);
+    // רק מי שבשרת הדיסקורד (או הבעלים) מקבל סשן: אחרת כל חשבון דיסקורד יכול לגרום לקריאות עם הטוקן של הבוט
+    if (!isOwner(u.id) && !(await deps.discord.member(u.id))) return c.redirect("/?login=denied");
     const token = await createSession({ discordId: u.id, name: u.name, avatar: u.avatar });
     setCookie(c, SESSION_COOKIE, token, { ...cookie, maxAge: Math.floor(SESSION_TTL_MS / 1000) });
     return c.redirect(safePath(back.join("|")));

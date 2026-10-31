@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ng/db";
 import { addLeave, addStaff, evaluateActivity, missingMinimum, saveSnapshot, seedRanks, setNotSlot, type Actor } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "WEB" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const at = (d: string) => new Date(d);
 
 async function reset() {

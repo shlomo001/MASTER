@@ -5,7 +5,7 @@ import {
   queueGateway, requestLeave, resolveWebRole, seedRanks, setRank, staffProfile, type Actor,
 } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "WEB" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const DAY = 86_400_000;
 
 async function reset() {
@@ -32,7 +32,7 @@ describe("queue gateway: website actions are executed by the bot", () => {
 
   it("a core action from the website lands in the queue (warning → DM)", async () => {
     await addStaff(boss, { discordId: "u1", niceName: "A", rankKey: "helper" });
-    await giveWarning(boss, { discordId: "u1", reason: "בדיקה" }, queueGateway());
+    await giveWarning({ ...boss, source: "WEB" }, { discordId: "u1", reason: "בדיקה" }, queueGateway());
     const dm = await prisma.pendingAction.findFirst({ where: { kind: "dm" } });
     expect(dm?.payload).toMatchObject({ discordId: "u1", message: { tone: "warning" } });
     expect(await prisma.auditLog.findFirst({ where: { action: "warn.give" } })).toMatchObject({ source: "WEB" });

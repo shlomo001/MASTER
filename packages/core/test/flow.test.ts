@@ -7,7 +7,7 @@ import {
   noticeText, type Actor, type DiscordGateway, type Notice,
 } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "WEB" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const gw = (): DiscordGateway & { alerts: string[]; dms: string[] } => {
   const alerts: string[] = [];
   const dms: string[] = [];

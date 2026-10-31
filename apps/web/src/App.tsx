@@ -32,7 +32,9 @@ export function App() {
 }
 
 function Login({ error }: { error?: string }) {
-  const failed = new URLSearchParams(location.search).get("login") === "failed";
+  const login = new URLSearchParams(location.search).get("login");
+  const failed = login === "failed";
+  const denied = login === "denied";
   const back = encodeURIComponent(location.pathname === "/" ? "/" : location.pathname);
   return (
     <main className="login">
@@ -40,7 +42,7 @@ function Login({ error }: { error?: string }) {
         <img src="/brand.gif" alt="הלוגו של New Gamers" />
         <h1 className="login-title">ניהול צוות</h1>
         <p>כניסה לחברי הצוות וההנהלה של New Gamers. ההתחברות היא עם החשבון שלך בדיסקורד.</p>
-        {(error || failed) && <p className="error-text">{error ?? "ההתחברות לא הושלמה. נסה שוב."}</p>}
+        {(error || failed || denied) && <p className="error-text">{error ?? (denied ? "האתר זמין רק למי שנמצא בשרת הדיסקורד של New Gamers." : "ההתחברות לא הושלמה. נסה שוב.")}</p>}
         <a className="btn discord" href={`/api/auth/login?back=${back}&site=${encodeURIComponent(location.origin)}`}>כניסה עם דיסקורד</a>
       </div>
     </main>

@@ -3,7 +3,7 @@ import { prisma } from "@ng/db";
 import { addToBlacklist, liftBlacklist, seedRanks, type Actor } from "@ng/core";
 import { routeHolds } from "../src/holds.js";
 
-const boss: Actor = { id: "boss", source: "DISCORD" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const ID = "100000000000000011";
 const GONE = "100000000000000099";
 
