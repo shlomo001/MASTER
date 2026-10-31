@@ -11,10 +11,10 @@
     "dev-seed": "tsx src/scripts/dev-seed.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.17",
+    "@hono/node-server": "^2.1.5",
     "@ng/core": "workspace:*",
     "@ng/db": "workspace:*",
     "hono": "^4.13.13",
-    "zod": "^3.23.0"
+    "zod": "^4.6.7"
   }
 }

@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
-  "scripts": { "typecheck": "tsc -p . --noEmit" },
-  "dependencies": { "@ng/db": "workspace:*", "zod": "^3.23.0" }
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@ng/db": "workspace:*",
+    "zod": "^4.6.7"
+  }
 }

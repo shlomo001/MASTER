@@ -28,7 +28,7 @@ const rankSchema = z.object({
   minTickets: count.optional(),
   promoNote: z.string().max(200).nullable().optional(),
 });
-const fileSchema = z.object({ ranks: z.array(rankSchema), settings: z.record(z.unknown()) });
+const fileSchema = z.object({ ranks: z.array(rankSchema), settings: z.record(z.string(), z.unknown()) });
 
 export async function exportConfig(): Promise<ServerConfig> {
   const ranks = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });

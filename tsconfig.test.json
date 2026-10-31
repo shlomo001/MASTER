@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["apps/api/test", "apps/bot/test", "packages/core/test", "vitest.config.ts", "vitest.setup.ts"]
+}

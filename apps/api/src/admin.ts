@@ -347,7 +347,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   });
 
   app.put("/admin/permissions", async (c) => {
-    const b = await body(c, z.object({ matrix: z.record(z.enum(PERM_KEYS), z.array(snowflake).max(25)) }));
+    const b = await body(c, z.object({ matrix: z.partialRecord(z.enum(PERM_KEYS), z.array(snowflake).max(25)) }));
     await updateSettings({ permissions: b.matrix as PermMatrix });
     await audit(c.get("actor"), "config.permissions", undefined, b.matrix);
     return c.json({ ok: true });

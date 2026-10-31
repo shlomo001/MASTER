@@ -6,3 +6,8 @@ onlyBuiltDependencies:
   - "@prisma/engines"
   - prisma
   - esbuild
+# תיקוני אבטחה בתלויות עקיפות
+overrides:
+  undici: ">=6.29.1 <7"
+  deepmerge-ts: "^8.0.0"
+  uuid: "^11.1.1"

@@ -41,8 +41,8 @@ describe("exceptions channel", () => {
     await relayOnce(client);
     expect(sent.log).toHaveLength(2);
     expect(sent.exc).toHaveLength(2);
-    expect(sent.exc[0]!.content).toBe(`<@&${ROLE}>`);
-    expect(sent.exc[0]!.allowedMentions).toEqual({ roles: [ROLE] });
+    expect(sent.exc![0]!.content).toBe(`<@&${ROLE}>`);
+    expect(sent.exc![0]!.allowedMentions).toEqual({ roles: [ROLE] });
   });
 
   it("a regular action (warning) goes only to its log", async () => {
@@ -55,7 +55,7 @@ describe("exceptions channel", () => {
   it("early promotion: copy with the days in rank and the minimum", async () => {
     await audit(sys, "staff.setrank", "100000000000000001", { from: "helper", to: "moderator", early: { daysInRank: 5, minDays: 21 } });
     await relayOnce(client);
-    const fields = sent.exc[0]!.embeds[0]!.data.fields ?? [];
+    const fields = sent.exc![0]!.embeds[0]!.data.fields ?? [];
     expect(fields.some((f) => f.name.includes("לפני זמן המינימום") && f.value.includes("5") && f.value.includes("21"))).toBe(true);
   });
 

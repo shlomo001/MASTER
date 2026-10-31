@@ -12,13 +12,23 @@
     "api": "pnpm --filter @ng/api dev",
     "deploy:commands": "pnpm --filter @ng/bot deploy-commands",
     "config:import": "pnpm --filter @ng/bot run server-config import",
-    "config:export": "pnpm --filter @ng/bot run server-config export"
+    "config:export": "pnpm --filter @ng/bot run server-config export",
+    "lint": "eslint .",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
+    "test:coverage": "vitest run --coverage",
+    "audit:check": "node scripts/audit-check.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "2.1.9",
     "dotenv-cli": "^8.0.0",
+    "eslint": "^9.39.5",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
+    "typescript-eslint": "^8.72.1",
     "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

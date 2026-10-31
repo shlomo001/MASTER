@@ -48,7 +48,7 @@ describe("weekly report", () => {
     expect(f.inactive).toMatchObject({ count: 2, items: [{ id: "a1", pct: 0 }, { id: "h2", pct: 6 }] });
     expect(f.below).toMatchObject({ count: 2, items: [{ id: "a1", pct: 0 }, { id: "h2", pct: 6 }] });
     expect(f.joined!.count).toBe(4);
-    expect(f.joined!.items!.find((i) => i.id === "h1")).toEqual({ id: "h1", pct: 100 });
+    expect(f.joined!.items!.find((i: { id: string }) => i.id === "h1")).toEqual({ id: "h1", pct: 100 });
     expect(f.leave!.items).toEqual([{ id: "l1", until: leaveEnd.toISOString() }]);
     expect(f.holds!.items).toEqual([{ id: "h1", pct: 100, until: holdEnd.toISOString() }]);
     expect(f.expired).toMatchObject({ count: 0, items: [] });
