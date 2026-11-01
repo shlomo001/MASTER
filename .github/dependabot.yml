@@ -6,6 +6,10 @@ updates:
     target-branch: dev
     schedule: { interval: weekly, day: sunday }
     open-pull-requests-limit: 5
+    # קפיצת גרסה גדולה יכולה לשבור את המערכת, ולכן מטפלים בה ידנית. פגיעויות High חוסם שער התלויות ב-CI
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -13,6 +17,10 @@ updates:
     directory: /
     target-branch: dev
     schedule: { interval: weekly, day: sunday }
+    # קפיצת גרסה גדולה יכולה לשבור את המערכת, ולכן מטפלים בה ידנית. פגיעויות High חוסם שער התלויות ב-CI
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev
