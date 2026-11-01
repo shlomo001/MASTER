@@ -103,6 +103,8 @@ model Warning {
   removedBy String?
   removedAt DateTime?
   removeWhy String?
+  detail    String? // הסבר מפורט
+  notes     String?
 
   @@index([staffId, active])
   @@index([active, expiresAt])
@@ -117,6 +119,8 @@ model RankHistory {
   changedAt DateTime    @default(now())
   by        String
   source    Source
+  reason    String?
+  notes     String?
 
   @@index([staffId])
 }
@@ -161,9 +165,13 @@ model AuditLog {
   postedAt  DateTime? // מתי נשלח לערוץ הלוג (null = עוד לא)
   postTries Int      @default(0)
   nextPostAt DateTime? // לא לפני: השהיה אחרי כישלון בשליחה
+  mirroredAt   DateTime? // מתי נשלח לשרת השני (null = עוד לא)
+  mirrorTries  Int       @default(0)
+  nextMirrorAt DateTime? // לא לפני: השהיה אחרי כישלון בשליחה לשרת השני
 
   @@index([createdAt])
   @@index([postedAt])
+  @@index([mirroredAt, createdAt])
   @@index([target])
   @@index([actor])
 }
@@ -254,6 +262,8 @@ model Blacklist {
   lockedAt     DateTime? // נעול: רק מי שבדרגה של הנועל ומעלה מוריד / פותח
   lockedBy     String?
   lockedRoleId String? // הרול הכי גבוה של הנועל בדיסקורד ברגע הנעילה
+  notes      String?
+  approvedBy String? // Discord ID של מי שאישר
 
   @@index([discordId])
 }
@@ -359,6 +369,7 @@ model MgmtWarning {
   removedBy String?
   removedAt DateTime?
   removeWhy String?
+  expiryText String? // תאריך תום בטקסט חופשי, למשל "החלטה של ..."
 
   @@index([memberId, active])
   @@index([active, expiresAt])
@@ -376,4 +387,34 @@ model MgmtRankHistory {
   changedAt    DateTime   @default(now())
 
   @@index([memberId, changedAt])
+}
+
+/** התפקדות על שיחה של הנהלה עם חבר צוות. גלוי רק להנהלה. */
+model StaffTalk {
+  id        String   @id @default(cuid())
+  number    Int      @unique @default(autoincrement())
+  discordId String // חבר הצוות. מזהה ולא קשר, כדי שהרישום יישאר גם אחרי שעזב
+  subject   String
+  attendees String[] // Discord ID של חברי ההנהלה שנכחו
+  notes     String
+  by        String
+  createdAt DateTime @default(now())
+
+  @@index([discordId])
+  @@index([createdAt])
+}
+
+/** התפקדות על הדרכה. גלוי רק להנהלה. */
+model Training {
+  id        String   @id @default(cuid())
+  number    Int      @unique @default(autoincrement())
+  trainerId String // חבר ההנהלה שהעביר
+  trainees  String[] // Discord ID של הנבחנים
+  subject   String
+  notes     String
+  by        String
+  createdAt DateTime @default(now())
+
+  @@index([trainerId])
+  @@index([createdAt])
 }

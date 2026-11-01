@@ -20,6 +20,7 @@ const discord: DiscordApi = {
     { id: MGR, name: "Manager", position: 10, managed: false }, { id: SUP, name: "Supervisor", position: 5, managed: false },
   ]),
   channels: vi.fn(async () => []),
+  channelsOf: vi.fn(async () => []),
 };
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN, "http://localhost:5173"], cookieSecure: true, ownerIds: [id.boss] },
@@ -73,7 +74,7 @@ describe("login and roles", () => {
       await get("/me", cookie);
       inGuild[id.mgr2] = [];
       // פעולה: נבדק מחדש גם בלי רענון
-      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, cookie)).status).toBe(403);
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x", detail: "פירוט", notes: "xxx" }, cookie)).status).toBe(403);
     } finally {
       inGuild[id.mgr2] = [MGR];
       await get("/me", cookie); // הרול חזר: רענון הדף מחזיר את ההנהלה מיד
@@ -210,11 +211,11 @@ describe("permission matrix", () => {
       const sup = await as(id.sup);
       expect(await (await get("/me", sup)).json()).toMatchObject({ role: "manager" });
       expect((await get("/admin/staff", sup)).status).toBe(200);
-      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, sup)).status).toBe(201);
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x", detail: "פירוט", notes: "xxx" }, sup)).status).toBe(201);
       expect((await get("/admin/blacklist", sup)).status).toBe(403);
-      expect((await post(`/admin/staff/${id.me}/remove`, {}, sup)).status).toBe(403);
+      expect((await post(`/admin/staff/${id.me}/remove`, { newRole: "שחקן", reason: "סיבה", notes: "xxx" }, sup)).status).toBe(403);
       // רול הניהול איבד את האזהרות, כי המפתח הוגדר בלעדיו
-      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.mgr2))).status).toBe(403);
+      expect((await post(`/admin/staff/${id.me}/warnings`, { reason: "x", detail: "פירוט", notes: "xxx" }, await as(id.mgr2))).status).toBe(403);
     } finally {
       await updateSettings({ permissions: { view: [MGR], warnings: [MGR] } });
     }
@@ -228,13 +229,13 @@ describe("permission matrix", () => {
     await get("/me", sup);
     await get("/me", mgr);
     // נעל מי שגבוה יותר: הנמוך לא מוריד ולא פותח
-    expect((await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "x", lock: true }, mgr)).status).toBe(201);
+    expect((await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "x", notes: "xxx", approvedBy: id.boss, lock: true }, mgr)).status).toBe(201);
     expect((await post(`/admin/blacklist/${id.stranger}/lift`, {}, sup)).status).toBe(403);
     expect((await post(`/admin/blacklist/${id.stranger}/lock`, { locked: false }, sup)).status).toBe(403);
     const list = await (await get("/admin/blacklist", sup)).json() as { locked: boolean; lockedRoleName: string | null }[];
     expect(list[0]).toMatchObject({ locked: true, lockedRoleName: "Manager" });
     // נעל מי שנמוך יותר: הגבוה מוריד
-    expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x", lock: true }, sup)).status).toBe(201);
+    expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x", notes: "xxx", approvedBy: id.boss, lock: true }, sup)).status).toBe(201);
     expect((await post(`/admin/blacklist/${id.outsider}/lift`, {}, mgr)).status).toBe(200);
     // לא נעול: כל מי שמורשה מוריד
     expect((await post(`/admin/blacklist/${id.stranger}/lock`, { locked: false }, mgr)).status).toBe(200);
@@ -249,7 +250,7 @@ describe("permission matrix", () => {
   it("removal with a blacklist needs the blacklist permission too", async () => {
     await updateSettings({ permissions: { view: [SUP], "staff.remove": [SUP], blacklist: [] } });
     try {
-      const res = await post(`/admin/staff/${id.me}/remove`, { blacklist: { duration: "week" } }, await as(id.sup));
+      const res = await post(`/admin/staff/${id.me}/remove`, { newRole: "שחקן", reason: "סיבה", notes: "xxx", blacklist: { duration: "week" } }, await as(id.sup));
       expect(res.status).toBe(403);
     } finally {
       await updateSettings({ permissions: { view: [MGR], "staff.remove": [MGR], blacklist: [MGR] } });
@@ -316,23 +317,23 @@ describe("management actions go through the same rules and reach Discord via the
   it("promoting someone who was not active: 409 needsConfirm, then promoted with confirmInactive", async () => {
     const cookie = await as(id.boss);
     // "Other" נוצר בלי פעילות (לא פעיל) ואין לו היסטוריה
-    const first = await post(`/admin/staff/${id.other}/rank`, { rankKey: "moderator" }, cookie);
+    const first = await post(`/admin/staff/${id.other}/rank`, { rankKey: "moderator", reason: "סיבה", notes: "xxx" }, cookie);
     expect(first.status).toBe(409);
     expect(await first.json()).toMatchObject({ needsConfirm: true });
     expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.rankKey).toBe("helper");
 
-    const second = await post(`/admin/staff/${id.other}/rank`, { rankKey: "moderator", confirmInactive: true }, cookie);
+    const second = await post(`/admin/staff/${id.other}/rank`, { rankKey: "moderator", reason: "סיבה", notes: "xxx", confirmInactive: true }, cookie);
     expect(second.status).toBe(200);
     expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.rankKey).toBe("moderator");
     const log = await prisma.auditLog.findFirst({ where: { action: "staff.setrank", target: id.other } });
     expect(log?.payload).toMatchObject({ inactiveOverride: { weeks: 2 } });
 
     // מי שפעיל: בלי אישור
-    expect((await post(`/admin/staff/${id.me}/rank`, { rankKey: "moderator" }, cookie)).status).toBe(200);
+    expect((await post(`/admin/staff/${id.me}/rank`, { rankKey: "moderator", reason: "סיבה", notes: "xxx" }, cookie)).status).toBe(200);
   });
 
   it("warning: logged as website, DM queued", async () => {
-    const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור", days: 10 }, await as(id.boss));
+    const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור", detail: "פירוט", notes: "xxx", days: 10 }, await as(id.boss));
     expect(res.status).toBe(201);
     expect(await prisma.auditLog.findFirst({ where: { action: "warn.give" } })).toMatchObject({ source: "WEB", actor: id.boss });
     expect((await queued("dm"))[0]!.payload).toMatchObject({ discordId: id.me, message: { tone: "warning" } });
@@ -340,24 +341,24 @@ describe("management actions go through the same rules and reach Discord via the
 
   it("blacklist by Discord ID: unknown id refused; a staff member is blocked, then removed and kicked", async () => {
     const cookie = await as(id.boss);
-    const bad = await post("/admin/blacklist", { discordId: "100000000000000099", duration: "week", reason: "x" }, cookie);
+    const bad = await post("/admin/blacklist", { discordId: "100000000000000099", duration: "week", reason: "x", notes: "xxx", approvedBy: id.boss }, cookie);
     expect(bad.status).toBe(400);
     expect((await bad.json() as { error: string }).error).toContain("אין בדיסקורד משתמש");
 
-    const res = await post("/admin/blacklist", { discordId: id.other, duration: "forever", reason: "בגידה" }, cookie);
+    const res = await post("/admin/blacklist", { discordId: id.other, duration: "forever", reason: "בגידה", notes: "xxx", approvedBy: id.boss }, cookie);
     expect(await res.json()).toMatchObject({ removedFromStaff: true });
     expect(await prisma.blacklist.findFirst({ where: { discordId: id.other } })).toMatchObject({ staffRank: "helper", name: "user3" });
     expect((await prisma.staffMember.findUnique({ where: { discordId: id.other } }))?.status).toBe("REMOVED");
     // נחסם: הבוט ימחק את החדר האישי בלי לשאול
     expect((await queued("expel_member"))[0]!.payload).toMatchObject({ discordId: id.other, blacklisted: true });
 
-    const outside = await post("/admin/blacklist", { discordId: id.stranger, duration: "custom", days: 14, reason: "ספאם" }, cookie);
+    const outside = await post("/admin/blacklist", { discordId: id.stranger, duration: "custom", days: 14, reason: "ספאם", notes: "xxx", approvedBy: id.boss }, cookie);
     expect(await outside.json()).toMatchObject({ removedFromStaff: false });
   });
 
   it("blacklist check by ID: anyone with view can check; the list and blocking stay restricted", async () => {
     const boss = await as(id.boss);
-    await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "ספאם" }, boss);
+    await post("/admin/blacklist", { discordId: id.stranger, duration: "week", reason: "ספאם", notes: "xxx", approvedBy: id.boss }, boss);
     await updateSettings({ permissions: { view: [MGR, SUP], blacklist: [MGR] } });
     try {
       const sup = await as(id.sup);
@@ -380,7 +381,7 @@ describe("management actions go through the same rules and reach Discord via the
 
       // הרשימה המלאה וחסימה: רק למורשים
       expect((await get("/admin/blacklist", sup)).status).toBe(403);
-      expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x" }, sup)).status).toBe(403);
+      expect((await post("/admin/blacklist", { discordId: id.outsider, duration: "week", reason: "x", notes: "xxx", approvedBy: id.boss }, sup)).status).toBe(403);
       // ID לא תקין
       expect((await get("/admin/blacklist/123", sup)).status).toBe(400);
     } finally {
@@ -416,7 +417,7 @@ describe("management actions go through the same rules and reach Discord via the
   it("errors from the rules come back clearly (same-or-higher rank)", async () => {
     // מנהל שהוא גם חבר צוות בדרגה נמוכה לא יכול לפעול על דרגה גבוהה יותר
     await addStaff({ id: "system", source: "SYSTEM" }, { discordId: id.boss, niceName: "Boss", rankKey: "helper" });
-    const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, await as(id.boss));
+    const res = await post(`/admin/staff/${id.me}/warnings`, { reason: "x", detail: "פירוט", notes: "xxx" }, await as(id.boss));
     expect(res.status).toBe(403);
     expect((await res.json() as { error: string }).error).toContain("הרשאה");
   });
@@ -427,7 +428,7 @@ describe("phase 2 and 3: action log, direct message, report archive, charts, exp
 
   it("action log: who did what to whom, with names, newest first, filtered by member", async () => {
     const boss = await as(id.boss);
-    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור" }, boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור", detail: "פירוט", notes: "xxx" }, boss);
     await post(`/admin/staff/${id.other}/notes`, { text: "הערה" }, boss);
     const res = await get(`/admin/log?member=${id.me}`, boss);
     expect(res.status).toBe(200);
@@ -441,7 +442,7 @@ describe("phase 2 and 3: action log, direct message, report archive, charts, exp
 
   it("action log: who did it has a name even when not on the staff (from Discord, else the website login)", async () => {
     const boss = await as(id.boss); // הבעלים: לא בצוות, אבל בשרת
-    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור" }, boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "איחור", detail: "פירוט", notes: "xxx" }, boss);
     // מישהו שכבר לא בשרת: השם מהכניסה לאתר
     await createSession({ discordId: "100000000000000077", name: "Gone Manager", avatar: null });
     await prisma.auditLog.create({ data: { actor: "100000000000000077", source: "WEB", action: "staff.note", target: id.me, payload: { text: "x" } } });
@@ -493,7 +494,7 @@ describe("phase 2 and 3: action log, direct message, report archive, charts, exp
 
   it("charts: counts per week from the action log", async () => {
     const boss = await as(id.boss);
-    await post(`/admin/staff/${id.me}/warnings`, { reason: "x" }, boss);
+    await post(`/admin/staff/${id.me}/warnings`, { reason: "x", detail: "פירוט", notes: "xxx" }, boss);
     const s = await (await get("/admin/stats?weeks=4", boss)).json() as { weeks: { start: string; joins: number; warnings: number }[] };
     expect(s.weeks.length).toBe(4);
     const last = s.weeks[3]!;

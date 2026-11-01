@@ -1,6 +1,6 @@
 import {
   AttachmentBuilder, ChannelType, SlashCommandBuilder, EmbedBuilder, MessageFlags, REST, Routes,
-  type ChatInputCommandInteraction, type AutocompleteInteraction, type GuildMember,
+  type ChatInputCommandInteraction, type AutocompleteInteraction, type Guild, type GuildMember,
 } from "discord.js";
 import { prisma, type RankConfig } from "@ng/db";
 import {
@@ -8,14 +8,16 @@ import {
   NgError, parseLooseDate, removeWarning, SCORE_LABELS, setActivity, setNiceName, setNotSlot,
   setRank, typeLabel, updateRank, updateSettings, audit, evaluateActivity, latestNumbers, weekHistory, LOG_KINDS, type LogKind,
   parseRequestDate, startOfIsraelDay, endOfIsraelDay, formatDayIL, pendingLeaveRequests, warningSummary, type Actor, type DiscordGateway,
-  activeBlacklist, activeWhere, addToBlacklist, DURATIONS, EARLY_PROMO_NOTE, notifyRankChange, untilText,
+  activeBlacklist, activeWhere, addTalk, addToBlacklist, addTraining, DURATIONS, EARLY_PROMO_NOTE, isMgmtMember, listTalks, listTrainings,
+  notifyRankChange, parseUserIds, untilText,
 } from "@ng/core";
 import { env } from "./env.js";
 import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
-import { promoConfirmButtons } from "./promoConfirm.js";
-import { can, canManage, commandPerm, roleLevelOf } from "./access.js";
+import { promoConfirmButtons, rememberPromoDetails } from "./promoConfirm.js";
+import { can, canManage, commandPerm, isOwner, roleLevelOf } from "./access.js";
+import { guildScope, isMainOnly, mainGuild, mainMember } from "./guilds.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
 import { reconcileRank } from "./reconcile.js";
 import { removeDepartedStaff } from "./departed.js";
@@ -52,7 +54,9 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addStringOption((o) => o.setName("rank").setDescription("דרגה").setRequired(true).addChoices(...RANK_CHOICES)))
     .addSubcommand((s) => s.setName("setrank").setDescription("שינוי דרגה")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
-      .addStringOption((o) => o.setName("rank").setDescription("דרגה חדשה").setRequired(true).addChoices(...RANK_CHOICES)))
+      .addStringOption((o) => o.setName("rank").setDescription("דרגה חדשה").setRequired(true).addChoices(...RANK_CHOICES))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבת השינוי").setRequired(true).setMaxLength(500))
+      .addStringOption((o) => o.setName("notes").setDescription("הערות (אין? לכתוב xxx)").setRequired(true).setMaxLength(500)))
     .addSubcommand((s) => s.setName("name").setDescription("שינוי שם יפה")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
       .addStringOption((o) => o.setName("name").setDescription("שם חדש").setRequired(true)))
@@ -68,9 +72,13 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addStringOption((o) => o.setName("text").setDescription("הערה").setRequired(true)))
     .addSubcommand((s) => s.setName("remove").setDescription("הסרה מהצוות")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
+      .addStringOption((o) => o.setName("new_role").setDescription("התפקיד החדש").setRequired(true).addChoices(
+        { name: "שחקן", value: "שחקן" }, { name: "אזרח", value: "אזרח" }))
+      .addStringOption((o) => o.setName("reason").setDescription("סיבת ההורדה").setRequired(true).setMaxLength(500))
+      .addStringOption((o) => o.setName("notes").setDescription("הערות (אין? לכתוב xxx)").setRequired(true).setMaxLength(500))
       .addStringOption((o) => o.setName("blacklist").setDescription("גם לחסום מחזרה לצוות, לכמה זמן").addChoices(
         ...DURATIONS.map((d) => ({ name: d.name, value: d.value }))))
-      .addStringOption((o) => o.setName("reason").setDescription("סיבת החסימה").setMaxLength(300))
+      .addStringOption((o) => o.setName("block_reason").setDescription("סיבת החסימה (ברירת מחדל: סיבת ההורדה)").setMaxLength(300))
       .addIntegerOption((o) => o.setName("days").setDescription("חסימה מותאמת: מספר ימים").setMinValue(1))
       .addStringOption((o) => o.setName("until").setDescription("חסימה מותאמת: עד תאריך, למשל 1.12.2026"))),
 
@@ -78,6 +86,8 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
     .addSubcommand((s) => s.setName("give").setDescription("מתן אזהרה")
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))
       .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true))
+      .addStringOption((o) => o.setName("detail").setDescription("הסבר מפורט").setRequired(true).setMaxLength(1000))
+      .addStringOption((o) => o.setName("notes").setDescription("הערות (אין? לכתוב xxx)").setRequired(true).setMaxLength(500))
       .addStringOption((o) => o.setName("type").setDescription("סוג").addChoices(
         { name: "רגילה", value: "SINGLE" }, { name: "כפולה", value: "DOUBLE" }, { name: "לפני העפה", value: "PRE_REMOVAL" }))
       .addIntegerOption((o) => o.setName("days").setDescription("ימים עד שתרד (0 = ללא תפוגה)").setMinValue(0))
@@ -115,6 +125,22 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addUserOption((o) => o.setName("user").setDescription("המשתמש").setRequired(true))),
 
   ...holdCommandBuilders(),
+
+  new SlashCommandBuilder().setName("talk").setDescription("התפקדות על שיחה של הנהלה עם חבר צוות")
+    .addSubcommand((s) => s.setName("add").setDescription("רישום שיחה")
+      .addUserOption((o) => o.setName("user").setDescription("חבר הצוות").setRequired(true))
+      .addStringOption((o) => o.setName("subject").setDescription("נושא השיחה").setRequired(true).setMaxLength(300))
+      .addStringOption((o) => o.setName("attendees").setDescription("חברי ההנהלה שנכחו: תיוגים או מזהים").setRequired(true).setMaxLength(1000))
+      .addStringOption((o) => o.setName("notes").setDescription("הערות (אין? לכתוב xxx)").setRequired(true).setMaxLength(1000)))
+    .addSubcommand((s) => s.setName("list").setDescription("השיחות האחרונות")),
+
+  new SlashCommandBuilder().setName("training").setDescription("התפקדות על הדרכה")
+    .addSubcommand((s) => s.setName("add").setDescription("רישום הדרכה")
+      .addStringOption((o) => o.setName("trainees").setDescription("הנבחנים: תיוגים או מזהים").setRequired(true).setMaxLength(1500))
+      .addStringOption((o) => o.setName("subject").setDescription("נושא, למשל הדרכה לצוות").setRequired(true).setMaxLength(300))
+      .addStringOption((o) => o.setName("notes").setDescription("הערות (אין? לכתוב xxx)").setRequired(true).setMaxLength(500))
+      .addUserOption((o) => o.setName("trainer").setDescription("חבר ההנהלה שהעביר (ברירת מחדל: אתה)")))
+    .addSubcommand((s) => s.setName("list").setDescription("ההדרכות האחרונות")),
 
   new SlashCommandBuilder().setName("config").setDescription("הגדרות דרגות")
     .addSubcommand((s) => s.setName("show").setDescription("הצגת הגדרות הדרגות"))
@@ -166,13 +192,24 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
 
 /** רושם את הפקודות בשרת לפי הדרגות הנוכחיות. נקרא בעלייה ואחרי שינוי שם של דרגה. */
 export async function registerCommands(): Promise<number> {
-  const body = [...buildCommandData(await prisma.rankConfig.findMany()), setupCommand];
-  await new REST().setToken(env.token()).put(Routes.applicationGuildCommands(env.appId(), env.guildId()), { body });
+  const data = buildCommandData(await prisma.rankConfig.findMany());
+  const body = [...data, setupCommand];
+  const rest = new REST().setToken(env.token());
+  await rest.put(Routes.applicationGuildCommands(env.appId(), env.guildId()), { body });
+  // בשרת השני: הכול חוץ מהפקודות שמגדירות את השרת הראשי
+  const { secondGuild } = await getSettings();
+  if (secondGuild.guildId) {
+    await rest.put(Routes.applicationGuildCommands(env.appId(), secondGuild.guildId), { body: data.filter((c) => !isMainOnly(c.name, null)) });
+  }
   return body.length;
 }
 
 export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordGateway) {
-  const member = i.member as GuildMember | null;
+  const scope = await guildScope(i.guildId);
+  const blocked = !scope ? "❌ הבוט לא פועל בשרת הזה." : scope === "second" && isMainOnly(i.commandName, i.options.getSubcommand(false)) ? "❌ הפקודה הזו עובדת רק בשרת הראשי." : null;
+  if (blocked) return i.reply(withBrandFiles({ embeds: [replyEmbed("permission", blocked)], flags: MessageFlags.Ephemeral }));
+  // ההרשאות והפעולות לפי השרת הראשי, גם כשהפקודה הופעלה מהשני
+  const member = await mainMember(i);
   // כל פקודה לפי מטריצת ההרשאות (/leave request פתוח לכל חבר צוות)
   const need = commandPerm(i.commandName, i.options.getSubcommand(false));
   const blockToo = i.commandName === "staff" && i.options.getSubcommand(false) === "remove" && !!i.options.getString("blacklist");
@@ -182,12 +219,15 @@ export async function handleCommand(i: ChatInputCommandInteraction, gw: DiscordG
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const out = await route(i, actor, gw);
+    const out = await route(i, actor, gw, { guild: await mainGuild(i.client), member: member! });
     await i.editReply(replyPayload(replyKey(i), out));
     await logMaintenanceCommand(i, actor);
   } catch (e) {
     // קידום של מי שלא היה פעיל: התראה עם אפשרות לאשר בכל זאת
     if (e instanceof NgError && e.code === "NEEDS_CONFIRM" && replyKey(i) === "staff.setrank") {
+      rememberPromoDetails(i.options.getUser("user")!.id, i.options.getString("rank")!, i.user.id, {
+        reason: i.options.getString("reason")!, notes: i.options.getString("notes")!,
+      });
       await i.editReply({
         ...replyPayload(replyKey(i), `⚠️ ${e.message}`),
         components: [promoConfirmButtons(i.options.getUser("user")!.id, i.options.getString("rank")!, i.user.id)],
@@ -225,7 +265,26 @@ async function logMaintenanceCommand(i: ChatInputCommandInteraction, actor: Acto
 
 type Reply = string | { content?: string; embeds?: EmbedBuilder[] };
 
-async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway): Promise<Reply> {
+/** השרת הראשי והמפעיל בתוכו. נכון גם לפקודה שהופעלה מהשרת השני. */
+interface Ctx { guild: Guild; member: GuildMember }
+
+/** רק חבר הנהלה פעיל (או הבעלים) */
+async function assertMgmt(userId: string) {
+  if (!isOwner(userId) && !(await isMgmtMember(userId))) throw new NgError("רק חבר הנהלה יכול לעשות את זה", "FORBIDDEN");
+}
+
+/** מזהי משתמשים מטקסט, אחרי בדיקה שהם קיימים בדיסקורד */
+async function usersFromText(i: ChatInputCommandInteraction, raw: string, what: string): Promise<string[]> {
+  const ids = parseUserIds(raw);
+  if (!ids.length) throw new NgError(`צריך לתייג או להדביק את המזהה של ${what}`);
+  if (ids.length > 30) throw new NgError("אפשר עד 30 אנשים");
+  for (const id of ids) {
+    if (!(await i.client.users.fetch(id).catch(() => null))) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${id}`);
+  }
+  return ids;
+}
+
+async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway, ctx: Ctx): Promise<Reply> {
   const sub = i.options.getSubcommand(false);
   const key = `${i.commandName}.${sub}`;
   const user = i.options.getUser("user");
@@ -234,7 +293,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
     case "staff.view": return staffView(user!.id);
     case "staff.add": {
       // שם = השם האמיתי שלו בשרת (בלי קידומת ישנה). תאריכים = אוטומטי (חדר אישי / היום).
-      const target = await i.guild!.members.fetch(user!.id).catch(() => null);
+      const target = await ctx.guild.members.fetch(user!.id).catch(() => null);
       if (!target) throw new NgError("האדם לא נמצא בשרת");
       const name = extractNiceName(target.displayName);
       const rank = await prisma.rankConfig.findUnique({ where: { key: i.options.getString("rank")! } });
@@ -243,11 +302,13 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const { member, sync } = await addStaff(actor, {
         discordId: user!.id, niceName: name, rankKey: rank.key,
         joinedAt: dates.joinedAt, personalChannelId: dates.personalChannelId,
-      }, gw, { level: roleLevelOf(i.member as GuildMember) });
+      }, gw, { level: roleLevelOf(ctx.member) });
       return `✅ <@${user!.id}> צורף לצוות בדרגת **${rank.displayName}**. תאריך כניסה: ${formatDate(member.joinedAt)}${dates.notes.length ? ` (${dates.notes.join(", ")})` : ""}\n${syncText(sync)}`;
     }
     case "staff.setrank": {
-      const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw, { level: roleLevelOf(i.member as GuildMember) });
+      const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw, {
+        level: roleLevelOf(ctx.member), reason: i.options.getString("reason")!, notes: i.options.getString("notes")!,
+      });
       await notifyRankChange(gw, user!.id, r.from.displayName, r.rank.displayName);
       return `✅ הדרגה של <@${user!.id}> עודכנה ל-**${r.rank.displayName}**.\n${syncText(r.sync)}`;
     }
@@ -269,9 +330,11 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const blockFor = i.options.getString("blacklist");
       const already = blockFor ? await activeBlacklist(user!.id) : null;
       const blocked = already ?? (blockFor
-        ? await addToBlacklist(actor, user!.id, i.options.getString("reason") ?? "הוסר מהצוות", expiryFrom(i))
+        ? await addToBlacklist(actor, user!.id, i.options.getString("block_reason") ?? i.options.getString("reason")!, expiryFrom(i), { notes: i.options.getString("notes")! })
         : null);
-      const removal = await removeAndExpel(i, actor, user!.id, !!blocked);
+      const removal = await removeAndExpel(i, ctx.guild, actor, user!.id, !!blocked, {
+        newRole: i.options.getString("new_role")!, reason: i.options.getString("reason")!, notes: i.options.getString("notes")!,
+      });
       return removalText(user!.id, removal)
         + (blocked ? `\n⛔ ${already ? "כבר היה ברשימה השחורה" : "נוסף לרשימה השחורה"} (#${blocked.number}) ${untilText(blocked.expiresAt)}.` : "");
     }
@@ -287,6 +350,7 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       }
       const { warning, summary } = await giveWarning(actor, {
         discordId: user!.id, reason: i.options.getString("reason")!,
+        detail: i.options.getString("detail")!, notes: i.options.getString("notes")!,
         type: (i.options.getString("type") as never) ?? undefined, expiresAt,
       }, gw);
       return `✅ אזהרה \`#${warning.number}\` (${typeLabel(warning.type)}) נרשמה ל-<@${user!.id}>.\nציון נוכחי: ${SCORE_LABELS[summary.score]}`
@@ -303,6 +367,33 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       return `✅ האזהרה \`#${w.number}\` (${typeLabel(w.type)}: ${w.reason}) הוסרה מ-<@${user!.id}>. ציון עכשיו: ${SCORE_LABELS[after.score]}`;
     }
     case "warn.list": return user ? warnList(user.id) : warnListAll();
+    case "talk.add": {
+      await assertMgmt(i.user.id);
+      const t = await addTalk(actor, {
+        discordId: user!.id, subject: i.options.getString("subject")!, notes: i.options.getString("notes")!,
+        attendees: await usersFromText(i, i.options.getString("attendees")!, "מי שנכח בשיחה"),
+      });
+      return `✅ השיחה \`#${t.number}\` עם <@${user!.id}> נרשמה.`;
+    }
+    case "talk.list": {
+      await assertMgmt(i.user.id);
+      const rows = await listTalks(15);
+      return rows.length ? rows.map((t) => `\`#${t.number}\` <@${t.discordId}> · ${t.subject} · ${formatDate(t.createdAt)}`).join("\n") : "עוד לא נרשמו שיחות.";
+    }
+    case "training.add": {
+      await assertMgmt(i.user.id);
+      const trainer = i.options.getUser("trainer")?.id ?? i.user.id;
+      const t = await addTraining(actor, {
+        trainerId: trainer, subject: i.options.getString("subject")!, notes: i.options.getString("notes")!,
+        trainees: await usersFromText(i, i.options.getString("trainees")!, "הנבחנים"),
+      });
+      return `✅ ההדרכה \`#${t.number}\` נרשמה, עם ${t.trainees.length} נבחנים.`;
+    }
+    case "training.list": {
+      await assertMgmt(i.user.id);
+      const rows = await listTrainings(15);
+      return rows.length ? rows.map((t) => `\`#${t.number}\` <@${t.trainerId}> · ${t.subject} · ${t.trainees.length} נבחנים · ${formatDate(t.createdAt)}`).join("\n") : "עוד לא נרשמו הדרכות.";
+    }
     case "leave.add": {
       const fromStr = i.options.getString("from"), toStr = i.options.getString("to"), days = i.options.getInteger("days");
       const fromDay = fromStr ? parseRequestDate(fromStr) : new Date();
@@ -406,12 +497,12 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       await updateSettings({ channelAccessRoleIds: [role.id] });
       return `✅ חדרים אישיים: גישה רק לבעל החדר ול-${role}.\nלהחלה על החדרים הקיימים: \`/sync\``;
     }
-    case "sync.null": return syncCmd(i, gw);
+    case "sync.null": return syncCmd(i, gw, ctx.guild);
     case "report.null": return { embeds: [brandEmbed(await buildWeeklyReport())] };
-    case "status.null": return statusCmd(i);
+    case "status.null": return statusCmd(i, ctx.guild);
     case "help.null": return helpCmd();
   }
-  const holds = await routeHolds(key, i, actor, gw);
+  const holds = await routeHolds(key, i, actor, gw, ctx);
   if (holds !== null) return holds;
   throw new NgError("פקודה לא מוכרת");
 }
@@ -566,19 +657,19 @@ async function configRank(i: ChatInputCommandInteraction, actor: Actor): Promise
   return "✅ ההגדרה עודכנה.\n\n" + (await configShow());
 }
 
-async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Promise<Reply> {
+async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway, guild: Guild): Promise<Reply> {
   const user = i.options.getUser("user");
   // קודם: הבוט צריך גישה לקטגוריות הדרגות כדי לפתוח ולהעביר חדרים
-  const lines: string[] = await ensureBotCategoryAccess(i.guild!);
+  const lines: string[] = await ensureBotCategoryAccess(guild);
   // חברי צוות שכבר לא בשרת (עזבו או הועפו ידנית בדיסקורד): מסומנים כהוסרו
-  if (!user) lines.push(...await removeDepartedStaff(i.client, i.guild!, gw));
+  if (!user) lines.push(...await removeDepartedStaff(i.client, guild, gw));
 
   // ייבוא: מי שכבר מחזיק רול דרגה בשרת אבל לא רשום במערכת
   let imported = 0;
   if (!user) {
     const ranks = await prisma.rankConfig.findMany({ where: { roleId: { not: null } }, orderBy: { level: "desc" } });
     const known = new Map((await prisma.staffMember.findMany({ select: { discordId: true, status: true } })).map((m) => [m.discordId, m.status]));
-    const members = await fetchAllMembers(i.guild!);
+    const members = await fetchAllMembers(guild);
     for (const m of members.values()) {
       if (m.user.bot) continue;
       const rank = ranks.find((r) => m.roles.cache.has(r.roleId!));
@@ -608,7 +699,7 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
     .map((m) => [m.discordId, m.niceName]));
   for (const id of targets) {
     // קודם: אם הדרגה שונתה בדיסקורד (למשל הורידו לו את הרול הגבוה), המסד מתעדכן לפיה
-    const rankNote = await reconcileRank(i.guild!, id);
+    const rankNote = await reconcileRank(guild, id);
     const r = await gw.syncMember(id);
     if (rankNote) r.notes.unshift(rankNote);
     const bad = [r.nickname, r.role, r.channel].includes("failed") || r.notes.length;
@@ -629,8 +720,8 @@ async function syncCmd(i: ChatInputCommandInteraction, gw: DiscordGateway): Prom
   return `${head}\nהדוח המלא (${lines.length} שורות) בקובץ שנשלח.`;
 }
 
-async function statusCmd(i: ChatInputCommandInteraction): Promise<Reply> {
-  const me = i.guild!.members.me!;
+async function statusCmd(i: ChatInputCommandInteraction, guild: Guild): Promise<Reply> {
+  const me = guild.members.me!;
   // כל ההרשאות מקישור ההזמנה ב-README. Kick להסרה מהצוות, Audit Log לתאריכי דרגה בייבוא
   const need = [
     "ManageRoles", "ManageNicknames", "ManageChannels", "ViewChannel", "SendMessages",
@@ -641,7 +732,7 @@ async function statusCmd(i: ChatInputCommandInteraction): Promise<Reply> {
   const highest = me.roles.highest.position;
   const rr = await Promise.all(ranks.map(async (r) => {
     if (!r.roleId) return `⚠️ ${r.displayName}: אין רול`;
-    const role = await i.guild!.roles.fetch(r.roleId).catch(() => null);
+    const role = await guild.roles.fetch(r.roleId).catch(() => null);
     if (!role) return `❌ ${r.displayName}: הרול לא נמצא`;
     return role.position >= highest ? `❌ ${r.displayName}: הרול של הבוט צריך להיות מעליו` : `✅ ${r.displayName}`;
   }));
@@ -658,7 +749,7 @@ async function statusCmd(i: ChatInputCommandInteraction): Promise<Reply> {
   const { logChannels } = await getSettings();
   const logLines = await Promise.all(LOG_KINDS.map(async (k) => `לוג ${LOG_KIND_LABELS[k]}: ${logChannels[k] ? await channelCheck(logChannels[k]!) : "❌ לא הוגדר (/config logs)"}`));
   const managerOk = env.managerRoleId()
-    ? ((await i.guild!.roles.fetch(env.managerRoleId()).catch(() => null)) ? "✅" : "❌ הרול לא נמצא")
+    ? ((await guild.roles.fetch(env.managerRoleId()).catch(() => null)) ? "✅" : "❌ הרול לא נמצא")
     : "❌ לא הוגדר";
   return [
     `DB: ✅ · Dry-run: ${env.dryRun() ? "כן" : "לא"}`,
@@ -681,15 +772,15 @@ export function helpCmd(): Reply {
         ["/staff list [rank] [activity]", "רשימת הצוות לפי דרגות. 🟢 פעיל · 🟡 חלקית · 🔴 לא פעיל"],
         ["/staff view user", "מצב מלא: דרגה, פעילות, ציון אזהרות, כניסה, היסטוריית דרגות והערות"],
         ["/staff add user rank", "הוספה לצוות. השם נלקח מהשם שלו בשרת והתאריך נקבע אוטומטית. נותן רול, כינוי `• קידומת | שם •` וחדר אישי `שם-דרגה`"],
-        ["/staff setrank user rank", "שינוי דרגה. מעדכן רול וכינוי, מעביר את החדר לקטגוריה החדשה ושולח הודעה פרטית"],
+        ["/staff setrank user rank reason notes", "שינוי דרגה. מעדכן רול וכינוי, מעביר את החדר לקטגוריה החדשה ושולח הודעה פרטית"],
         ["/staff name user name", "שינוי השם היפה. מעדכן כינוי ושם חדר"],
         ["/staff activity user value", "עדכון פעילות: פעיל / פעיל חלקית / לא פעיל"],
         ["/staff notslot user value [reason]", "סימון \"לא סלוט\": הפעילות שלו לא נספרת בדוחות ובזכאות לקידום"],
         ["/staff note user text", "הוספת הערה פנימית"],
-        ["/staff remove user [blacklist]", "אפשר גם לחסום מחזרה. הסרה מהצוות: כל הרולים יורדים ו-Kick מהשרת (ההיסטוריה נשמרת). בלוגים יופיעו כפתורים: ארכוב / מחיקה / השארת החדר"],
+        ["/staff remove user new_role reason notes [blacklist]", "התפקיד החדש: שחקן או אזרח. אפשר גם לחסום מחזרה. הסרה מהצוות: כל הרולים יורדים ו-Kick מהשרת (ההיסטוריה נשמרת). בלוגים יופיעו כפתורים: ארכוב / מחיקה / השארת החדר"],
       ]),
       section("⚠️ אזהרות", [
-        ["/warn give user reason [type] [days] [until]", "סוג: רגילה / כפולה (שווה 2) / לפני העפה (שווה 3).\n`days` = ימים עד שתרד (0 = לא יורדת), `until` = תאריך, למשל 1.12.2026. בלי שניהם: ברירת מחדל לפי סוג.\nבהגעה לסף נשלחת התראה לערוץ הלוגים"],
+        ["/warn give user reason detail notes [type] [days] [until]", "סוג: רגילה / כפולה (שווה 2) / לפני העפה (שווה 3).\n`days` = ימים עד שתרד (0 = לא יורדת), `until` = תאריך, למשל 1.12.2026. בלי שניהם: ברירת מחדל לפי סוג.\nבהגעה לסף נשלחת התראה לערוץ הלוגים"],
         ["/warn list [user]", "בלי user: כל האזהרות הפעילות בצוות, מהגרוע לטוב. עם user: האזהרות שלו וציון 0-3"],
         ["/warn remove user warning [why]", "בוחרים משתמש, ואז בוחרים אזהרה מהרשימה שנפתחת לבד או מקלידים את המספר שלה (למשל 7)"],
       ]),
@@ -709,11 +800,16 @@ export function helpCmd(): Reply {
         ["/promo track user", "מעקב דרגה: זמן בכל דרגה, מתי זכאי לקידום הבא ומה חוסם"],
       ]),
       section("⛔ רשימה שחורה ועיכוב דרגה", [
-        ["/blacklist add duration reason user|user_id", "חסימה מחזרה לצוות (לא מהשרת): שבוע, שבועיים, חודש, 3 חודשים, לתמיד, או `days`/`until`. חבר צוות: נחסם, ואז מוסר ומועף. מי שחסום ומקבל רול דרגה, הרול יורד"],
+        ["/blacklist add duration reason notes approved_by user|user_id", "`approved_by`: Discord ID של מי שאישר. חסימה מחזרה לצוות (לא מהשרת): שבוע, שבועיים, חודש, 3 חודשים, לתמיד, או `days`/`until`. חבר צוות: נחסם, ואז מוסר ומועף. מי שחסום ומקבל רול דרגה, הרול יורד"],
         ["/blacklist remove · list · check", "הורדה (גם לפני הזמן), טבלה עם זמנים, בדיקת משתמש"],
         ["/rankhold add user duration reason", "עיכוב קידום לאותם זמנים. הורדה בדרגה מותרת. נשלחת לו הודעה פרטית עם הסיבה"],
         ["/rankhold remove · list", "הסרה (גם לפני הזמן), טבלת המעוכבים עם זמנים"],
         ["/blacklist lock · unlock · /rankhold lock · unlock", "נעילה (גם עם `lock` בהוספה): רק מי שבדרגה של מי שנעל ומעלה יכול להוריד או לפתוח. לא נעול: כל מי שמורשה"],
+      ]),
+      section("📋 התפקדויות הנהלה", [
+        ["/talk add user subject attendees notes", "רישום שיחה עם חבר צוות. `attendees`: תיוגים או מזהים של מי שנכח. רק הנהלה"],
+        ["/training add trainees subject notes [trainer]", "רישום הדרכה. `trainees`: תיוגים או מזהים של הנבחנים. רק הנהלה"],
+        ["/talk list · /training list", "הרישומים האחרונים. רק הנהלה"],
       ]),
       section("⚙️ הגדרות ותחזוקה", [
         ["/config show", "הגדרות הדרגות: רול, קטגוריה, קידומת כינוי, סיומת חדר, ימים לקידום"],
@@ -736,7 +832,7 @@ export function helpCmd(): Reply {
 
 /** רשימה נפתחת: האזהרות הפעילות של המשתמש שנבחר ב-/warn remove. */
 export async function handleAutocomplete(i: AutocompleteInteraction) {
-  if (!(await canManage(i.member as GuildMember | null))) return i.respond([]);
+  if (!(await guildScope(i.guildId)) || !(await canManage(await mainMember(i)))) return i.respond([]);
   if (await holdsAutocomplete(i)) return;
   if (i.commandName !== "warn" || i.options.getSubcommand(false) !== "remove") return i.respond([]);
   const userId = i.options.get("user")?.value as string | undefined;

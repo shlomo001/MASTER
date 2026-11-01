@@ -136,6 +136,7 @@ function Manage({ p }: { p: StaffProfile }) {
   const can = useCan();
   const ranks = useRanks();
   const [rank, setRank] = useState(p.rankKey);
+  const [rankDetails, setRankDetails] = useState({ reason: "", notes: "" });
   const [name, setName] = useState(p.niceName);
   const [activity, setActivity] = useState<Activity>(p.activity);
   const [notSlot, setNotSlot] = useState({ on: p.notSlot, reason: p.notSlotReason ?? "" });
@@ -144,7 +145,7 @@ function Manage({ p }: { p: StaffProfile }) {
   return (
     <Card tone="gold" title="ניהול">
       {dialog}
-      {can("staff.rank") && <form className="form" onSubmit={(e) => { e.preventDefault(); void promote(p.discordId, rank, "הדרגה עודכנה. נשלחה לו הודעה פרטית, והרול, הכינוי והחדר יתעדכנו בדיסקורד."); }}>
+      {can("staff.rank") && <form className="form" onSubmit={(e) => { e.preventDefault(); void promote(p.discordId, rank, "הדרגה עודכנה. נשלחה לו הודעה פרטית, והרול, הכינוי והחדר יתעדכנו בדיסקורד.", rankDetails).then((ok) => { if (ok) setRankDetails({ reason: "", notes: "" }); }); }}>
         <label className="lbl">דרגה
           <div className="btns">
             <select value={rank} onChange={(e) => setRank(e.target.value)} style={{ flex: 1 }}>
@@ -153,6 +154,10 @@ function Manage({ p }: { p: StaffProfile }) {
             <button className="btn" disabled={rank === p.rankKey}>שינוי דרגה</button>
           </div>
         </label>
+        {rank !== p.rankKey && <>
+          <label className="lbl">סיבת השינוי<textarea required maxLength={500} value={rankDetails.reason} onChange={(e) => setRankDetails({ ...rankDetails, reason: e.target.value })} /></label>
+          <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={rankDetails.notes} onChange={(e) => setRankDetails({ ...rankDetails, notes: e.target.value })} /></label>
+        </>}
       </form>}
       {can("staff.edit") && <>
       <form className="form mt" onSubmit={(e) => { e.preventDefault(); void act(() => patch(base, { niceName: name }), "השם עודכן. הכינוי ושם החדר יתעדכנו בדיסקורד."); }}>
@@ -186,7 +191,7 @@ function Manage({ p }: { p: StaffProfile }) {
 function WarningsCard({ p }: { p: StaffProfile }) {
   const act = useAction();
   const can = useCan()("warnings");
-  const [form, setForm] = useState({ reason: "", type: "SINGLE", expiry: "default", days: 30, until: "" });
+  const [form, setForm] = useState({ reason: "", detail: "", notes: "", type: "SINGLE", expiry: "default", days: 30, until: "" });
   const [remove, setRemove] = useState<{ id: string; number: number } | null>(null);
   const expiry = form.expiry === "days" ? { days: form.days } : form.expiry === "until" ? { until: form.until } : form.expiry === "never" ? { days: 0 } : {};
   return (
@@ -198,6 +203,8 @@ function WarningsCard({ p }: { p: StaffProfile }) {
               <div className="grow">
                 <div className="title">#{w.number} · {w.typeLabel}</div>
                 <div className="meta">{w.reason}</div>
+                {w.detail && <div className="meta">הסבר: {w.detail}</div>}
+                {w.notes && <div className="meta">הערות: {w.notes}</div>}
                 <div className="meta">ניתנה {day(w.issuedAt)} · {w.expiresAt ? `בתוקף עד ${day(w.expiresAt)}` : "ללא תפוגה"}</div>
               </div>
               {can && <button className="btn small" onClick={() => setRemove(w)}>הסרה</button>}
@@ -207,10 +214,12 @@ function WarningsCard({ p }: { p: StaffProfile }) {
       ) : <Empty>אין אזהרות פעילות.</Empty>}
       {can && <form className="form mt" onSubmit={async (e) => {
         e.preventDefault();
-        if (await act(() => post(`/admin/staff/${p.discordId}/warnings`, { reason: form.reason, type: form.type, ...expiry }), "האזהרה נרשמה ונשלחה לו הודעה פרטית.")) setForm({ ...form, reason: "" });
+        if (await act(() => post(`/admin/staff/${p.discordId}/warnings`, { reason: form.reason, detail: form.detail, notes: form.notes, type: form.type, ...expiry }), "האזהרה נרשמה ונשלחה לו הודעה פרטית.")) setForm({ ...form, reason: "", detail: "", notes: "" });
       }}>
         <h3 className="card-title">מתן אזהרה</h3>
         <label className="lbl">סיבה<textarea required maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
+        <label className="lbl">הסבר מפורט<textarea required maxLength={1000} value={form.detail} onChange={(e) => setForm({ ...form, detail: e.target.value })} /></label>
+        <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="inline">
           <label className="lbl">סוג
             <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
@@ -337,19 +346,26 @@ function DangerZone({ p }: { p: StaffProfile }) {
   const [open, setOpen] = useState(false);
   const [block, setBlock] = useState(false);
   const [d, setD] = useState<DurationValue>({ duration: "month" });
+  const [details, setDetails] = useState({ newRole: "שחקן", notes: "" });
   return (
     <Card tone="danger" title="📤 הסרה מהצוות" desc="כל הרולים יורדים והוא מוצא מהשרת. ההיסטוריה נשמרת. עם חסימה ברשימה השחורה החדר האישי נמחק מיד, ובלי חסימה תופיע כאן ההחלטה על החדר.">
       <div className="btns mt"><button className="btn danger" onClick={() => setOpen(true)}>הסרה מהצוות</button></div>
       <ConfirmDialog open={open} tone="danger" title={`הסרת ${p.niceName} מהצוות`} confirm="הסרה מהצוות"
-        reasonLabel={block ? "סיבת החסימה" : undefined}
+        reasonLabel="סיבת ההורדה" reasonRequired reasonMax={500}
         body={
           <div className="form">
+            <label className="lbl">תפקיד חדש
+              <select value={details.newRole} onChange={(e) => setDetails({ ...details, newRole: e.target.value })}>
+                <option value="שחקן">שחקן</option><option value="אזרח">אזרח</option>
+              </select>
+            </label>
+            <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={details.notes} onChange={(e) => setDetails({ ...details, notes: e.target.value })} /></label>
             {canBlock && <label className="check"><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} /> גם לחסום אותו מחזרה לצוות (רשימה שחורה)</label>}
             {block && <DurationPicker value={d} onChange={setD} />}
           </div>
         }
         onClose={() => setOpen(false)}
-        onConfirm={(reason) => act(() => post(`/admin/staff/${p.discordId}/remove`, block ? { blacklist: { ...d, reason: reason || undefined } } : {}), block ? "הוסר מהצוות ונחסם. הרולים יורדים, הוא יוצא מהשרת והחדר האישי נמחק בעוד כמה שניות." : "הוסר מהצוות. הרולים יורדים והוא יוצא מהשרת בעוד כמה שניות.")}
+        onConfirm={(reason) => act(() => post(`/admin/staff/${p.discordId}/remove`, { ...details, reason, ...(block ? { blacklist: d } : {}) }), block ? "הוסר מהצוות ונחסם. הרולים יורדים, הוא יוצא מהשרת והחדר האישי נמחק בעוד כמה שניות." : "הוסר מהצוות. הרולים יורדים והוא יוצא מהשרת בעוד כמה שניות.")}
       />
     </Card>
   );

@@ -1,5 +1,5 @@
 import {
-  EmbedBuilder, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type GuildMember,
+  EmbedBuilder, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type Guild, type GuildMember,
 } from "discord.js";
 import { prisma } from "@ng/db";
 import {
@@ -21,6 +21,8 @@ export function holdCommandBuilders() {
       .addSubcommand((s) => s.setName("add").setDescription("הוספה לרשימה השחורה")
         .addStringOption((o) => o.setName("duration").setDescription("לכמה זמן").setRequired(true).addChoices(...DURATION_CHOICES))
         .addStringOption((o) => o.setName("reason").setDescription("סיבה").setRequired(true).setMaxLength(300))
+        .addStringOption((o) => o.setName("notes").setDescription("הערות (אין? לכתוב xxx)").setRequired(true).setMaxLength(500))
+        .addStringOption((o) => o.setName("approved_by").setDescription("Discord ID של מי שאישר").setRequired(true))
         .addUserOption((o) => o.setName("user").setDescription("המשתמש (אם הוא בשרת)"))
         .addStringOption((o) => o.setName("user_id").setDescription("או: Discord ID, גם של מי שלא בשרת (קליק ימני ← Copy User ID)"))
         .addIntegerOption((o) => o.setName("days").setDescription("מותאם: מספר ימים").setMinValue(1))
@@ -102,26 +104,37 @@ async function entryId(i: ChatInputCommandInteraction, kind: "blacklist" | "rank
 }
 
 /** נעילה כבר בהוספה (האפשרות lock): רק למי שמורשה לנעול */
-async function lockOnAdd(i: ChatInputCommandInteraction, key: "blacklist.lock" | "rankhold.lock") {
+async function lockOnAdd(i: ChatInputCommandInteraction, member: GuildMember, key: "blacklist.lock" | "rankhold.lock") {
   if (!i.options.getBoolean("lock")) return undefined;
-  const member = i.member as GuildMember | null;
-  if (!member || !(await can(member, key))) throw new NgError("אין לך הרשאה לנעול", "FORBIDDEN");
+  if (!(await can(member, key))) throw new NgError("אין לך הרשאה לנעול", "FORBIDDEN");
   return roleLevelOf(member);
+}
+
+/** "אישור": מזהה שהודבק בטופס, אחרי בדיקה מול דיסקורד */
+async function approverId(i: ChatInputCommandInteraction): Promise<string> {
+  const id = i.options.getString("approved_by")!.match(/\d{17,20}/)?.[0];
+  if (!id) throw new NgError("approved_by צריך להיות Discord ID של 17-20 ספרות (קליק ימני על המשתמש ← Copy User ID)");
+  if (!(await i.client.users.fetch(id).catch(() => null))) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${id}. כדאי לבדוק שהמספר הועתק נכון`);
+  return id;
 }
 
 const LOCKED = " 🔒 נעול: רק מי שבדרגה שלך ומעלה יוכל להוריד.";
 
-export async function routeHolds(key: string, i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway): Promise<Reply | null> {
-  const level = () => roleLevelOf(i.member as GuildMember);
+export async function routeHolds(
+  key: string, i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGateway, ctx: { guild: Guild; member: GuildMember },
+): Promise<Reply | null> {
+  const level = () => roleLevelOf(ctx.member);
   switch (key) {
     case "blacklist.add": {
       const { id, name } = await resolveTarget(i);
-      const lock = await lockOnAdd(i, "blacklist.lock");
+      const lock = await lockOnAdd(i, ctx.member, "blacklist.lock");
+      const notes = i.options.getString("notes")!;
+      const approvedBy = await approverId(i);
       // קודם חסימה, כשהוא עוד בצוות (עם הדרגה שלו). אם הוא בצוות: אחר כך הסרה מלאה ו-Kick
-      const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name, lock });
+      const e = await addToBlacklist(actor, id, i.options.getString("reason")!, expiryFrom(i), { name, lock, notes, approvedBy });
       const head = `⛔ ${who(id, name)} נוסף לרשימה השחורה (#${e.number}) ${untilText(e.expiresAt)}.${lock ? LOCKED : ""}`;
       if (!e.staffRank) return head;
-      return `${head}\n${removalText(id, await removeAndExpel(i, actor, id, true))}`;
+      return `${head}\n${removalText(id, await removeAndExpel(i, ctx.guild, actor, id, true, { newRole: "אזרח", reason: e.reason, notes }))}`;
     }
     case "blacklist.remove": {
       const id = await entryId(i, "blacklist");
@@ -138,7 +151,7 @@ export async function routeHolds(key: string, i: ChatInputCommandInteraction, ac
     case "blacklist.check": return checkText(i);
     case "rankhold.add": {
       const user = i.options.getUser("user")!;
-      const lock = await lockOnAdd(i, "rankhold.lock");
+      const lock = await lockOnAdd(i, ctx.member, "rankhold.lock");
       const h = await addRankHold(actor, user.id, i.options.getString("reason")!, expiryFrom(i), gw, { lock });
       return `⏸️ הקידום של <@${user.id}> מעוכב (#${h.number}) ${untilText(h.expiresAt)}. נשלחה לו הודעה פרטית.${lock ? LOCKED : ""}`;
     }

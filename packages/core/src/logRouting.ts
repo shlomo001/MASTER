@@ -13,6 +13,8 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   if (group === "mgmt") return null;
   // התחברויות: נשמרות במסד לחקירה, ולא מציפות את ערוצי הלוג
   if (group === "auth") return null;
+  // התפקדויות שיחה והדרכה: גלויות רק להנהלה, ולכן לא בלוג הכללי
+  if (group === "talk" || group === "training") return null;
   switch (row.action) {
     case "staff.add":
       return "join";

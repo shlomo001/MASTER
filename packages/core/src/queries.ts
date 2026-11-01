@@ -60,7 +60,8 @@ export async function staffProfile(discordId: string) {
     activity: m.activity, activityPct: m.activityPct, notSlot: m.notSlot, notSlotReason: m.notSlotReason,
     joinedAt: m.joinedAt, rankSince: m.rankSince, personalChannelId: m.personalChannelId,
     score: summary.score, weight: summary.weight,
-    warnings: summary.active.map((w) => ({ ...warningView(w), issuedBy: w.issuedBy })),
+    // ההסבר וההערות פנימיים: רק כאן, לא בעמוד האישי של חבר הצוות
+    warnings: summary.active.map((w) => ({ ...warningView(w), issuedBy: w.issuedBy, detail: w.detail, notes: w.notes })),
     notes: m.staffNotes.map((n) => ({ text: n.text, by: n.by, createdAt: n.createdAt })),
     hold: hold ? { number: hold.number, reason: hold.reason, by: hold.by, createdAt: hold.createdAt, expiresAt: hold.expiresAt, daysLeft: daysLeft(hold.expiresAt, now), ...lockView(hold) } : null,
     absences,

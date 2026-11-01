@@ -24,6 +24,7 @@ const discord: DiscordApi = {
     { id: ADMIN_ROLE, name: "Admin", position: 8, managed: false },
   ]),
   channels: vi.fn(async () => []),
+  channelsOf: vi.fn(async () => []),
 };
 const config = { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] };
 const roomy: Limits = { auth: { max: 1000, windowMs: 60_000 }, session: { max: 1000, windowMs: 60_000 }, write: { max: 1000, windowMs: 60_000 } };
@@ -210,13 +211,13 @@ describe("rank hierarchy through the website", () => {
     expect((await post(app, "/admin/staff", { discordId: U.target, rankKey: "senior_admin" }, manager)).status).toBe(403);
     expect(await prisma.staffMember.count()).toBe(0);
     expect((await post(app, "/admin/staff", { discordId: U.target, rankKey: "helper" }, manager)).status).toBe(201);
-    const promote = { rankKey: "senior_admin", confirmInactive: true };
+    const promote = { rankKey: "senior_admin", reason: "סיבה", notes: "xxx", confirmInactive: true };
     expect((await post(app, `/admin/staff/${U.target}/rank`, promote, manager)).status).toBe(403);
     expect((await post(app, `/admin/staff/${U.target}/rank`, promote, await as(U.owner))).status).toBe(200);
   });
 
   it("a member's old record does not let them act from outside the staff", async () => {
     await addStaff({ id: "system", source: "SYSTEM" }, { discordId: U.target, niceName: "t", rankKey: "helper" });
-    expect((await post(app, `/admin/staff/${U.target}/rank`, { rankKey: "senior_admin" }, await as(U.member))).status).toBe(403);
+    expect((await post(app, `/admin/staff/${U.target}/rank`, { rankKey: "senior_admin", reason: "סיבה", notes: "xxx" }, await as(U.member))).status).toBe(403);
   });
 });

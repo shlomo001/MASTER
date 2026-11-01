@@ -9,7 +9,7 @@ import {
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
   OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
   setBlacklistLock, setRankHoldLock, type RoleLevel, MAX_ATTEMPTS, retryPending,
-  activityHistory, describeAudit, formatDate, getReport, listReports, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
+  activityHistory, describeAudit, formatDate, getReport, listReports, MIRROR_KINDS, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
 } from "@ng/core";
 import type { Deps } from "./app.js";
 import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
@@ -82,9 +82,9 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   });
 
   app.post("/admin/staff/:id/rank", async (c) => {
-    const b = await body(c, z.object({ rankKey: z.string().min(1), confirmInactive: z.boolean().optional() }));
+    const b = await body(c, z.object({ rankKey: z.string().min(1), reason: text(500), notes: text(500), confirmInactive: z.boolean().optional() }));
     const id = c.req.param("id");
-    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive, level: await roleLevel(c) });
+    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive, level: await roleLevel(c), reason: b.reason, notes: b.notes });
     await notifyRankChange(gw, id, r.from.displayName, r.rank.displayName);
     return c.json({ rankName: r.rank.displayName });
   });
@@ -112,7 +112,10 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   // הסרה מהצוות. עם חסימה: החסימה קודם, כשהוא עוד בצוות (כמו בבוט), ואז הסרה ו-Kick
   app.post("/admin/staff/:id/remove", async (c) => {
-    const b = await body(c, z.object({ blacklist: durationSchema.extend({ reason: z.string().max(300).optional() }).optional() }));
+    const b = await body(c, z.object({
+      newRole: z.enum(["שחקן", "אזרח"]), reason: text(500), notes: text(500),
+      blacklist: durationSchema.extend({ reason: z.string().max(300).optional() }).optional(),
+    }));
     const id = c.req.param("id");
     const actor = c.get("actor");
     // הסרה עם חסימה: צריך גם את הרשאת הרשימה השחורה
@@ -120,11 +123,11 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     let blocked = b.blacklist ? await activeBlacklist(id) : null;
     if (b.blacklist && !blocked) {
       const name = (await prisma.staffMember.findUnique({ where: { discordId: id } }))?.niceName;
-      blocked = await addToBlacklist(actor, id, b.blacklist.reason?.trim() || "הוסר מהצוות", expiryOf(b.blacklist), { name });
+      blocked = await addToBlacklist(actor, id, b.blacklist.reason?.trim() || b.reason, expiryOf(b.blacklist), { name, notes: b.notes });
     }
     // ההסרה והפעולה בתור יחד: לא יכול לקרות שהוסר במערכת ונשאר בדיסקורד.
     // נחסם: החדר האישי נמחק. אחרת: ההנהלה נשאלת מה לעשות איתו
-    await removeStaff(actor, id, (tx) => enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)", blacklisted: !!blocked, actor }, tx));
+    await removeStaff(actor, id, (tx) => enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)", blacklisted: !!blocked, actor }, tx), { newRole: b.newRole, reason: b.reason, notes: b.notes });
     return c.json({ blacklist: blocked ? { number: blocked.number, expiresAt: blocked.expiresAt } : null });
   });
 
@@ -151,7 +154,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       return {
         discordId: m.discordId, niceName: m.niceName, rankName: m.rank.displayName, weight: s.weight, score: s.score,
         warnings: m.warnings.map((w) => ({
-          id: w.id, number: w.number, type: w.type, typeLabel: typeLabel(w.type), reason: w.reason,
+          id: w.id, number: w.number, type: w.type, typeLabel: typeLabel(w.type), reason: w.reason, detail: w.detail, notes: w.notes,
           issuedBy: w.issuedBy, issuedAt: w.issuedAt, expiresAt: w.expiresAt,
         })),
       };
@@ -162,6 +165,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   app.post("/admin/staff/:id/warnings", async (c) => {
     const b = await body(c, z.object({
       reason: text(300),
+      detail: text(1000),
+      notes: text(500),
       type: z.enum(["SINGLE", "DOUBLE", "PRE_REMOVAL"]).optional(),
       days: z.number().int().min(0).max(3650).nullish(),
       until: z.string().max(20).nullish(),
@@ -170,7 +175,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       : b.days === 0 ? null
       : b.days ? new Date(Date.now() + b.days * DAY)
       : undefined;
-    const { warning, summary } = await giveWarning(c.get("actor"), { discordId: c.req.param("id"), reason: b.reason, type: b.type, expiresAt }, gw);
+    const { warning, summary } = await giveWarning(c.get("actor"), { discordId: c.req.param("id"), reason: b.reason, detail: b.detail, notes: b.notes, type: b.type, expiresAt }, gw);
     return c.json({ number: warning.number, score: summary.score }, 201);
   });
 
@@ -265,15 +270,16 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   // לפי Discord ID, גם של מי שלא בשרת. ה-ID נבדק מול דיסקורד, והשם נשמר
   app.post("/admin/blacklist", async (c) => {
-    const b = await body(c, durationSchema.extend({ discordId, reason: text(300), lock: z.boolean().optional() }));
+    const b = await body(c, durationSchema.extend({ discordId, reason: text(300), notes: text(500), approvedBy: discordId, lock: z.boolean().optional() }));
     const lock = await lockOnAdd(c, b.lock, "blacklist.lock");
     const u = await deps.discord.user(b.discordId);
     if (!u) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${b.discordId}. כדאי לבדוק שהמספר הועתק נכון`);
+    if (!(await deps.discord.user(b.approvedBy))) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${b.approvedBy} שמופיע ב"אישור". כדאי לבדוק שהמספר הועתק נכון`);
     const actor = c.get("actor");
-    const e = await addToBlacklist(actor, b.discordId, b.reason, expiryOf(b), { name: u.name, lock });
+    const e = await addToBlacklist(actor, b.discordId, b.reason, expiryOf(b), { name: u.name, lock, notes: b.notes, approvedBy: b.approvedBy });
     // חבר צוות: החסימה נרשמה כשהוא עוד בצוות. עכשיו הסרה מלאה ו-Kick
     if (e.staffRank) {
-      await removeStaff(actor, b.discordId);
+      await removeStaff(actor, b.discordId, undefined, { newRole: "אזרח", reason: b.reason, notes: b.notes });
       await enqueue("expel_member", { discordId: b.discordId, reason: "staff bot: blacklisted (website)", blacklisted: true, actor });
     }
     return c.json({ number: e.number, expiresAt: e.expiresAt, removedFromStaff: !!e.staffRank }, 201);
@@ -352,6 +358,16 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     activityStreak: z.object({ enabled: z.boolean(), weeks: z.number().int().min(1).max(12) }).partial(),
     promoActiveWeeks: z.number().int().min(0).max(12),
     mgmt: z.object({ adminRoleId: snowflake.nullable(), ignoredRoleIds: z.array(snowflake).max(50), excludedRoleIds: z.array(snowflake).max(50) }).partial(),
+    secondGuild: z.object({ guildId: snowflake.nullable() }),
+    activitySource: z.object({
+      enabled: z.boolean(), dryRun: z.boolean(),
+      reportsChannelId: snowflake.nullable(), ticketsChannelId: snowflake.nullable(), authorId: snowflake.nullable(),
+    }).partial().strict(),
+    // since לא נשלח מבחוץ: הוא נקבע כשמפעילים, כדי שאי אפשר יהיה להציף את השרת השני בעבר
+    mirror: z.object({
+      enabled: z.boolean(), blacklistRoleId: snowflake.nullable(),
+      channels: z.object(Object.fromEntries(MIRROR_KINDS.map((k) => [k, snowflake.nullable()]))).partial().strict(),
+    }).partial().strict(),
   }).partial().strict();
 
   // ---------- מטריצת ההרשאות (רק לבעלים, נאכף ב-routePerms) ----------
@@ -382,8 +398,14 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       [b.approvalRoleId, b.exceptionsRoleId, b.mgmt?.adminRoleId, ...(b.staffBaseRoleIds ?? []), ...(b.channelAccessRoleIds ?? [])],
       [b.activityChannelId, b.archiveCategoryId, b.exceptionsChannelId, ...Object.values((b.logChannels ?? {}) as Record<string, string | null>)],
     );
-    await updateSettings(b as Partial<Settings>);
+    // שינוי השרת השני יכול להוציא נתונים החוצה, ולכן רק הבעלים, גם אם הרשאת ההגדרות הועברה
+    if (b.secondGuild && !c.get("owner")) throw new NgError("רק הבעלים יכולים לקבוע את השרת השני", "FORBIDDEN");
+    const before = await getSettings();
+    // הפעלה: רק מה שקורה מעכשיו נשלח
+    const mirror = b.mirror?.enabled && !before.mirror.enabled ? { ...b.mirror, since: new Date().toISOString() } : b.mirror;
+    await updateSettings({ ...b, ...(mirror ? { mirror } : {}) } as Partial<Settings>);
     await audit(c.get("actor"), "config.settings", undefined, b);
+    if (b.secondGuild && b.secondGuild.guildId !== before.secondGuild.guildId) await enqueue("register_commands", {});
     // הגדרות ההנהלה השתנו: הבוט מחשב מחדש מי הנהלה (בלי לחכות לסנכרון השעתי)
     if (b.mgmt) await enqueue("sync_mgmt", {});
     return c.json({ ok: true });
@@ -391,6 +413,12 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   app.get("/admin/discord/roles", async (c) => c.json(await deps.discord.roles()));
   app.get("/admin/discord/channels", async (c) => c.json(await deps.discord.channels()));
+  // הערוצים של השרת השני. לפני שהבוט נכנס אליו דיסקורד מסרב, וזה מצב רגיל
+  app.get("/admin/discord/second-guild/channels", async (c) => {
+    const { guildId } = (await getSettings()).secondGuild;
+    const channels = guildId ? await deps.discord.channelsOf(guildId).catch(() => null) : null;
+    return c.json({ joined: !!channels, channels: channels ?? [] });
+  });
 
   // ---------- דוח, מצב המערכת, סנכרון ----------
 
@@ -535,7 +563,7 @@ const nameCache = new Map<string, { name: string | null; at: number }>();
 /**
  * שם לכל ID: חבר צוות ← השם בשרת הדיסקורד ← השם מהכניסה לאתר ← השם שנשמר בחסימה. אחרת null.
  */
-async function displayNames(deps: Deps, ids: string[]): Promise<Map<string, string>> {
+export async function displayNames(deps: Deps, ids: string[]): Promise<Map<string, string>> {
   const ids2 = [...new Set(ids.filter((x) => /^\d{17,20}$/.test(x)))];
   const out = new Map<string, string>();
   for (const s of await prisma.staffMember.findMany({ where: { discordId: { in: ids2 } }, select: { discordId: true, niceName: true } })) {
@@ -569,7 +597,8 @@ async function logRows(deps: Deps, q: { member?: string; group?: string; before?
     where: {
       // כפילויות שלא נשלחות גם ללוג בדיסקורד
       action: { notIn: ["role.detected", "activity.snapshot"], not: { startsWith: "mgmt." } },
-      AND: [{ action: { not: { startsWith: "auth." } } }, ...(member ? [{ OR: [{ target: member }, { actor: member }] }] : [])],
+      // התפקדויות שיחה והדרכה גלויות רק להנהלה
+      AND: [{ action: { not: { startsWith: "auth." } } }, { action: { not: { startsWith: "talk." } } }, { action: { not: { startsWith: "training." } } }, ...(member ? [{ OR: [{ target: member }, { actor: member }] }] : [])],
       ...(prefixes ? { OR: prefixes.map((p) => ({ action: { startsWith: p } })) } : {}),
       ...(q.before && !isNaN(+q.before) ? { createdAt: { lt: q.before } } : {}),
     },
