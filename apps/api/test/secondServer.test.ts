@@ -148,6 +148,60 @@ describe("talks and trainings", () => {
     expect((await post("/mgmt-log/trainings", { ...training, trainees: "" }, c)).status).toBe(400);
   });
 
+  describe("hiding from the site", () => {
+    const seniorMgmt = "100000000000000106";
+    const juniorMgmt = "100000000000000107";
+    beforeEach(async () => {
+      inGuild[seniorMgmt] = [R.admin];
+      inGuild[juniorMgmt] = [R.sa];
+      await syncMgmtMembers([
+        { discordId: U.mgmt, name: "mgmt", role: { id: R.admin, name: "מנהל קהילה", position: 12 } },
+        { discordId: seniorMgmt, name: "senior", role: { id: R.admin, name: "מנהל קהילה", position: 12 } },
+        { discordId: juniorMgmt, name: "junior", role: { id: R.sa, name: "SA", position: 5 } },
+      ]);
+    });
+    afterAll(() => { delete inGuild[seniorMgmt]; delete inGuild[juniorMgmt]; });
+
+    const record = async (path: string, data: unknown) => {
+      expect((await post(path, data, await as(U.owner))).status).toBe(201);
+      const list = await (await get(path, await as(U.owner))).json() as { id: string }[];
+      return list[0]!.id;
+    };
+
+    it("a community manager and up hides a talk, and it leaves the page", async () => {
+      const id = await record("/mgmt-log/talks", talk);
+      const c = await as(seniorMgmt);
+      expect((await post(`/mgmt-log/talks/${id}/hide`, {}, c)).status).toBe(200);
+      expect(await (await get("/mgmt-log/talks", c)).json()).toEqual([]);
+      expect(await prisma.staffTalk.count()).toBe(1);
+    });
+
+    it("the owner hides a training", async () => {
+      const id = await record("/mgmt-log/trainings", training);
+      expect((await post(`/mgmt-log/trainings/${id}/hide`, {}, await as(U.owner))).status).toBe(200);
+      expect(await (await get("/mgmt-log/trainings", await as(U.owner))).json()).toEqual([]);
+    });
+
+    it("a lower management member can read but not hide", async () => {
+      const id = await record("/mgmt-log/talks", talk);
+      const c = await as(juniorMgmt);
+      expect((await get("/mgmt-log/talks", c)).status).toBe(200);
+      expect((await post(`/mgmt-log/talks/${id}/hide`, {}, c)).status).toBe(403);
+      expect(((await (await get("/mgmt-log/talks", c)).json()) as unknown[]).length).toBe(1);
+    });
+
+    it("hiding an unknown record is a 404", async () => {
+      expect((await post("/mgmt-log/talks/nope/hide", {}, await as(U.owner))).status).toBe(404);
+    });
+
+    it("hiding creates no work for the bot, so Discord is untouched", async () => {
+      const id = await record("/mgmt-log/talks", talk);
+      const before = await prisma.pendingAction.count();
+      await post(`/mgmt-log/talks/${id}/hide`, {}, await as(U.owner));
+      expect(await prisma.pendingAction.count()).toBe(before);
+    });
+  });
+
   it("the notes stay out of the general log and its export", async () => {
     const c = await as(U.owner);
     await post("/mgmt-log/talks", talk, c);

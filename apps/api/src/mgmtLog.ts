@@ -1,6 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { addTalk, addTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
+import { addTalk, addTraining, hideTalk, hideTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
 import { displayNames } from "./admin.js";
 import type { Deps } from "./app.js";
 import { body, discordId, text, type Env } from "./http.js";
@@ -10,6 +10,12 @@ const MAX_PEOPLE = 30;
 /** כל חבר הנהלה והבעלים, בלי קשר למטריצת ההרשאות. ההערות יכולות להיות רגישות */
 const gate: MiddlewareHandler<Env> = async (c, next) => {
   if (!c.get("owner") && !c.get("mgmtMember") && !c.get("mgmtAdmin")) return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
+  await next();
+};
+
+/** הסרה מהאתר: מנהל קהילה ומעלה והבעלים */
+const hideGate: MiddlewareHandler<Env> = async (c, next) => {
+  if (!c.get("owner") && !c.get("mgmtAdmin")) return c.json({ error: "רק מנהל קהילה ומעלה יכול להסיר התפקדות מהאתר" }, 403);
   await next();
 };
 
@@ -40,6 +46,11 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
     return c.json({ number: t.number }, 201);
   });
 
+  app.post("/mgmt-log/talks/:id/hide", hideGate, async (c) => {
+    await hideTalk(c.get("actor"), c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
   app.get("/mgmt-log/trainings", async (c) => {
     const rows = await listTrainings();
     const names = await displayNames(deps, rows.flatMap((t) => [t.trainerId, t.by, ...t.trainees]));
@@ -53,5 +64,10 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
       trainees: await people(b.trainees, "הנבחנים"),
     });
     return c.json({ number: t.number }, 201);
+  });
+
+  app.post("/mgmt-log/trainings/:id/hide", hideGate, async (c) => {
+    await hideTraining(c.get("actor"), c.req.param("id"));
+    return c.json({ ok: true });
   });
 }

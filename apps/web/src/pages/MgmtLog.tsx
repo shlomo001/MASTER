@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
 import { day } from "../lib/format";
-import { Card, Empty, PageHead, useAction } from "../ui";
+import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction } from "../ui";
 
 interface Talk { id: string; number: number; discordId: string; name: string | null; subject: string; attendeeNames: string[]; notes: string; createdAt: string }
 interface Training { id: string; number: number; trainerName: string | null; subject: string; traineeNames: string[]; notes: string; createdAt: string }
@@ -13,6 +13,11 @@ const PEOPLE_HINT = "תיוגים או מזהי דיסקורד, מופרדים �
 export function MgmtLogPage() {
   const talks = useQuery({ queryKey: ["mgmt-log", "talks"], queryFn: () => api<Talk[]>("/mgmt-log/talks") });
   const trainings = useQuery({ queryKey: ["mgmt-log", "trainings"], queryFn: () => api<Training[]>("/mgmt-log/trainings") });
+  const act = useAction();
+  const me = useContext(MeContext);
+  // השרת אוכף. כאן רק מסתירים את הכפתור
+  const canHide = !!me && (me.owner || me.mgmtAdmin);
+  const [hide, setHide] = useState<{ path: string; label: string } | null>(null);
   return (
     <>
       <PageHead title="התפקדויות" sub="שיחות והדרכות של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
@@ -32,6 +37,7 @@ export function MgmtLogPage() {
                     <div className="meta">{t.notes}</div>
                     <div className="meta">{day(t.createdAt)}</div>
                   </div>
+                  {canHide && <button className="btn small" onClick={() => setHide({ path: `/mgmt-log/talks/${t.id}/hide`, label: `שיחה #${t.number}` })}>מחיקה</button>}
                 </li>
               ))}
             </ul>
@@ -49,12 +55,17 @@ export function MgmtLogPage() {
                     <div className="meta">{t.notes}</div>
                     <div className="meta">{day(t.createdAt)}</div>
                   </div>
+                  {canHide && <button className="btn small" onClick={() => setHide({ path: `/mgmt-log/trainings/${t.id}/hide`, label: `הדרכה #${t.number}` })}>מחיקה</button>}
                 </li>
               ))}
             </ul>
           ) : <Empty>{trainings.isLoading ? "טוען..." : "עוד לא נרשמו הדרכות."}</Empty>}
         </Card>
       </div>
+      <ConfirmDialog open={!!hide} tone="danger" title={`מחיקת ${hide?.label ?? ""} מהאתר`} confirm="מחיקה מהאתר"
+        body={<p>הרישום לא יופיע יותר באתר. ההודעה בדיסקורד לא נמחקת, ואותה מוחקים ידנית.</p>}
+        onClose={() => setHide(null)}
+        onConfirm={() => act(() => post(hide!.path, {}), `${hide!.label} נמחקה מהאתר.`)} />
     </>
   );
 }
