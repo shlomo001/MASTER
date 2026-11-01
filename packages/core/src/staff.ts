@@ -1,3 +1,4 @@
+import { addTraining, promotionTraining } from "./talks.js";
 import { prisma, type Activity, type Prisma, type StaffMember } from "@ng/db";
 import { audit } from "./audit.js";
 import { assertCanActOn, assertCanGrantRank } from "./permissions.js";
@@ -128,6 +129,10 @@ export async function setRank(
       from: member.rankKey, to: rankKey, ...early, ...override,
       ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.notes ? { notes: opts.notes } : {}),
     }, tx);
+    // רול שניתן ידנית בדיסקורד מגיע בשם "system": אין מי שקידם, ולכן בלי הדרכה
+    if (rank.level > member.rank.level && /^\d{17,20}$/.test(actor.id)) {
+      await addTraining(actor, promotionTraining(actor.id, discordId, rank.displayName), tx);
+    }
     return u;
   });
   const sync = gw ? await gw.syncMember(discordId) : undefined;

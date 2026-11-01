@@ -63,6 +63,53 @@ describe("new form fields", () => {
   });
 });
 
+describe("a training roll call on every promotion", () => {
+  const manager: Actor = { id: "100000000000000900", source: "DISCORD" };
+  const promote = (actor: Actor, rank: string) => setRank(actor, ID, rank, undefined, { skipPermission: true, confirmInactive: true, reason: "r", notes: "n" });
+
+  it("a promotion records a training by whoever promoted, named after the new rank", async () => {
+    await addStaff(boss, { discordId: ID, niceName: "A", rankKey: "helper" });
+    await promote(manager, "moderator");
+    const t = await prisma.training.findFirstOrThrow();
+    const rank = await prisma.rankConfig.findUniqueOrThrow({ where: { key: "moderator" } });
+    expect(t).toMatchObject({ trainerId: manager.id, by: manager.id, trainees: [ID], subject: `הדרכה ${rank.displayName}`, notes: "xxx" });
+    expect(payload(await lastAudit("training.add"))).toMatchObject({ trainees: [ID], subject: `הדרכה ${rank.displayName}`, notes: "xxx" });
+    expect((await lastAudit("training.add"))?.actor).toBe(manager.id);
+  });
+
+  it("every step up, including to the top rank", async () => {
+    await addStaff(boss, { discordId: ID, niceName: "A", rankKey: "helper" });
+    for (const rank of ["moderator", "admin", "senior_admin"]) await promote(manager, rank);
+    expect(await prisma.training.count()).toBe(3);
+  });
+
+  it("a demotion records no training", async () => {
+    await addStaff(boss, { discordId: ID, niceName: "A", rankKey: "admin" });
+    await promote(manager, "helper");
+    expect(await prisma.training.count()).toBe(0);
+  });
+
+  it("a role given by hand in Discord records no training", async () => {
+    await addStaff(boss, { discordId: ID, niceName: "A", rankKey: "helper" });
+    // כך הבוט מזהה רול שניתן ידנית, ראו events.ts ו-reconcile.ts
+    await setRank({ id: "system", source: "DISCORD" }, ID, "moderator", undefined, { skipPermission: true, confirmInactive: true });
+    expect(await prisma.training.count()).toBe(0);
+  });
+
+  it("a promotion that fails records nothing", async () => {
+    await addStaff(boss, { discordId: ID, niceName: "A", rankKey: "helper" });
+    await expect(promote(manager, "no-such-rank")).rejects.toThrow();
+    expect(await prisma.training.count()).toBe(0);
+  });
+
+  it("the training can be hidden like any other", async () => {
+    await addStaff(boss, { discordId: ID, niceName: "A", rankKey: "helper" });
+    await promote(manager, "moderator");
+    await hideTraining(manager, (await prisma.training.findFirstOrThrow()).id);
+    expect(await listTrainings()).toHaveLength(0);
+  });
+});
+
 describe("talks and trainings", () => {
   it("a talk is stored and logged", async () => {
     const t = await addTalk(boss, { discordId: ID, subject: "חוסר פעילות", attendees: ["200000000000000002"], notes: "xxx" });

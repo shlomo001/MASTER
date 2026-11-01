@@ -1,4 +1,4 @@
-import { prisma } from "@ng/db";
+import { prisma, type Prisma } from "@ng/db";
 import { audit } from "./audit.js";
 import { NgError, type Actor } from "./types.js";
 
@@ -17,14 +17,20 @@ export async function addTalk(actor: Actor, input: TalkInput) {
 
 export interface TrainingInput { trainerId: string; trainees: string[]; subject: string; notes: string }
 
-export async function addTraining(actor: Actor, input: TrainingInput) {
+export async function addTraining(actor: Actor, input: TrainingInput, db?: Prisma.TransactionClient) {
   if (!input.trainees.length) throw new NgError("צריך לציין לפחות נבחן אחד");
-  return prisma.$transaction(async (tx) => {
+  const write = async (tx: Prisma.TransactionClient) => {
     const training = await tx.training.create({ data: { ...input, by: actor.id } });
     await audit(actor, "training.add", input.trainerId, { number: training.number, trainees: input.trainees, subject: input.subject, notes: input.notes }, tx);
     return training;
-  });
+  };
+  return db ? write(db) : prisma.$transaction(write);
 }
+
+/** בקידום מהבוט או מהאתר נרשמת הדרכה לדרגה החדשה. אם המציאות שונה, מי שקידם מוחק ומתפקד ידנית */
+export const promotionTraining = (actorId: string, discordId: string, rankName: string): TrainingInput => ({
+  trainerId: actorId, trainees: [discordId], subject: `הדרכה ${rankName}`, notes: "xxx",
+});
 
 export const listTalks = (limit = 200) => prisma.staffTalk.findMany({ where: { hiddenAt: null }, orderBy: { createdAt: "desc" }, take: limit });
 export const listTrainings = (limit = 200) => prisma.training.findMany({ where: { hiddenAt: null }, orderBy: { createdAt: "desc" }, take: limit });
