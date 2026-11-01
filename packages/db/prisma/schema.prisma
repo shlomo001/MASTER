@@ -399,6 +399,8 @@ model StaffTalk {
   notes     String
   by        String
   createdAt DateTime @default(now())
+  hiddenAt  DateTime? // הוסר מהאתר. הרשומה נשמרת, ולא נמחקת
+  hiddenBy  String?
 
   @@index([discordId])
   @@index([createdAt])
@@ -414,6 +416,8 @@ model Training {
   notes     String
   by        String
   createdAt DateTime @default(now())
+  hiddenAt  DateTime? // הוסר מהאתר. הרשומה נשמרת, ולא נמחקת
+  hiddenBy  String?
 
   @@index([trainerId])
   @@index([createdAt])
