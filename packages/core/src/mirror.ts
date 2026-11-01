@@ -18,9 +18,11 @@ export function routeMirror(row: MirrorRow, rankLevels: Record<string, number>):
     case "blacklist.add": return "blacklist";
     case "talk.add": return "talks";
     case "training.add": return "trainings";
-    // הסרה מהצוות נשלחת כהורדה בדרגה
-    case "staff.remove": return "demote";
+    // הסרה מהצוות נשלחת כהורדה בדרגה.
+    // בלי סיבה אין טופס מאחורי השינוי (רול ידני, יציאה או Kick בדיסקורד), ובכוונה לא נשלח
+    case "staff.remove": return p.reason ? "demote" : null;
     case "staff.setrank":
+      if (!p.reason) return null;
       return (rankLevels[String(p.to)] ?? 0) > (rankLevels[String(p.from)] ?? 0) ? "promote" : "demote";
   }
   return null;
