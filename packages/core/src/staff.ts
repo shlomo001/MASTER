@@ -80,6 +80,8 @@ export async function setRank(
     confirmInactive?: boolean;
     /** הגובה של המבצע לפי הרולים בדיסקורד */
     level?: RoleLevel;
+    reason?: string;
+    notes?: string;
   } = {},
 ) {
   const at = opts.at ?? new Date();
@@ -120,9 +122,12 @@ export async function setRank(
       data: { rankKey, rankSince: at, status: "ACTIVE" },
     });
     await tx.rankHistory.create({
-      data: { staffId: member.id, fromRank: member.rankKey, toRank: rankKey, changedAt: at, by: actor.id, source: actor.source },
+      data: { staffId: member.id, fromRank: member.rankKey, toRank: rankKey, changedAt: at, by: actor.id, source: actor.source, reason: opts.reason, notes: opts.notes },
     });
-    await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey, ...early, ...override }, tx);
+    await audit(actor, "staff.setrank", discordId, {
+      from: member.rankKey, to: rankKey, ...early, ...override,
+      ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.notes ? { notes: opts.notes } : {}),
+    }, tx);
     return u;
   });
   const sync = gw ? await gw.syncMember(discordId) : undefined;
@@ -167,14 +172,16 @@ export async function addNote(actor: Actor, discordId: string, text: string) {
 
 /** הסרה מהצוות. החדר לא נוגעים בו כאן, הבוט שואל אישור. ההיסטוריה נשמרת. */
 /** then: מה שחייב לקרות יחד עם ההסרה, למשל הפעולה בתור שמוציאה אותו מדיסקורד */
+/** details: מה שנכנס להתפקדות ההורדות. בהסרה אוטומטית אין טופס, ולכן אופציונלי */
 export async function removeStaff(
   actor: Actor, discordId: string, then?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  details: { newRole?: string; reason?: string; notes?: string } = {},
 ): Promise<StaffMember> {
   const m = await requireStaff(discordId);
   await assertCanActOn(actor, discordId);
   const updated = await prisma.$transaction(async (tx) => {
     const u = await tx.staffMember.update({ where: { id: m.id }, data: { status: "REMOVED" } });
-    await audit(actor, "staff.remove", discordId, { rank: m.rankKey }, tx);
+    await audit(actor, "staff.remove", discordId, { rank: m.rankKey, ...details }, tx);
     await then?.(tx);
     return u;
   });

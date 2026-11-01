@@ -17,7 +17,7 @@ function check(userId: string) {
     client: { users: { fetch: vi.fn(async (u: string) => (u === GONE ? Promise.reject(new Error("Unknown User")) : { id: u, username: "kobi", globalName: "Kobi" })) } },
   } as never;
 }
-const run = async (userId: string) => String(await routeHolds("blacklist.check", check(userId), boss, {} as never));
+const run = async (userId: string) => String(await routeHolds("blacklist.check", check(userId), boss, {} as never, {} as never));
 
 async function reset() {
   await prisma.blacklist.deleteMany();

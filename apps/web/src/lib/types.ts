@@ -25,7 +25,7 @@ export type Perm =
 
 export interface Warning {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;
-  reason: string; issuedAt: string; expiresAt: string | null; issuedBy?: string;
+  reason: string; detail?: string | null; notes?: string | null; issuedAt: string; expiresAt: string | null; issuedBy?: string;
 }
 
 export interface Timeline {
@@ -150,7 +150,7 @@ export interface Stats {
 
 export interface MgmtWarningView {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; reason: string;
-  issuedAt: string; expiresAt: string | null; active: boolean; removedAt: string | null; removeWhy: string | null;
+  issuedAt: string; expiresAt: string | null; expiryText?: string | null; active: boolean; removedAt: string | null; removeWhy: string | null;
   issuedBy?: string; removedBy?: string | null;
 }
 

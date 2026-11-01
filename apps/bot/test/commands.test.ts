@@ -54,3 +54,29 @@ describe("command data", () => {
     expect(total).toBeLessThanOrEqual(6000);
   });
 });
+
+describe("second server commands", () => {
+  type Full = { name: string; required?: boolean; type: number; options?: Full[] };
+  const cmds = buildCommandData([{ key: "helper", displayName: "הלפר", level: 1 }]) as unknown as Full[];
+
+  it("Discord's rule: required options come first in every command", () => {
+    const check = (o: { options?: Full[] }) => {
+      const opts = o.options ?? [];
+      const firstOptional = opts.findIndex((x) => !x.required);
+      if (firstOptional >= 0) expect(opts.slice(firstOptional).some((x) => x.required)).toBe(false);
+      for (const x of opts) if (x.options) check(x);
+    };
+    for (const c of cmds) check(c);
+  });
+
+  it("the forms ask for what the messages need", () => {
+    const required = (cmd: string, sub: string) =>
+      cmds.find((c) => c.name === cmd)!.options!.find((o) => o.name === sub)!.options!.filter((o) => o.required).map((o) => o.name);
+    expect(required("warn", "give")).toEqual(["user", "reason", "detail", "notes"]);
+    expect(required("staff", "setrank")).toEqual(["user", "rank", "reason", "notes"]);
+    expect(required("staff", "remove")).toEqual(["user", "new_role", "reason", "notes"]);
+    expect(required("blacklist", "add")).toEqual(["duration", "reason", "notes", "approved_by"]);
+    expect(required("talk", "add")).toEqual(["user", "subject", "attendees", "notes"]);
+    expect(required("training", "add")).toEqual(["trainees", "subject", "notes"]);
+  });
+});

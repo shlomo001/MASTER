@@ -13,6 +13,7 @@ import {
 import { requiredPerm } from "./routePerms.js";
 import { registerAdmin } from "./admin.js";
 import { mgmtSiteEnabled, mgmtStanding, registerMgmt } from "./mgmt.js";
+import { registerMgmtLog } from "./mgmtLog.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
@@ -287,5 +288,6 @@ export function createApp(deps: Deps) {
 
   registerAdmin(app, deps, gw);
   registerMgmt(app, deps, gw, auth);
+  registerMgmtLog(app, deps, auth);
   return app;
 }

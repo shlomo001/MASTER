@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction } from "discord.js";
+import type { ChatInputCommandInteraction, Guild } from "discord.js";
 import { removeStaff, type Actor } from "@ng/core";
 import { roomAfterRemoval } from "./events.js";
 import { expelMember } from "./removal.js";
@@ -10,10 +10,13 @@ export interface Removal { notes: string[]; room: string }
  * נחסם ברשימה השחורה: החדר נמחק. אחרת: שאלה להנהלה מה לעשות איתו.
  * משמש את /staff remove ואת /blacklist add (על מי שעדיין בצוות). ההערות הן מה שנכשל.
  */
-export async function removeAndExpel(i: ChatInputCommandInteraction, actor: Actor, discordId: string, blacklisted = false): Promise<Removal> {
-  await removeStaff(actor, discordId);
-  const notes = await expelMember(i.guild!, discordId, `staff bot: removed from staff by ${i.user.tag}`);
-  const room = await roomAfterRemoval(i.client, i.guild!, discordId, actor, blacklisted);
+export async function removeAndExpel(
+  i: ChatInputCommandInteraction, guild: Guild, actor: Actor, discordId: string, blacklisted = false,
+  details?: { newRole?: string; reason?: string; notes?: string },
+): Promise<Removal> {
+  await removeStaff(actor, discordId, undefined, details);
+  const notes = await expelMember(guild, discordId, `staff bot: removed from staff by ${i.user.tag}`);
+  const room = await roomAfterRemoval(i.client, guild, discordId, actor, blacklisted);
   return { notes, room };
 }
 

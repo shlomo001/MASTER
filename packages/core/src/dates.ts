@@ -22,6 +22,20 @@ export function formatDate(d: Date): string {
   return `${p.day}.${p.month}.${p.year}`;
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "01.11.26" לפי התאריך בישראל. */
+export function formatShortDate(d: Date): string {
+  const p = israelParts(d);
+  return `${pad(p.day)}.${pad(p.month)}.${pad(p.year % 100)}`;
+}
+
+/** "18/10/2026" לפי התאריך בישראל. */
+export function formatSlashDate(d: Date): string {
+  const p = israelParts(d);
+  return `${pad(p.day)}/${pad(p.month)}/${p.year}`;
+}
+
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ["א'", "ב'", "ג'", "ד'", "ה'", "ו'", "ש'"];
 

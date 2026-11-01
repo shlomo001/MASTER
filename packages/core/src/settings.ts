@@ -1,4 +1,5 @@
 import { prisma } from "@ng/db";
+import type { MirrorKind } from "./mirror.js";
 import type { PermMatrix } from "./perms.js";
 
 export interface Settings {
@@ -56,6 +57,20 @@ export interface Settings {
    * הדרגה שמוצגת היא תמיד הרול הכי גבוה של האדם שאינו רול בוט.
    */
   mgmt: { adminRoleId: string | null; ignoredRoleIds: string[]; excludedRoleIds: string[] };
+  /** השרת השני. ריק = הבוט פועל רק בשרת הראשי */
+  secondGuild: { guildId: string | null };
+  /** קריאת טבלאות הפעילות כל שעה מהשרת השני. dryRun: רק רושם מה היה מעדכן */
+  activitySource: {
+    enabled: boolean; dryRun: boolean;
+    reportsChannelId: string | null; ticketsChannelId: string | null;
+    /** הבוט שמפרסם את הטבלאות. הודעה מכל אחד אחר לא נקראת */
+    authorId: string | null;
+  };
+  /**
+   * התפקדויות בשרת השני. since: רק פעולות מהרגע הזה נשלחות, כדי שהפעלה לא תציף אותו בעבר.
+   * blacklistRoleId: הרול שמתויג בהתפקדות הרשימה השחורה.
+   */
+  mirror: { enabled: boolean; since: string | null; blacklistRoleId: string | null; channels: Record<MirrorKind, string | null> };
 }
 
 /** leaveRequests: ערוץ בקשות ההיעדרות (עם כפתורי אישור), לא יעד של לוגים */
@@ -87,6 +102,12 @@ export const DEFAULT_SETTINGS: Settings = {
   promoActiveWeeks: 2,
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
   mgmt: { adminRoleId: null, ignoredRoleIds: [], excludedRoleIds: [] },
+  secondGuild: { guildId: null },
+  activitySource: { enabled: false, dryRun: true, reportsChannelId: null, ticketsChannelId: null, authorId: null },
+  mirror: {
+    enabled: false, since: null, blacklistRoleId: null,
+    channels: { warnings: null, mgmtWarnings: null, blacklist: null, promote: null, demote: null, talks: null, trainings: null },
+  },
 };
 
 const KEY = "settings";

@@ -29,6 +29,8 @@ export function commandPerm(command: string, sub: string | null): PermKey | Perm
   const key = sub ? `${command}.${sub}` : command;
   switch (key) {
     case "leave.request": return null;
+    // נבדק בפקודה עצמה: כל חבר הנהלה, גם בלי הרשאת צפייה
+    case "talk.add": case "talk.list": case "training.add": case "training.list": return null;
     case "staff.add": return "staff.add";
     case "staff.setrank": return "staff.rank";
     case "staff.name": case "staff.activity": case "staff.notslot": case "staff.note": return "staff.edit";

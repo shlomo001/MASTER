@@ -22,6 +22,7 @@ export function devDiscord(): DiscordApi {
     },
     async user(userId) { return { id: userId, name: `user-${userId.slice(-4)}` }; },
     async roles() { return [{ id: "100000000000000901", name: "『〽️』 הלפר", position: 3, managed: false }, { id: "100000000000000902", name: "Gamers Bot [Staff]", position: 2, managed: false }]; },
+    async channelsOf() { return []; },
     async channels() { return [{ id: "100000000000000951", name: "פעילות-צוות", type: 0, parentId: null }, { id: "100000000000000952", name: "ארכיון", type: 4, parentId: null }]; },
   };
 }

@@ -1,4 +1,6 @@
 import cron from "node-cron";
+import type { Client } from "discord.js";
+import { pollActivitySource } from "./activitySource.js";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
@@ -8,7 +10,7 @@ import {
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
 const TZ = { timezone: "Asia/Jerusalem" };
 
-export function startScheduler(gw: DiscordGateway) {
+export function startScheduler(gw: DiscordGateway, client: Client) {
   // יומי ב-03:00: אזהרות שפגו
   cron.schedule("0 3 * * *", () => run("expire", async () => {
     const n = (await expireWarnings(gw)).length;
@@ -30,6 +32,8 @@ export function startScheduler(gw: DiscordGateway) {
   cron.schedule("30 * * * *", () => run("streaks", () => alertActivityStreaks(gw)), TZ);
   // בדיקה שעתית אם הגיע זמן הדוח השבועי
   cron.schedule("5 * * * *", () => run("weekly", () => sendWeeklyReportIfDue(gw)), TZ);
+  // כל שעה: טבלאות הפעילות מהשרת השני (כבוי עד שמפעילים בהגדרות)
+  cron.schedule("10 * * * *", () => run("activity-source", () => pollActivitySource(client)), TZ);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { registerCommands } from "./commands.js";
 import type { Client } from "discord.js";
 import { prisma } from "@ng/db";
 import {
@@ -48,6 +49,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
   return {
     sync_mgmt: async () => {
       await syncMgmt(await guild());
+    },
+    register_commands: async () => {
+      await registerCommands();
     },
     sync_member: async (p) => {
       // סנכרון ידני מהאתר: קודם הדרגה לפי דיסקורד (אם שונתה שם), ואז הסנכרון הרגיל
