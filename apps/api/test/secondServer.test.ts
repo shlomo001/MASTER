@@ -66,6 +66,14 @@ describe("required form fields", () => {
     expect(await payload("staff.setrank")).toMatchObject({ reason: "טעויות", notes: "xxx" });
   });
 
+  it("a promotion from the site records a training, and a demotion does not", async () => {
+    const c = await as(U.owner);
+    await post(`/admin/staff/${U.staff}/rank`, { rankKey: "helper", reason: "x", notes: "y" }, c);
+    expect(await prisma.training.count()).toBe(0);
+    expect((await post(`/admin/staff/${U.staff}/rank`, { rankKey: "moderator", reason: "x", notes: "y", confirmInactive: true }, c)).status).toBe(200);
+    expect(await prisma.training.findFirst()).toMatchObject({ trainerId: U.owner, trainees: [U.staff], notes: "xxx" });
+  });
+
   it("a removal needs the new role, reason and notes", async () => {
     const c = await as(U.owner);
     expect((await post(`/admin/staff/${U.staff}/remove`, {}, c)).status).toBe(400);
