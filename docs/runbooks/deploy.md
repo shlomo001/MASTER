@@ -20,13 +20,14 @@ PR ל-dev ← CI ← סביבת הבדיקות (אוטומטי) ← בדיקה �
 
 ## חזרה לגרסה קודמת
 **Actions ← Rollback ← Run workflow**, ובוחרים סביבה. חוזר הבוט וה-API.
-- **מיגרציות לא מתבטלות.** לכן הן נכתבות לפי [expand/contract](../security/ssdlc.md).
+- **מיגרציות לא מתבטלות ולא רצות בחזרה.** לכן הן נכתבות לפי [expand/contract](../security/ssdlc.md).
+- **אחרי חזרה:** העלאה הבאה חייבת לכלול את המיגרציה שכבר רצה. העלאה מחדש של הגרסה הישנה עצמה תיכשל בבדיקת מבנה המסד.
 - **האתר:** חוזרים ב-Netlify: **Deploys**, בוחרים גרסה קודמת ו-**Publish deploy**.
 - **אם מיגרציה הרסה נתונים:** [שחזור מגיבוי](restore.md).
 
 ## מצב
 ```bash
-ssh -i ~/.ssh/family_bot deploy@2.28.15.125 'ng-deploy status'
+ssh -i ~/.ssh/family_bot deploy@2.28.15.125 '~/bin/ng-deploy status'
 ```
 אחרי המעבר, הקובץ `.current-version` בתיקיית כל סביבה אומר מה רץ. הערך הוא ה-tree של הקוד (`git rev-parse 'HEAD^{tree}'`).
 
@@ -36,6 +37,10 @@ ssh -i ~/.ssh/family_bot deploy@2.28.15.125 'ng-deploy status'
 bash deploy/deploy.sh main
 ```
 זה בונה על השרת, בלי בדיקות ובלי חזרה אוטומטית. אחרי זה רושמים מה קרה ולמה.
+
+## עדכון השער בשרת
+`~/bin/ng-deploy` הוא עותק שמותקן ידנית, והעלאות לא מעדכנות אותו בכוונה: מפתח ה-CI לא יכול לשנות את הכללים של עצמו.
+אחרי שינוי ב-`deploy/server/ng-deploy.sh` מריצים בשרת, מתיקיית הפרויקט: `install -m 755 deploy/server/ng-deploy.sh ~/bin/ng-deploy`.
 
 ## הקמה ראשונה (פעם אחת)
 1. בשרת: `bash deploy/server/install-gate.sh "<המפתח הציבורי של ה-CI>"`.

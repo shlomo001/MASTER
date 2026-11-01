@@ -54,6 +54,12 @@ install_files() {
   mv "$tmp" "$dir/deploy"
 }
 
+# חזרה לגרסה קודמת: רק הבוט וה-API, בלי מיגרציות. המסד יכול כבר להיות חדש מהקוד הישן,
+# ובדיקת המבנה של המיגרציות הייתה נכשלת וחוסמת את החזרה בדיוק כשהיא נחוצה.
+start_previous() {
+  compose "$1" "$2" up -d --no-build --no-deps bot api
+}
+
 wait_healthy() {
   local env="$1" version="$2" deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) svc id state ok
   while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -119,7 +125,7 @@ do_up() {
     echo "==> Rolling back $env to $prev" >&2
     install_files "$dir" "$prev"
     bash "$dir/deploy/server/split-env.sh" "$dir"
-    if compose "$env" "$prev" up -d --no-build --remove-orphans && wait_healthy "$env" "$prev"; then
+    if start_previous "$env" "$prev" && wait_healthy "$env" "$prev"; then
       bash "$dir/deploy/alert.sh" "ההעלאה של $tag ל-$env נכשלה, והמערכת חזרה לגרסה הקודמת ($prev)." || true
     else
       bash "$dir/deploy/alert.sh" "ההעלאה של $tag ל-$env נכשלה, וגם החזרה לגרסה הקודמת נכשלה! צריך לבדוק מיד." || true
@@ -139,7 +145,7 @@ do_rollback() {
   docker image inspect "$(image_of "$prev")" >/dev/null 2>&1 || die "previous image is gone: $prev"
   install_files "$dir" "$prev"
   bash "$dir/deploy/server/split-env.sh" "$dir"
-  compose "$env" "$prev" up -d --no-build --remove-orphans
+  start_previous "$env" "$prev"
   wait_healthy "$env" "$prev" || die "$env is not healthy after rollback to $prev"
   echo "$prev" > "$dir/.current-version"
   echo "$prev" > "$dir/DEPLOYED_VERSION"
