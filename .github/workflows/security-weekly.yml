@@ -1,0 +1,39 @@
+# סריקות שבועיות: פגיעויות חדשות מתגלות גם כשהקוד לא השתנה.
+name: Weekly security scan
+
+on:
+  schedule:
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Rescan the image from main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, persist-credentials: false }
+      - run: docker build -t newgamers-staff:weekly .
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: newgamers-staff:weekly
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  dast:
+    name: ZAP baseline on staging
+    # סריקה פסיבית. רצה רק מול סביבת הבדיקות, לעולם לא מול הייצור
+    if: vars.STAGING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: ZAP baseline
+        run: >-
+          docker run --rm -t
+          ghcr.io/zaproxy/zaproxy:stable@sha256:030d3df57735dacbb83464854758e674dd9ad01d79d12a129a8e58b1fd384238
+          zap-baseline.py -t https://dev--ng-staff-manager.netlify.app -I

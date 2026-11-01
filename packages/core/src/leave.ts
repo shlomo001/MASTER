@@ -1,4 +1,4 @@
-import { prisma } from "@ng/db";
+import { prisma, type Prisma } from "@ng/db";
 import { audit } from "./audit.js";
 import { notifyOnce } from "./notifications.js";
 import { daysInclusive, endOfIsraelDay, formatDayIL, startOfIsraelDay } from "./dates.js";
@@ -18,14 +18,21 @@ export async function addLeave(
   toDate: Date,
   reason?: string,
   gw?: DiscordGateway,
+  opts: { owner?: boolean; beforeCommit?: (tx: Prisma.TransactionClient) => Promise<unknown> } = {},
 ) {
   if (toDate < fromDate) throw new NgError("תאריך סיום לפני התחלה");
+  // היעדרות נחשבת פעילות, ולכן אי אפשר לתת אותה לעצמך. בקשה עוברת דרך requestLeave ואישור של מישהו אחר
+  if (actor.id === discordId && actor.source !== "SYSTEM" && !opts.owner) throw new NgError("אי אפשר לרשום היעדרות לעצמך. צריך להגיש בקשה", "FORBIDDEN");
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
   if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
-  const leave = await prisma.leave.create({
-    data: { staffId: m.id, fromDate, toDate, reason, approvedBy: actor.id },
+  const leave = await prisma.$transaction(async (tx) => {
+    await opts.beforeCommit?.(tx);
+    const l = await tx.leave.create({
+      data: { staffId: m.id, fromDate, toDate, reason, approvedBy: actor.id },
+    });
+    await audit(actor, "leave.add", discordId, { fromDate, toDate, reason }, tx);
+    return l;
   });
-  await audit(actor, "leave.add", discordId, { fromDate, toDate, reason });
   // אם ההיעדרות מתחילה כבר עכשיו: סטטוס 🗓️ והודעה פרטית מיד, בלי לחכות למתזמן
   await syncLeaveStatuses(gw);
   return leave;
@@ -166,20 +173,24 @@ export async function decideLeaveRequest(
   if (req.status !== "PENDING") throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[req.status]}`, "CONFLICT");
   if (req.staff.discordId === actor.id) throw new NgError("אי אפשר לאשר או לדחות בקשה של עצמך", "FORBIDDEN");
 
-  // רק אם עדיין ממתינה: שני מנהלים שלוחצים במקביל, רק אחד מצליח
-  const { count } = await prisma.leaveRequest.updateMany({
-    where: { id: req.id, status: "PENDING" },
-    data: { status: approve ? "APPROVED" : "DENIED", decidedBy: actor.id, decidedAt: new Date(), denyReason: approve ? null : denyReason },
-  });
-  const updated = await prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
-  if (!count) throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[updated.status]}`, "CONFLICT");
+  // רק אם עדיין ממתינה: שני מנהלים שלוחצים במקביל, רק אחד מצליח. אישור וההיעדרות עצמה: הכול או כלום
+  const decide = async (tx: Prisma.TransactionClient) => {
+    const { count } = await tx.leaveRequest.updateMany({
+      where: { id: req.id, status: "PENDING" },
+      data: { status: approve ? "APPROVED" : "DENIED", decidedBy: actor.id, decidedAt: new Date(), denyReason: approve ? null : denyReason },
+    });
+    if (!count) {
+      const cur = await tx.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
+      throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[cur.status]}`, "CONFLICT");
+    }
+  };
   const dates = [
     { name: "מספר בקשה", value: `#${req.number}`, inline: true },
     { name: "מתאריך", value: day(req.fromDate), inline: true },
     { name: "עד", value: day(req.toDate), inline: true },
   ];
   if (approve) {
-    await addLeave(actor, req.staff.discordId, req.fromDate, req.toDate, req.reason, gw);
+    await addLeave(actor, req.staff.discordId, req.fromDate, req.toDate, req.reason, gw, { beforeCommit: decide });
     await gw?.dm(req.staff.discordId, {
       tone: "success",
       title: "✅ בקשת ההיעדרות אושרה",
@@ -187,7 +198,10 @@ export async function decideLeaveRequest(
       fields: dates,
     });
   } else {
-    await audit(actor, "leave.deny", req.staff.discordId, { number: req.number, fromDate: req.fromDate, toDate: req.toDate, reason: req.reason, denyReason });
+    await prisma.$transaction(async (tx) => {
+      await decide(tx);
+      await audit(actor, "leave.deny", req.staff.discordId, { number: req.number, fromDate: req.fromDate, toDate: req.toDate, reason: req.reason, denyReason }, tx);
+    });
     await gw?.dm(req.staff.discordId, {
       tone: "danger",
       title: "❌ בקשת ההיעדרות נדחתה",
@@ -195,7 +209,7 @@ export async function decideLeaveRequest(
       fields: [...dates, ...(denyReason ? [{ name: "סיבת הדחייה", value: denyReason }] : [])],
     });
   }
-  return updated;
+  return prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
 }
 
 export function pendingLeaveRequests() {

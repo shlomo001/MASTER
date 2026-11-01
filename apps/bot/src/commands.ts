@@ -15,7 +15,7 @@ import { buildWeeklyReport } from "./scheduler.js";
 import { detectDates } from "./detect.js";
 import { reportError } from "./errors.js";
 import { promoConfirmButtons } from "./promoConfirm.js";
-import { can, canManage, commandPerm } from "./access.js";
+import { can, canManage, commandPerm, roleLevelOf } from "./access.js";
 import { ensureBotCategoryAccess } from "./gateway.js";
 import { reconcileRank } from "./reconcile.js";
 import { removeDepartedStaff } from "./departed.js";
@@ -243,11 +243,11 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       const { member, sync } = await addStaff(actor, {
         discordId: user!.id, niceName: name, rankKey: rank.key,
         joinedAt: dates.joinedAt, personalChannelId: dates.personalChannelId,
-      }, gw);
+      }, gw, { level: roleLevelOf(i.member as GuildMember) });
       return `✅ <@${user!.id}> צורף לצוות בדרגת **${rank.displayName}**. תאריך כניסה: ${formatDate(member.joinedAt)}${dates.notes.length ? ` (${dates.notes.join(", ")})` : ""}\n${syncText(sync)}`;
     }
     case "staff.setrank": {
-      const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw);
+      const r = await setRank(actor, user!.id, i.options.getString("rank")!, gw, { level: roleLevelOf(i.member as GuildMember) });
       await notifyRankChange(gw, user!.id, r.from.displayName, r.rank.displayName);
       return `✅ הדרגה של <@${user!.id}> עודכנה ל-**${r.rank.displayName}**.\n${syncText(r.sync)}`;
     }

@@ -15,8 +15,21 @@ if (stub) console.warn("[api] DEV: fake Discord (local database only)");
 const app = createApp({ config, discord: stub ? devDiscord() : restDiscord(config) });
 const port = Number(process.env.API_PORT ?? 3001);
 
-serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
+const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
   console.log(`[api] listening on ${port} · sites: ${config.webOrigins.join(", ")}`);
 });
+// כיבוי מסודר: מסיימים בקשות שבדרך, ואם משהו נתקע לא מחכים לנצח
+const shutdown = () => {
+  setTimeout(() => process.exit(0), 5_000).unref();
+  server.close(() => process.exit(0));
+};
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
+// מצב לא ידוע: עדיף ליפול ולעלות מחדש (restart: unless-stopped)
+process.on("uncaughtException", (e) => {
+  console.error("[api] uncaught exception:", e);
+  process.exit(1);
+});
+process.on("unhandledRejection", (e) => console.error("[api] unhandled rejection:", e));
 // ניקוי התחברויות שפגו
 setInterval(() => void purgeSessions().catch(() => undefined), 6 * 3_600_000).unref();

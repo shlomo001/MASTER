@@ -17,9 +17,36 @@ export interface DiscordApi {
 }
 
 const API = "https://discord.com/api/v10";
+const TIMEOUT_MS = 8_000;
+const ROLES_TTL_MS = 60_000;
+/** מחכים ל-429 רק אם זה קצר. אחרת נכשלים מיד, ולא מחזיקים בקשה פתוחה */
+const MAX_RETRY_WAIT_MS = 5_000;
 
-export function restDiscord(cfg: Config): DiscordApi {
-  const bot = (path: string) => fetch(`${API}${path}`, { headers: { Authorization: `Bot ${cfg.botToken}` } });
+export function restDiscord(cfg: Config, opts: { sleep?: (ms: number) => Promise<unknown> } = {}): DiscordApi {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  /** כל קריאה עם timeout, וניסיון נוסף אחד אחרי 429 קצר */
+  const send = async (url: string, init: RequestInit = {}): Promise<Response> => {
+    const go = () => fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await go();
+    if (res.status !== 429) return res;
+    const wait = Number(res.headers.get("retry-after")) * 1000;
+    if (!(wait >= 0) || wait > MAX_RETRY_WAIT_MS) return res;
+    await sleep(wait);
+    return go();
+  };
+  const bot = (path: string) => send(`${API}${path}`, { headers: { Authorization: `Bot ${cfg.botToken}` } });
+  /** כמה בקשות במקביל לאותו דבר: קריאה אחת לדיסקורד */
+  const shared = <T>(inFlight: Map<string, Promise<T>>, key: string, load: () => Promise<T>) => {
+    const cur = inFlight.get(key);
+    if (cur) return cur;
+    const p = load().finally(() => inFlight.delete(key));
+    inFlight.set(key, p);
+    return p;
+  };
+  const memberCalls = new Map<string, Promise<{ roles: string[]; displayName: string } | null>>();
+  type Role = { id: string; name: string; position: number; managed: boolean };
+  const roleCalls = new Map<string, Promise<Role[]>>();
+  let rolesCache: { at: number; roles: Role[] } | null = null;
   const json = async <T>(res: Response): Promise<T> => {
     if (!res.ok) throw new Error(`Discord ${res.status}: ${(await res.text()).slice(0, 200)}`);
     return res.json() as Promise<T>;
@@ -29,7 +56,7 @@ export function restDiscord(cfg: Config): DiscordApi {
 
   return {
     async login(code, redirectUri) {
-      const token = await json<{ access_token: string }>(await fetch(`${API}/oauth2/token`, {
+      const token = await json<{ access_token: string }>(await send(`${API}/oauth2/token`, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
@@ -37,14 +64,16 @@ export function restDiscord(cfg: Config): DiscordApi {
         }),
       }));
       const u = await json<{ id: string; username: string; global_name: string | null; avatar: string | null }>(
-        await fetch(`${API}/users/@me`, { headers: { Authorization: `Bearer ${token.access_token}` } }));
+        await send(`${API}/users/@me`, { headers: { Authorization: `Bearer ${token.access_token}` } }));
       return { id: u.id, name: u.global_name ?? u.username, avatar: avatarUrl(u) };
     },
-    async member(userId) {
-      const res = await bot(`/guilds/${cfg.guildId}/members/${userId}`);
-      if (res.status === 404) return null;
-      const m = await json<{ roles: string[]; nick: string | null; user: { username: string; global_name: string | null } }>(res);
-      return { roles: m.roles, displayName: m.nick ?? m.user.global_name ?? m.user.username };
+    member(userId) {
+      return shared(memberCalls, userId, async () => {
+        const res = await bot(`/guilds/${cfg.guildId}/members/${userId}`);
+        if (res.status === 404) return null;
+        const m = await json<{ roles: string[]; nick: string | null; user: { username: string; global_name: string | null } }>(res);
+        return { roles: m.roles, displayName: m.nick ?? m.user.global_name ?? m.user.username };
+      });
     },
     async user(userId) {
       const res = await bot(`/users/${userId}`);
@@ -53,8 +82,19 @@ export function restDiscord(cfg: Config): DiscordApi {
       return { id: u.id, name: u.global_name ?? u.username };
     },
     async roles() {
-      const rs = await json<{ id: string; name: string; position: number; managed: boolean }[]>(await bot(`/guilds/${cfg.guildId}/roles`));
-      return rs.map(({ id, name, position, managed }) => ({ id, name, position, managed }));
+      if (rolesCache && Date.now() - rolesCache.at < ROLES_TTL_MS) return rolesCache.roles;
+      return shared(roleCalls, "roles", async () => {
+        try {
+          const rs = await json<Role[]>(await bot(`/guilds/${cfg.guildId}/roles`));
+          const roles = rs.map(({ id, name, position, managed }) => ({ id, name, position, managed }));
+          rolesCache = { at: Date.now(), roles };
+          return roles;
+        } catch (e) {
+          // רשימת הרולים כמעט לא משתנה: בתקלה עדיף הרשימה האחרונה
+          if (rolesCache) return rolesCache.roles;
+          throw e;
+        }
+      });
     },
     async channels() {
       const cs = await json<{ id: string; name: string; type: number; parent_id: string | null }[]>(await bot(`/guilds/${cfg.guildId}/channels`));

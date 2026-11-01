@@ -8,7 +8,7 @@ import {
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
   OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
-  setBlacklistLock, setRankHoldLock, type RoleLevel,
+  setBlacklistLock, setRankHoldLock, type RoleLevel, MAX_ATTEMPTS, retryPending,
   activityHistory, describeAudit, formatDate, getReport, listReports, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
 } from "@ng/core";
 import type { Deps } from "./app.js";
@@ -45,6 +45,23 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     return rows.map((r) => ({ ...r, lockedRoleName: r.lockedRoleId ? names.get(r.lockedRoleId) ?? null : null }));
   }
 
+  /**
+   * מי שאינו הבעלים לא יכול להפנות את הבוט לתת רול שגבוה ממנו, או לכתוב לערוץ שלא קיים.
+   * (ההרשאה הזו בעלים בלבד כברירת מחדל, אבל אפשר להעביר אותה הלאה.)
+   */
+  async function assertSafeConfig(c: Context<Env>, roleIds: (string | null | undefined)[], channelIds: (string | null | undefined)[] = []) {
+    if (c.get("owner")) return;
+    const level = await roleLevel(c);
+    for (const id of roleIds) {
+      if (id && (level.topRoleId === id || !level.atLeast(id))) throw new NgError("אפשר לבחור רק רול שנמוך מהרול שלך", "FORBIDDEN");
+    }
+    const wanted = channelIds.filter((x): x is string => !!x);
+    if (wanted.length) {
+      const known = new Set((await deps.discord.channels()).map((ch) => ch.id));
+      if (wanted.some((id) => !known.has(id))) throw new NgError("אחד הערוצים שנבחרו לא קיים בשרת");
+    }
+  }
+
   // ---------- צוות ----------
 
   app.get("/admin/staff", async (c) => {
@@ -60,14 +77,14 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const b = await body(c, z.object({ discordId, rankKey: z.string().min(1) }));
     const member = await deps.discord.member(b.discordId);
     if (!member) throw new NgError("המשתמש לא נמצא בשרת הדיסקורד", "NOT_FOUND");
-    const { member: m } = await addStaff(c.get("actor"), { discordId: b.discordId, niceName: extractNiceName(member.displayName), rankKey: b.rankKey }, gw);
+    const { member: m } = await addStaff(c.get("actor"), { discordId: b.discordId, niceName: extractNiceName(member.displayName), rankKey: b.rankKey }, gw, { level: await roleLevel(c) });
     return c.json({ discordId: m.discordId, niceName: m.niceName }, 201);
   });
 
   app.post("/admin/staff/:id/rank", async (c) => {
     const b = await body(c, z.object({ rankKey: z.string().min(1), confirmInactive: z.boolean().optional() }));
     const id = c.req.param("id");
-    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive });
+    const r = await setRank(c.get("actor"), id, b.rankKey, gw, { confirmInactive: b.confirmInactive, level: await roleLevel(c) });
     await notifyRankChange(gw, id, r.from.displayName, r.rank.displayName);
     return c.json({ rankName: r.rank.displayName });
   });
@@ -105,9 +122,9 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       const name = (await prisma.staffMember.findUnique({ where: { discordId: id } }))?.niceName;
       blocked = await addToBlacklist(actor, id, b.blacklist.reason?.trim() || "הוסר מהצוות", expiryOf(b.blacklist), { name });
     }
-    await removeStaff(actor, id);
+    // ההסרה והפעולה בתור יחד: לא יכול לקרות שהוסר במערכת ונשאר בדיסקורד.
     // נחסם: החדר האישי נמחק. אחרת: ההנהלה נשאלת מה לעשות איתו
-    await enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)", blacklisted: !!blocked, actor });
+    await removeStaff(actor, id, (tx) => enqueue("expel_member", { discordId: id, reason: "staff bot: removed from staff (website)", blacklisted: !!blocked, actor }, tx));
     return c.json({ blacklist: blocked ? { number: blocked.number, expiresAt: blocked.expiresAt } : null });
   });
 
@@ -183,7 +200,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const b = await body(c, z.object({ discordId, from: z.string().max(20), to: z.string().max(20), reason: z.string().max(300).optional() }));
     const from = startOfIsraelDay(parseDay(b.from)), to = endOfIsraelDay(parseDay(b.to));
     if (to < from) throw new NgError("תאריך הסיום לפני תאריך ההתחלה");
-    await addLeave(c.get("actor"), b.discordId, from, to, b.reason?.trim() || undefined, gw);
+    await addLeave(c.get("actor"), b.discordId, from, to, b.reason?.trim() || undefined, gw, { owner: c.get("owner") });
     return c.json({ ok: true }, 201);
   });
 
@@ -208,9 +225,10 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   app.post("/admin/activity/import", async (c) => {
     const b = await body(c, z.object({ link: z.string().max(300) }));
-    const m = b.link.match(/channels\/\d+\/(\d+)\/(\d+)/);
+    const m = b.link.match(/channels\/(\d+)\/(\d+)\/(\d+)/);
     if (!m) throw new NgError("צריך קישור להודעה (קליק ימני על ההודעה ← Copy Message Link)");
-    await enqueue("import_message", { channelId: m[1], messageId: m[2], actor: c.get("actor") });
+    if (m[1] !== deps.config.guildId) throw new NgError("הקישור הוא להודעה משרת דיסקורד אחר");
+    await enqueue("import_message", { channelId: m[2], messageId: m[3], actor: c.get("actor") });
     return c.json({ ok: true }, 202);
   });
 
@@ -314,6 +332,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       promoNote: z.string().trim().max(200).nullable().optional().transform((v) => (v === "" ? null : v)),
       minReports: z.number().int().min(0).max(100000).optional(), minTickets: z.number().int().min(0).max(100000).optional(),
     }));
+    await assertSafeConfig(c, [b.roleId], [b.categoryId]);
     return c.json(await updateRank(c.get("actor"), c.req.param("key"), b));
   });
 
@@ -347,7 +366,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   });
 
   app.put("/admin/permissions", async (c) => {
-    const b = await body(c, z.object({ matrix: z.record(z.enum(PERM_KEYS), z.array(snowflake).max(25)) }));
+    const b = await body(c, z.object({ matrix: z.partialRecord(z.enum(PERM_KEYS), z.array(snowflake).max(25)) }));
     await updateSettings({ permissions: b.matrix as PermMatrix });
     await audit(c.get("actor"), "config.permissions", undefined, b.matrix);
     return c.json({ ok: true });
@@ -358,6 +377,11 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const raw = await c.req.raw.clone().json().catch(() => ({}));
     if (raw && typeof raw === "object" && "permissions" in raw) throw new NgError("את ההרשאות עורכים רק בעמוד ההרשאות", "FORBIDDEN");
     const b = await body(c, settingsPatch);
+    await assertSafeConfig(
+      c,
+      [b.approvalRoleId, b.exceptionsRoleId, b.mgmt?.adminRoleId, ...(b.staffBaseRoleIds ?? []), ...(b.channelAccessRoleIds ?? [])],
+      [b.activityChannelId, b.archiveCategoryId, b.exceptionsChannelId, ...Object.values((b.logChannels ?? {}) as Record<string, string | null>)],
+    );
     await updateSettings(b as Partial<Settings>);
     await audit(c.get("actor"), "config.settings", undefined, b);
     // הגדרות ההנהלה השתנו: הבוט מחשב מחדש מי הנהלה (בלי לחכות לסנכרון השעתי)
@@ -377,18 +401,26 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     return c.json({ ok: true }, 202);
   });
 
+  // פעולה שנכשלה: לנסות שוב (למשל אחרי תקלה ארוכה בדיסקורד)
+  app.post("/admin/queue/:id/retry", async (c) => {
+    const id = c.req.param("id");
+    if (!(await retryPending(id))) throw new NgError("הפעולה לא נמצאה או שכבר בוצעה", "NOT_FOUND");
+    await audit(c.get("actor"), "queue.retry", id);
+    return c.json({ ok: true }, 202);
+  });
+
   app.get("/admin/status", async (c) => {
     const [lease, pending, failed, unposted, lastPosted] = await Promise.all([
       leaseHolder(),
-      prisma.pendingAction.count({ where: { done: false, attempts: { lt: 5 } } }),
-      prisma.pendingAction.findMany({ where: { done: false, attempts: { gte: 5 } }, orderBy: { createdAt: "desc" }, take: 10 }),
+      prisma.pendingAction.count({ where: { done: false, attempts: { lt: MAX_ATTEMPTS } } }),
+      prisma.pendingAction.findMany({ where: { done: false, attempts: { gte: MAX_ATTEMPTS } }, orderBy: { createdAt: "desc" }, take: 50 }),
       prisma.auditLog.count({ where: { postedAt: null, postTries: { lt: 5 } } }),
       prisma.auditLog.findFirst({ where: { postedAt: { not: null } }, orderBy: { postedAt: "desc" }, select: { postedAt: true } }),
     ]);
     const botAlive = !!lease && new Date(lease.expiresAt) > new Date();
     return c.json({
       bot: { alive: botAlive, instance: lease?.holder ?? null, leaseUntil: lease?.expiresAt ?? null },
-      queue: { pending, failed: failed.map((f) => ({ kind: f.kind, error: f.lastError, createdAt: f.createdAt })) },
+      queue: { pending, failed: failed.map((f) => ({ id: f.id, kind: f.kind, error: f.lastError, createdAt: f.createdAt })) },
       logs: { waiting: unposted, lastPostedAt: lastPosted?.postedAt ?? null },
     });
   });
@@ -513,9 +545,10 @@ async function displayNames(deps: Deps, ids: string[]): Promise<Map<string, stri
   await Promise.all(rest.map(async (x) => {
     const hit = nameCache.get(x);
     if (hit && Date.now() - hit.at < NAME_TTL) { if (hit.name) out.set(x, hit.name); return; }
-    const m = await deps.discord.member(x).catch(() => null);
-    const name = m ? extractNiceName(m.displayName) : null;
-    nameCache.set(x, { name, at: Date.now() });
+    // תקלה בדיסקורד לא נשמרת כ"אין שם" ל-10 דקות
+    const m = await deps.discord.member(x).then((v) => ({ v }), () => null);
+    const name = m?.v ? extractNiceName(m.v.displayName) : null;
+    if (m) nameCache.set(x, { name, at: Date.now() });
     if (name) out.set(x, name);
   }));
   const still = ids2.filter((x) => !out.has(x));
@@ -536,8 +569,8 @@ async function logRows(deps: Deps, q: { member?: string; group?: string; before?
     where: {
       // כפילויות שלא נשלחות גם ללוג בדיסקורד
       action: { notIn: ["role.detected", "activity.snapshot"], not: { startsWith: "mgmt." } },
+      AND: [{ action: { not: { startsWith: "auth." } } }, ...(member ? [{ OR: [{ target: member }, { actor: member }] }] : [])],
       ...(prefixes ? { OR: prefixes.map((p) => ({ action: { startsWith: p } })) } : {}),
-      ...(member ? { AND: [{ OR: [{ target: member }, { actor: member }] }] } : {}),
       ...(q.before && !isNaN(+q.before) ? { createdAt: { lt: q.before } } : {}),
     },
     orderBy: { createdAt: "desc" },

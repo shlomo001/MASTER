@@ -4,7 +4,7 @@ import {
   addLeave, addStaff, cancelLeaveRequest, decideLeaveRequest, leaveRange, myLeaves, requestLeave, seedRanks, type Actor,
 } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "DISCORD" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const me: Actor = { id: "u1", source: "DISCORD" };
 const DAY = 86_400_000;
 const range = (fromDays: number, toDays: number) => leaveRange(new Date(Date.now() + fromDays * DAY), new Date(Date.now() + toDays * DAY));

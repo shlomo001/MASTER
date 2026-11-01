@@ -1,0 +1,37 @@
+# מעביר לשרת את ההגדרות של סביבת הבדיקות, ואת כתובת ההתראות, מתוך הסודות של GitHub.
+# מריצים ידנית פעם אחת, ואחרי כל שינוי באחד הסודות. השער בשרת מקבל רק שמות מרשימה קבועה.
+name: Staging setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/deploy-ssh
+        with:
+          key: ${{ secrets.NG_DEPLOY_SSH_KEY }}
+          known-hosts: ${{ secrets.NG_DEPLOY_KNOWN_HOSTS }}
+      - name: Send the settings
+        env:
+          HOST: ${{ secrets.NG_DEPLOY_HOST }}
+          BOT_TOKEN: ${{ secrets.STAGING_DISCORD_BOT_TOKEN }}
+          APP_ID: ${{ secrets.STAGING_DISCORD_APP_ID }}
+          GUILD_ID: ${{ secrets.STAGING_DISCORD_GUILD_ID }}
+          CLIENT_SECRET: ${{ secrets.STAGING_DISCORD_CLIENT_SECRET }}
+          OWNER_IDS: ${{ vars.STAGING_OWNER_IDS }}
+          ALERT_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          printf '%s\n' \
+            "DISCORD_BOT_TOKEN=$BOT_TOKEN" "DISCORD_APP_ID=$APP_ID" "DISCORD_GUILD_ID=$GUILD_ID" \
+            "DISCORD_CLIENT_SECRET=$CLIENT_SECRET" "OWNER_IDS=$OWNER_IDS" \
+            "WEB_ORIGINS=https://dev--ng-staff-manager.netlify.app" "ALERT_WEBHOOK_URL=$ALERT_URL" \
+            | ssh "$HOST" "set-env staging"
+          printf '%s\n' "ALERT_WEBHOOK_URL=$ALERT_URL" | ssh "$HOST" "set-env prod"

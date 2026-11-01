@@ -7,7 +7,7 @@ import { ReportCard } from "./WeeklyReport";
 
 export interface Status {
   bot: { alive: boolean; instance: string | null; leaseUntil: string | null };
-  queue: { pending: number; failed: { kind: string; error: string | null; createdAt: string }[] };
+  queue: { pending: number; failed: { id: string; kind: string; error: string | null; createdAt: string }[] };
   logs: { waiting: number; lastPostedAt: string | null };
 }
 
@@ -40,15 +40,16 @@ export function SystemPage() {
           )}
         </Card>
         <Card tone={s?.queue.failed.length ? "danger" : "success"} title="פעולות שנכשלו"
-          desc="פעולה שנכשלה 5 פעמים נעצרת ונשלחת לערוץ השגיאות בדיסקורד.">
+          desc="פעולה נוסה שוב במרווחים הולכים וגדלים, במשך כשעה. אם עדיין לא הצליחה, היא נעצרת ונשלחת לערוץ השגיאות. אפשר לנסות שוב מכאן.">
           {s?.queue.failed.length ? (
             <ul className="rows">
-              {s.queue.failed.map((f, i) => (
-                <li className="row" key={i}>
+              {s.queue.failed.map((f) => (
+                <li className="row" key={f.id}>
                   <div className="grow">
                     <div className="title">{KIND[f.kind] ?? f.kind} <Tag tone="danger">נכשל</Tag></div>
                     <div className="meta">{f.error ?? "-"} · {moment(f.createdAt)}</div>
                   </div>
+                  {can && <button className="btn small" onClick={() => void act(() => post(`/admin/queue/${f.id}/retry`), "הפעולה תנוסה שוב בעוד כמה שניות.")}>נסה שוב</button>}
                 </li>
               ))}
             </ul>

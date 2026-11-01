@@ -1,11 +1,13 @@
-import { prisma, type Activity, type StaffMember } from "@ng/db";
+import { prisma, type Activity, type Prisma, type StaffMember } from "@ng/db";
 import { audit } from "./audit.js";
-import { assertCanActOn } from "./permissions.js";
+import { assertCanActOn, assertCanGrantRank } from "./permissions.js";
+import type { RoleLevel } from "./lock.js";
 import { assertNotBlacklisted } from "./blacklist.js";
 import { activeRankHold } from "./rankHold.js";
 import { promotionActivityCheck, type PromoActivityCheck } from "./activity.js";
 import { untilText } from "./duration.js";
 import { getSettings } from "./settings.js";
+import { deleteUserSessions } from "./sessions.js";
 import { NgError, type Actor, type DiscordGateway, type SyncResult } from "./types.js";
 
 export interface AddStaffInput {
@@ -37,8 +39,9 @@ async function requireStaff(discordId: string) {
   return s;
 }
 
-export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordGateway) {
-  await requireRank(input.rankKey);
+export async function addStaff(actor: Actor, input: AddStaffInput, gw?: DiscordGateway, opts: { level?: RoleLevel } = {}) {
+  const rank = await requireRank(input.rankKey);
+  await assertCanGrantRank(actor, rank, input.discordId, opts.level);
   // כל דרך כניסה לצוות (פקודה, ייבוא, רול, אתר) עוברת כאן
   await assertNotBlacklisted(input.discordId);
   const existing = await prisma.staffMember.findUnique({ where: { discordId: input.discordId } });
@@ -75,6 +78,8 @@ export async function setRank(
     skipPermission?: boolean; at?: Date;
     /** קידום של מי שלא היה פעיל בשבועות האחרונים: בלי אישור נזרקת שגיאת NEEDS_CONFIRM */
     confirmInactive?: boolean;
+    /** הגובה של המבצע לפי הרולים בדיסקורד */
+    level?: RoleLevel;
   } = {},
 ) {
   const at = opts.at ?? new Date();
@@ -87,6 +92,7 @@ export async function setRank(
   }
   if (!opts.skipPermission) {
     await assertCanActOn(actor, discordId);
+    await assertCanGrantRank(actor, rank, discordId, opts.level);
   }
   // קידום של מי שלא היה פעיל: לא נחסם, אבל דורש אישור מפורש של מי שמקדם
   let inactive: PromoActivityCheck | null = null;
@@ -102,19 +108,23 @@ export async function setRank(
       inactive = check;
     }
   }
-  const updated = await prisma.staffMember.update({
-    where: { id: member.id },
-    data: { rankKey, rankSince: at, status: "ACTIVE" },
-  });
-  await prisma.rankHistory.create({
-    data: { staffId: member.id, fromRank: member.rankKey, toRank: rankKey, changedAt: at, by: actor.id, source: actor.source },
-  });
   // קידום לפני זמן המינימום בדרגה הקודמת: מסומן, ונשלח גם לערוץ החריגים
   const daysInRank = Math.floor((+at - +member.rankSince) / 86_400_000);
   const early = rank.level > member.rank.level && daysInRank < member.rank.minDaysForPromo
     ? { early: { daysInRank, minDays: member.rank.minDaysForPromo } } : {};
   const override = inactive ? { inactiveOverride: { weeks: inactive.required, details: inactive.text } } : {};
-  await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey, ...early, ...override });
+  // הדרגה, ההיסטוריה והיומן: הכול או כלום
+  const updated = await prisma.$transaction(async (tx) => {
+    const u = await tx.staffMember.update({
+      where: { id: member.id },
+      data: { rankKey, rankSince: at, status: "ACTIVE" },
+    });
+    await tx.rankHistory.create({
+      data: { staffId: member.id, fromRank: member.rankKey, toRank: rankKey, changedAt: at, by: actor.id, source: actor.source },
+    });
+    await audit(actor, "staff.setrank", discordId, { from: member.rankKey, to: rankKey, ...early, ...override }, tx);
+    return u;
+  });
   const sync = gw ? await gw.syncMember(discordId) : undefined;
   return { member: updated, rank, from: member.rank, sync, inactive };
 }
@@ -156,11 +166,20 @@ export async function addNote(actor: Actor, discordId: string, text: string) {
 }
 
 /** הסרה מהצוות. החדר לא נוגעים בו כאן, הבוט שואל אישור. ההיסטוריה נשמרת. */
-export async function removeStaff(actor: Actor, discordId: string): Promise<StaffMember> {
+/** then: מה שחייב לקרות יחד עם ההסרה, למשל הפעולה בתור שמוציאה אותו מדיסקורד */
+export async function removeStaff(
+  actor: Actor, discordId: string, then?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<StaffMember> {
   const m = await requireStaff(discordId);
   await assertCanActOn(actor, discordId);
-  const updated = await prisma.staffMember.update({ where: { id: m.id }, data: { status: "REMOVED" } });
-  await audit(actor, "staff.remove", discordId, { rank: m.rankKey });
+  const updated = await prisma.$transaction(async (tx) => {
+    const u = await tx.staffMember.update({ where: { id: m.id }, data: { status: "REMOVED" } });
+    await audit(actor, "staff.remove", discordId, { rank: m.rankKey }, tx);
+    await then?.(tx);
+    return u;
+  });
+  // מי שהוסר מתנתק מהאתר. אם יש לו הרשאה אחרת, יתחבר מחדש
+  await deleteUserSessions(discordId);
   return updated;
 }
 

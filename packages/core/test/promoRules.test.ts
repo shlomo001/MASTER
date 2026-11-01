@@ -6,7 +6,7 @@ import { addStaff, DEFAULT_RANKS, eligibleForPromotion, rankTimeline, seedRanks,
  * נוהל הקידומים של ההנהלה: הלפר 3 שבועות, מודרייטור חודש, אדמין חודש וחצי.
  * קידום לאדמין ראשי רק באישור הנהלת קהילה ומעלה, וקידום מוקדם רק באישור חריג. הבוט מציג, לא חוסם.
  */
-const boss: Actor = { id: "boss", source: "DISCORD" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const DAY = 86_400_000;
 const join = async (discordId: string, rankKey: string, daysInRank: number) => {
   const since = new Date(Date.now() - daysInRank * DAY - 60_000);

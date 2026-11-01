@@ -245,7 +245,7 @@ export function StaffSearch() {
   const results = term
     ? (staff.data ?? []).filter((m) => m.niceName.toLowerCase().includes(term) || m.discordId.includes(term)).slice(0, 8)
     : [];
-  const go = (id: string) => { setQ(""); setOpen(false); nav(`/admin/staff/${id}`); };
+  const go = (id: string) => { setQ(""); setOpen(false); void nav(`/admin/staff/${id}`); };
   return (
     <div className="search" role="search">
       <input type="search" value={q} placeholder="🔎 חיפוש חבר צוות לפי שם או ID" aria-label="חיפוש חבר צוות"

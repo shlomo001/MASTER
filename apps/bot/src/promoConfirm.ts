@@ -1,5 +1,6 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, type ButtonInteraction } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, type ButtonInteraction, type GuildMember } from "discord.js";
 import { NgError, notifyRankChange, setRank, type Actor, type DiscordGateway } from "@ng/core";
+import { roleLevelOf } from "./access.js";
 import { replyPayload } from "./brand.js";
 import { reportError } from "./errors.js";
 
@@ -24,7 +25,7 @@ export async function handlePromoConfirmButton(i: ButtonInteraction, gw: Discord
   }
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   try {
-    const r = await setRank(actor, targetId!, rankKey!, gw, { confirmInactive: true });
+    const r = await setRank(actor, targetId!, rankKey!, gw, { confirmInactive: true, level: roleLevelOf(i.member as GuildMember) });
     await notifyRankChange(gw, targetId!, r.from.displayName, r.rank.displayName);
     await i.update({
       ...replyPayload(KEY, `✅ הדרגה של <@${targetId}> עודכנה ל-**${r.rank.displayName}**, למרות שלא היה פעיל בשבועות האחרונים. זה נרשם בלוג הקידומים.`),

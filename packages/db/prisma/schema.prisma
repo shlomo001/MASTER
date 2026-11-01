@@ -141,6 +141,8 @@ model StaffNote {
   text      String
   by        String
   createdAt DateTime    @default(now())
+
+  @@index([staffId])
 }
 
 model Setting {
@@ -158,9 +160,12 @@ model AuditLog {
   createdAt DateTime @default(now())
   postedAt  DateTime? // מתי נשלח לערוץ הלוג (null = עוד לא)
   postTries Int      @default(0)
+  nextPostAt DateTime? // לא לפני: השהיה אחרי כישלון בשליחה
 
   @@index([createdAt])
   @@index([postedAt])
+  @@index([target])
+  @@index([actor])
 }
 
 model NotificationLog {
@@ -177,6 +182,12 @@ model PendingAction {
   lastError String?
   done      Boolean  @default(false)
   createdAt DateTime @default(now())
+  /** לא לפני: השהיה גדלה בין ניסיונות */
+  nextAttemptAt DateTime @default(now())
+  /** תפוס על ידי תהליך עד הזמן הזה, כדי שאותה פעולה לא תבוצע פעמיים */
+  lockedUntil   DateTime?
+
+  @@index([done, nextAttemptAt])
 }
 
 /** טבלת רפורטים / טיקטים שנקלטה (Forward מהבוט שמפרסם אותה). */
@@ -203,6 +214,7 @@ model ActivityEntry {
   tickets    Int?
 
   @@index([discordId])
+  @@index([snapshotId])
 }
 
 /** בקשת חופשה של חבר צוות, ממתינה לאישור הנהלה. */

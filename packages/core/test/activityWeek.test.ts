@@ -5,7 +5,7 @@ import {
   setNotSlot, setRank, startOfIsraelWeek, updateSettings, weekHistory, type Actor,
 } from "../src/index.js";
 
-const boss: Actor = { id: "boss", source: "WEB" };
+const boss: Actor = { id: "boss", source: "SYSTEM" };
 const at = (d: string) => new Date(d);
 
 async function reset() {

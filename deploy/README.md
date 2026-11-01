@@ -4,12 +4,15 @@
 `postgres` (מסד משלו, לא של הבוטים האחרים בשרת), `migrate` (מעדכן את מבנה המסד בכל העלאה) ו-`bot`.
 
 ## העלאת גרסה
-מהמחשב, מתוך תיקיית הפרויקט (Git Bash):
+הדרך הרגילה: תהליכי ה-CI בלבד. ראו [העלאת גרסה](../docs/runbooks/deploy.md), כולל הקמה ראשונה וחזרה לגרסה קודמת.
+
+שאר המדריכים: [שחזור מגיבוי](../docs/runbooks/restore.md), [אירוע אבטחה](../docs/runbooks/incident.md), [החלפת סודות](../docs/runbooks/secrets.md).
+
+חירום בלי GitHub, מהמחשב (Git Bash):
 ```
 bash deploy/deploy.sh        # מה שיש ב-main בגיטהאב
-bash deploy/deploy.sh dev    # ענף אחר
 ```
-הסקריפט מעלה את הקוד מגיטהאב, בונה מחדש ומפעיל. ה-.env בשרת לא נוגעים בו.
+הסקריפט מעלה את הקוד, בונה על השרת ומפעיל, בלי בדיקות ובלי חזרה אוטומטית. ה-.env בשרת לא נוגעים בו.
 
 ## פקודות בשרת
 ```
@@ -38,10 +41,10 @@ DISCORD_GUILD_ID=...
 DRY_RUN=false
 INSTANCE_NAME=server
 ```
-אחרי שינוי ב-.env: `docker compose -f deploy/docker-compose.yml up -d bot`.
+`deploy/server/split-env.sh` מפצל אותו לקובץ לכל שירות (`.env.postgres`, `.env.migrate`, `.env.bot`, `.env.api`), כך שכל שירות מקבל רק את הסודות שלו. מריצים אותו אחרי כל שינוי, ראו [החלפת סודות](../docs/runbooks/secrets.md).
 
 ## גיבויים
-`deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 14 ימים ב-`~/backups/newgamers-*.dump`.
+`deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 90 ימים ב-`~/backups/newgamers-*.dump`. כישלון או דיסק מלא שולחים התראה (`ALERT_WEBHOOK_URL`). `deploy/restore-drill.sh` בודק פעם בשבוע שהגיבוי באמת משתחזר.
 
 ## האתר (ניהול צוות)
 - **הדפים:** ב-Netlify, בכתובת `https://staff.new-gamers.co.il` (רשומת CNAME `staff` ← `ng-staff-manager.netlify.app` אצל mynames.co.il; הכתובת `ng-staff-manager.netlify.app` מפנה אליה). נבנים מהמאגר לפי `netlify.toml`: `main` הוא האתר הראשי ו-`dev` כתובת בדיקה (`dev--ng-staff-manager.netlify.app`).

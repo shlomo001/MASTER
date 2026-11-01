@@ -1,5 +1,6 @@
 import { prisma } from "@ng/db";
 import { z } from "zod";
+import { audit } from "./audit.js";
 import { getSettings, updateSettings, type Settings } from "./settings.js";
 import { NgError } from "./types.js";
 
@@ -28,7 +29,7 @@ const rankSchema = z.object({
   minTickets: count.optional(),
   promoNote: z.string().max(200).nullable().optional(),
 });
-const fileSchema = z.object({ ranks: z.array(rankSchema), settings: z.record(z.unknown()) });
+const fileSchema = z.object({ ranks: z.array(rankSchema), settings: z.record(z.string(), z.unknown()) });
 
 export async function exportConfig(): Promise<ServerConfig> {
   const ranks = await prisma.rankConfig.findMany({ orderBy: { level: "desc" } });
@@ -49,5 +50,6 @@ export async function importConfig(cfg: ServerConfig) {
   const { ranks, settings } = parsed.data;
   await prisma.$transaction(ranks.map((r) => prisma.rankConfig.upsert({ where: { key: r.key }, create: r, update: r })));
   await updateSettings(settings as Partial<Settings>);
+  await audit({ id: "cli", source: "IMPORT" }, "config.import", undefined, { ranks: ranks.length, settings: Object.keys(settings) });
   return { ranks: ranks.length };
 }

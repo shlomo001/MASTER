@@ -3,7 +3,7 @@ import {
   type ButtonInteraction, type Client, type Guild, type GuildMember, type PartialGuildMember,
 } from "discord.js";
 import { prisma } from "@ng/db";
-import {
+import { assertCanActOn,
   activeBlacklist, addStaff, audit, day, extractNiceName, getSettings, NgError, setRank, untilText, type Actor, type DiscordGateway,
   type PromoActivityCheck,
 } from "@ng/core";
@@ -230,6 +230,8 @@ export async function handleChannelButton(i: ButtonInteraction) {
   // אישור קבלה לדיסקורד לפני העבודה (מחיקה / העברת חדר לוקחות זמן)
   await i.deferUpdate();
   try {
+    // אותו כלל דרגות כמו באתר
+    await assertCanActOn({ id: i.user.id, source: "DISCORD" }, discordId!);
     const result = await applyChannelDecision(i.guild!, discordId!, action as ChannelAction, { id: i.user.id, source: "DISCORD" });
     // ההודעה נשארת, ומתווספת לה ההחלטה
     const base = i.message.embeds[0]

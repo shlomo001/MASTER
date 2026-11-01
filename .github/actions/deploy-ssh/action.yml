@@ -1,0 +1,21 @@
+name: Deploy SSH
+description: Sets up the CI key that can only reach the deploy gate on the server
+inputs:
+  key:
+    description: Private key
+    required: true
+  known-hosts:
+    description: The server's host key line
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+        KNOWN_HOSTS: ${{ inputs.known-hosts }}
+      run: |
+        install -d -m 700 ~/.ssh
+        ( umask 077; printf '%s\n' "$KEY" > ~/.ssh/id_ed25519 )
+        printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+        printf 'StrictHostKeyChecking yes\nIdentitiesOnly yes\nBatchMode yes\nServerAliveInterval 30\n' > ~/.ssh/config

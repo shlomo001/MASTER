@@ -1,7 +1,7 @@
 import type { Client } from "discord.js";
 import { prisma } from "@ng/db";
 import {
-  claimPending, markDone, markFailed, noticeText, type Actor, type DiscordGateway, type Notice, type QueueKind,
+  claimPending, expireStalePending, markDone, markFailed, MAX_ATTEMPTS, noticeText, parseQueuePayload, type Actor, type DiscordGateway, type Notice, type QueueKind,
 } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
@@ -15,23 +15,25 @@ import { syncMgmt } from "./mgmt.js";
 /** תור הפעולות שהאתר רושם (packages/core/src/queue.ts), והבוט מבצע בדיסקורד. */
 
 const INTERVAL_MS = 3_000;
-const MAX_TRIES = 5;
 
 type Payload = Record<string, unknown>;
 export type Handlers = Record<QueueKind, (payload: Payload) => Promise<void>>;
 type Reporter = (context: string, err: unknown) => Promise<void> | void;
 
 /** סיבוב אחד: מבצע את מה שממתין. כשל לא עוצר את הפעולות הבאות. */
-export async function processOnce(handlers: Handlers, report: Reporter = reportError) {
-  for (const item of await claimPending(20, MAX_TRIES)) {
+export async function processOnce(handlers: Handlers, report: Reporter = reportError, now = new Date()) {
+  for (const stale of await expireStalePending(now)) {
+    await report(`תור פעולות מהאתר · ${stale.kind} · לא בוצעה בזמן ולא תבוצע`, new Error(stale.lastError ?? "expired"));
+  }
+  for (const item of await claimPending(20, MAX_ATTEMPTS, now)) {
     try {
       const handler = handlers[item.kind as QueueKind];
       if (!handler) throw new Error(`סוג פעולה לא מוכר: ${item.kind}`);
-      await handler(item.payload as Payload);
+      await handler(parseQueuePayload(item.kind as QueueKind, item.payload) as Payload);
       await markDone(item.id);
     } catch (e) {
-      const row = await markFailed(item.id, (e as Error).message ?? String(e));
-      if (row.attempts >= MAX_TRIES) await report(`תור פעולות מהאתר · ${item.kind} · נכשל ${MAX_TRIES} פעמים`, e);
+      const row = await markFailed(item.id, (e as Error).message ?? String(e), now);
+      if (row.attempts >= MAX_ATTEMPTS) await report(`תור פעולות מהאתר · ${item.kind} · נכשל ${MAX_ATTEMPTS} פעמים`, e);
     }
   }
 }
@@ -67,6 +69,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     report: async (p) => { await gw.report(p.message as string | Notice); },
     expel_member: async (p) => {
       const id = str(p, "discordId");
+      // הפעולה חיכתה בתור: מי שבינתיים חזר לצוות לא יוצא מהשרת
+      const staff = await prisma.staffMember.findUnique({ where: { discordId: id }, select: { status: true } });
+      if (staff && staff.status !== "REMOVED") return;
       const g = await guild();
       await expelMember(g, id, str(p, "reason") || "staff bot: removed from staff (website)");
       // נחסם ברשימה השחורה: החדר נמחק. אחרת: שאלה להנהלה

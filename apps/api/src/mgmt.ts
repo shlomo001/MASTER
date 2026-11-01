@@ -6,6 +6,7 @@ import {
   type DiscordGateway,
 } from "@ng/core";
 import type { Deps } from "./app.js";
+import { discordId } from "./http.js";
 import { body, parseDay, text, type Env } from "./http.js";
 
 const DAY = 86_400_000;
@@ -64,7 +65,7 @@ export function registerMgmt(app: Hono<Env>, deps: Deps, gw: DiscordGateway, aut
   });
 
   app.get("/mgmt/members/:id", async (c) => {
-    const id = c.req.param("id");
+    const id = discordId.parse(c.req.param("id"));
     const p = await mgmtProfile(id);
     const me = c.get("owner") ? null : await mgmtStanding(deps, c.get("actor").id);
     return c.json({ ...p, canAct: id !== c.get("actor").id && (c.get("owner") || (!!me && me.position > p.topRolePosition)) });
@@ -75,7 +76,7 @@ export function registerMgmt(app: Hono<Env>, deps: Deps, gw: DiscordGateway, aut
       reason: text(500), type: warnType.optional(),
       days: z.number().int().min(0).max(3650).nullish(), until: z.string().max(20).nullish(),
     }));
-    const id = c.req.param("id");
+    const id = discordId.parse(c.req.param("id"));
     await assertCanActOnMgmt(c, deps, id);
     // כמו באזהרות הצוות: תאריך = עד סוף אותו יום, 0 ימים = ללא תפוגה, בלי כלום = ברירת המחדל לפי סוג
     const expiresAt = b.until ? endOfIsraelDay(parseDay(b.until))

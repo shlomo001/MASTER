@@ -65,8 +65,8 @@ function ProfileNav({ id }: { id: string }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.altKey || e.ctrlKey || e.metaKey || t?.closest("input, textarea, select, [contenteditable], dialog")) return;
-      if (e.key === "ArrowLeft" && next) { e.preventDefault(); nav(f.href(next.discordId)); }
-      if (e.key === "ArrowRight" && prev) { e.preventDefault(); nav(f.href(prev.discordId)); }
+      if (e.key === "ArrowLeft" && next) { e.preventDefault(); void nav(f.href(next.discordId)); }
+      if (e.key === "ArrowRight" && prev) { e.preventDefault(); void nav(f.href(prev.discordId)); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

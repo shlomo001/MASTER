@@ -42,7 +42,7 @@ describe("dry-run guard", () => {
   });
 
   it("when dry run is off, everything passes", async () => {
-    const rest = { queueRequest: vi.fn(async () => "ok") };
+    const rest = { queueRequest: vi.fn(async (_req: unknown) => "ok") };
     installDryRunGuard(rest, APP, () => false);
     await expect(rest.queueRequest({ method: "DELETE", fullRoute: "/channels/5" })).resolves.toBe("ok");
   });

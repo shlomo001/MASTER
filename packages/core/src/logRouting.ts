@@ -11,6 +11,8 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   const [group] = row.action.split(".");
   // הנהלה: אין לוגים בדיסקורד בכלל. הכול נשאר במסד ובאתר
   if (group === "mgmt") return null;
+  // התחברויות: נשמרות במסד לחקירה, ולא מציפות את ערוצי הלוג
+  if (group === "auth") return null;
   switch (row.action) {
     case "staff.add":
       return "join";

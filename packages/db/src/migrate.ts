@@ -53,7 +53,7 @@ export async function migrate(url: string, opts: { quiet?: boolean } = {}) {
     throw new Error(
       "The database structure does not match schema.prisma.\n" +
         "If you changed schema.prisma, create a migration: pnpm db:migrate:new <name>\n" +
-        (diff ? `Differences:\n${diff}` : String(e)),
+        (diff ? `Differences:\n${diff}` : String(e).replaceAll(url, "<database-url>")),
     );
   }
   log("Database structure is up to date");
