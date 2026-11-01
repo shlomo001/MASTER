@@ -1,7 +1,7 @@
 import { EmbedBuilder, type Embed, type GuildMember, type Message } from "discord.js";
 import { prisma } from "@ng/db";
 import {
-  evaluateActivity, getSettings, NgError, parseLeaderboard, saveSnapshot,
+  evaluateActivity, getSettings, importBlockedByLiveRead, NgError, parseLeaderboard, saveSnapshot,
   type Actor, type EmbedLike, type Evaluation, type MemberActivity,
 } from "@ng/core";
 import { env } from "./env.js";
@@ -31,6 +31,7 @@ export interface ImportResult {
 
 /** קולט טבלה מהודעה: פענוח, שמירה, ואם יש גם את הטבלה השנייה מאותו שבוע: חישוב ועדכון פעילות. */
 export async function importLeaderboardMessage(message: Message, actor: Actor): Promise<ImportResult> {
+  if (await importBlockedByLiveRead()) throw new NgError("הטבלאות נקראות אוטומטית מהשרת השני, אז אין צורך להעביר אותן ידנית.");
   const embeds = messageEmbeds(message);
   if (!embeds.length) throw new NgError("אין בהודעה טבלה (Embed). צריך להעביר (Forward) את ההודעה של הבוט");
   const parsed = parseLeaderboard(embeds);

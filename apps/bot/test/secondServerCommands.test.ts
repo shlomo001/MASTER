@@ -4,6 +4,7 @@ import { prisma } from "@ng/db";
 import { addStaff, seedRanks, updateSettings, type Actor, type DiscordGateway } from "@ng/core";
 import { handleCommand } from "../src/commands.js";
 import { pollActivitySource } from "../src/activitySource.js";
+import { importLeaderboardMessage } from "../src/leaderboard.js";
 
 const MAIN = "600000000000000000";
 const SECOND = "500000000000000000";
@@ -200,6 +201,69 @@ describe("the hourly read with a real table", () => {
     const c = { channels: { fetch: async (id: string) => ({ isTextBased: () => true, messages: { fetch: async () => new Map(id === "cr" ? [["0", older], ["1", newer]] : [["0", { ...tickets(1, "x 03.11.2026"), editedAt: newer.editedAt }]]) } }) } } as unknown as Client;
     await pollActivitySource(c, at);
     expect((await prisma.activityEntry.findFirst({ where: { snapshot: { kind: "REPORTS" } } }))?.reports).toBe(9);
+  });
+
+  describe("manual reset, found by the numbers going down", () => {
+    const THIRD = "100000000000000004";
+    const FOURTH = "100000000000000005";
+    const people = [TARGET, OTHER, THIRD, FOURTH];
+    const repTable = (n: number, editedAt: Date, id = "r1") => ({
+      id, author: { id: AUTHOR }, createdAt: editedAt, editedAt,
+      embeds: [{
+        title: "New Gamers | Reports / Questions Leaderboard",
+        fields: [
+          { name: "מקום", value: people.map((_, i) => i + 1).join("\n") },
+          { name: "משתמש", value: people.map((p) => `<@${p}>`).join("\n") },
+          { name: "R - Q", value: people.map(() => `${n} - 0`).join("\n") },
+        ],
+        footer: { text: "עודכן: 19:31:46, 1.11.2026" },
+      }],
+    });
+    const ticTable = (n: number, editedAt: Date) => ({
+      id: "t1", author: { id: TICKET_AUTHOR }, createdAt: editedAt, editedAt,
+      embeds: [{ title: "New Gamers | Ticket Leaderboard (1/1)", description: people.map((p, i) => `${i + 1}. <@${p}> — ${n}`).join("\n"), fields: [], footer: { text: "עודכן לאחרונה: 1.11.2026, 9:31:06" } }],
+    });
+    const THU = new Date("2026-11-05T10:00:00Z");
+    const SAT = new Date("2026-11-07T21:30:00Z");
+
+    beforeEach(() => prisma.rankConfig.update({ where: { key: "helper" }, data: { minReports: 10, minTickets: 0 } }));
+
+    it("both tables reset: the status comes from the week that ended", async () => {
+      await settings(false);
+      await pollActivitySource(client(repTable(10, THU), ticTable(5, THU)), THU);
+      await prisma.staffMember.update({ where: { discordId: TARGET }, data: { activity: "INACTIVE" } });
+      await pollActivitySource(client(repTable(0, SAT), ticTable(0, SAT)), SAT);
+      const after = await prisma.staffMember.findUniqueOrThrow({ where: { discordId: TARGET } });
+      expect(after.activity).toBe("ACTIVE");
+      expect(await prisma.activityWeek.count({ where: { staff: { discordId: TARGET } } })).toBeGreaterThanOrEqual(1);
+    });
+
+    it("a new message after a reset gets the final numbers from the frozen one", async () => {
+      await settings(false);
+      await pollActivitySource(client(repTable(4, THU), ticTable(5, THU)), THU);
+      const newMsg = repTable(0, SAT, "r2");
+      const frozen = repTable(10, new Date(+SAT - 60_000), "r1");
+      const c = { channels: { fetch: async (id: string) => ({ isTextBased: () => true, messages: { fetch: async () => new Map(id === "cr" ? [["0", newMsg], ["1", frozen]] : [["0", ticTable(0, SAT)]]) } }) } } as unknown as Client;
+      await pollActivitySource(c, SAT);
+      const week = await prisma.activityWeek.findFirstOrThrow({ where: { staff: { discordId: TARGET } }, orderBy: { weekStart: "asc" } });
+      expect(week.reports).toBe(10);
+    });
+
+    it("dry run spots the reset without writing anything", async () => {
+      await settings(true);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      await pollActivitySource(client(repTable(10, THU), ticTable(5, THU)), THU);
+      await pollActivitySource(client(repTable(0, SAT), ticTable(0, SAT)), SAT);
+      const lines = log.mock.calls.map((c) => String(c[0]));
+      log.mockRestore();
+      expect(lines.some((l) => l.includes("REPORTS") && l.includes("RESET DETECTED"))).toBe(true);
+      expect(await prisma.activitySnapshot.count()).toBe(0);
+    });
+
+    it("manual import is refused while the automatic read writes", async () => {
+      await settings(false);
+      await expect(importLeaderboardMessage(repTable(1, THU) as never, sys)).rejects.toThrow("אוטומטית");
+    });
   });
 
   it("the same message read again writes nothing", async () => {

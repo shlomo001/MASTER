@@ -94,7 +94,7 @@ function SecondServerCard({ s }: { s: Settings }) {
           <div className="btns"><button className="btn primary">שמירה</button></div>
         </form>
         <form className="form mt" onSubmit={(e) => { e.preventDefault(); save({ activitySource: source }, "קריאת הטבלאות נשמרה."); }}>
-          <h3 className="card-title">קריאת טבלאות פעילות כל שעה</h3>
+          <h3 className="card-title">קריאת טבלאות פעילות כל 5 דקות</h3>
           <label className="check"><input type="checkbox" checked={source.enabled} onChange={(e) => setSource({ ...source, enabled: e.target.checked })} /> פעיל</label>
           <label className="check"><input type="checkbox" checked={source.dryRun} onChange={(e) => setSource({ ...source, dryRun: e.target.checked })} /> ניסיון: רק לרשום מה היה מעדכן, בלי לשנות נתונים</label>
           <label className="lbl">ערוץ טבלת הרפורטים<Pick value={source.reportsChannelId} onChange={(v) => setSource({ ...source, reportsChannelId: v })} items={items} /></label>
