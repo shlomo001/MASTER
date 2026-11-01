@@ -17,12 +17,18 @@ describe("routeMirror", () => {
   });
 
   it("a rank change splits by level", () => {
-    expect(route("staff.setrank", { from: "helper", to: "admin" })).toBe("promote");
-    expect(route("staff.setrank", { from: "admin", to: "moderator" })).toBe("demote");
+    expect(route("staff.setrank", { from: "helper", to: "admin", reason: "x" })).toBe("promote");
+    expect(route("staff.setrank", { from: "admin", to: "moderator", reason: "x" })).toBe("demote");
+  });
+
+  it("a change with no form behind it stays out, on purpose", () => {
+    expect(route("staff.setrank", { from: "helper", to: "admin" })).toBeNull();
+    expect(route("staff.setrank", { from: "admin", to: "helper" })).toBeNull();
+    expect(route("staff.remove", { rank: "admin" })).toBeNull();
   });
 
   it("removal from staff is sent as a demotion", () => {
-    expect(route("staff.remove", { rank: "admin" })).toBe("demote");
+    expect(route("staff.remove", { rank: "admin", newRole: "שחקן", reason: "x" })).toBe("demote");
   });
 
   it("everything else stays out", () => {
@@ -98,10 +104,6 @@ describe("renderMirror", () => {
       "סיבת הקידום: העלאה בדרגה",
       "הערות: XXX",
     ].join("\n"));
-  });
-
-  it("a change with no form behind it says the reason was not given", () => {
-    expect(render("staff.setrank", { from: "helper", to: "moderator" }).content).toContain("סיבת הקידום: לא צוין");
   });
 
   it("management warning, with a long date format and free text end", () => {
