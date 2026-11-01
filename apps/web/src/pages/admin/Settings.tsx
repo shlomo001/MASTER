@@ -19,7 +19,7 @@ interface Settings {
   mgmt: { adminRoleId: string | null; ignoredRoleIds?: string[]; excludedRoleIds: string[] };
   promoActiveWeeks: number;
   secondGuild: { guildId: string | null };
-  activitySource: { enabled: boolean; dryRun: boolean; reportsChannelId: string | null; ticketsChannelId: string | null; authorId: string | null };
+  activitySource: { enabled: boolean; dryRun: boolean; reportsChannelId: string | null; ticketsChannelId: string | null; reportsAuthorId: string | null; ticketsAuthorId: string | null };
   mirror: { enabled: boolean; since: string | null; blacklistRoleId: string | null; channels: Record<MirrorKind, string | null> };
 }
 const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings"] as const;
@@ -99,8 +99,11 @@ function SecondServerCard({ s }: { s: Settings }) {
           <label className="check"><input type="checkbox" checked={source.dryRun} onChange={(e) => setSource({ ...source, dryRun: e.target.checked })} /> ניסיון: רק לרשום מה היה מעדכן, בלי לשנות נתונים</label>
           <label className="lbl">ערוץ טבלת הרפורטים<Pick value={source.reportsChannelId} onChange={(v) => setSource({ ...source, reportsChannelId: v })} items={items} /></label>
           <label className="lbl">ערוץ טבלת הטיקטים<Pick value={source.ticketsChannelId} onChange={(v) => setSource({ ...source, ticketsChannelId: v })} items={items} /></label>
-          <label className="lbl">מזהה הבוט שמפרסם את הטבלאות
-            <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={source.authorId ?? ""} onChange={(e) => setSource({ ...source, authorId: e.target.value.trim() || null })} />
+          <label className="lbl">מזהה הבוט שמפרסם את הרפורטים
+            <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={source.reportsAuthorId ?? ""} onChange={(e) => setSource({ ...source, reportsAuthorId: e.target.value.trim() || null })} />
+          </label>
+          <label className="lbl">מזהה הבוט שמפרסם את הטיקטים
+            <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={source.ticketsAuthorId ?? ""} onChange={(e) => setSource({ ...source, ticketsAuthorId: e.target.value.trim() || null })} />
           </label>
           <div className="btns"><button className="btn primary">שמירה</button></div>
         </form>

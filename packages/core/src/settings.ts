@@ -63,8 +63,8 @@ export interface Settings {
   activitySource: {
     enabled: boolean; dryRun: boolean;
     reportsChannelId: string | null; ticketsChannelId: string | null;
-    /** הבוט שמפרסם את הטבלאות. הודעה מכל אחד אחר לא נקראת */
-    authorId: string | null;
+    /** הבוט שמפרסם כל טבלה. הודעה מכל אחד אחר לא נקראת */
+    reportsAuthorId: string | null; ticketsAuthorId: string | null;
   };
   /**
    * התפקדויות בשרת השני. since: רק פעולות מהרגע הזה נשלחות, כדי שהפעלה לא תציף אותו בעבר.
@@ -103,7 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
   mgmt: { adminRoleId: null, ignoredRoleIds: [], excludedRoleIds: [] },
   secondGuild: { guildId: null },
-  activitySource: { enabled: false, dryRun: true, reportsChannelId: null, ticketsChannelId: null, authorId: null },
+  activitySource: { enabled: false, dryRun: true, reportsChannelId: null, ticketsChannelId: null, reportsAuthorId: null, ticketsAuthorId: null },
   mirror: {
     enabled: false, since: null, blacklistRoleId: null,
     channels: { warnings: null, mgmtWarnings: null, blacklist: null, promote: null, demote: null, talks: null, trainings: null },

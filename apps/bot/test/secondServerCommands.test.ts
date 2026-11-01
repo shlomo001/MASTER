@@ -130,6 +130,7 @@ describe("talks and trainings by command", () => {
 
 describe("the hourly read with a real table", () => {
   const AUTHOR = "700000000000000000";
+  const TICKET_AUTHOR = "710000000000000000";
   const reports = (n: number, footer: string) => ({
     id: "r1", author: { id: AUTHOR }, createdAt: new Date("2026-11-02T00:00:00Z"), editedAt: null,
     embeds: [{
@@ -139,7 +140,7 @@ describe("the hourly read with a real table", () => {
     }],
   });
   const tickets = (n: number, footer: string) => ({
-    id: "t1", author: { id: AUTHOR }, createdAt: new Date("2026-11-02T00:00:00Z"), editedAt: null,
+    id: "t1", author: { id: TICKET_AUTHOR }, createdAt: new Date("2026-11-02T00:00:00Z"), editedAt: null,
     embeds: [{ title: "New Gamers | Ticket Leaderboard (1/1)", description: `1. <@${TARGET}> — ${n}`, fields: [], footer: { text: footer } }],
   });
   const client = (r: unknown, t: unknown) => ({
@@ -148,7 +149,7 @@ describe("the hourly read with a real table", () => {
     },
   }) as unknown as Client;
   const settings = (dryRun: boolean) => updateSettings({
-    activitySource: { enabled: true, dryRun, reportsChannelId: "cr", ticketsChannelId: "ct", authorId: AUTHOR },
+    activitySource: { enabled: true, dryRun, reportsChannelId: "cr", ticketsChannelId: "ct", reportsAuthorId: AUTHOR, ticketsAuthorId: TICKET_AUTHOR },
   });
   const at = new Date("2026-11-03T10:00:00Z");
 
@@ -169,6 +170,36 @@ describe("the hourly read with a real table", () => {
     const after = await prisma.staffMember.findUnique({ where: { discordId: TARGET } });
     expect(after?.activityPct).not.toBeNull();
     expect(after?.activity).toBe(before?.activity);
+  });
+
+  it("each table is read only from its own bot", async () => {
+    await settings(false);
+    const swapped = client(
+      { ...reports(5, "עודכן: 12:00:00, 03.11.2026"), author: { id: TICKET_AUTHOR } },
+      { ...tickets(1, "עודכן לאחרונה: 03.11.2026, 12:00:00"), author: { id: AUTHOR } },
+    );
+    expect(await pollActivitySource(swapped, at)).toEqual({ read: 0, changed: 0 });
+    expect(await prisma.activitySnapshot.count()).toBe(0);
+  });
+
+  it("the time comes from the edit, because the footers of the real tables are wrong", async () => {
+    await settings(false);
+    const edited = new Date("2026-11-03T18:31:06Z");
+    await pollActivitySource(client(
+      { ...reports(5, "עודכן: 19:31:46, 3.11.2026"), editedAt: edited },
+      { ...tickets(1, "עודכן לאחרונה: 3.11.2026, 9:31:06"), editedAt: edited },
+    ), at);
+    const snaps = await prisma.activitySnapshot.findMany();
+    expect(snaps.map((x) => +x.sourceUpdatedAt)).toEqual([+edited, +edited]);
+  });
+
+  it("an older frozen table from the same bot is not used", async () => {
+    await settings(false);
+    const newer = { ...reports(9, "עודכן: 12:00:00, 03.11.2026"), id: "new", editedAt: new Date("2026-11-03T10:00:00Z") };
+    const older = { ...reports(2, "עודכן: 09:00:00, 30.10.2026"), id: "old", editedAt: new Date("2026-10-30T07:00:00Z") };
+    const c = { channels: { fetch: async (id: string) => ({ isTextBased: () => true, messages: { fetch: async () => new Map(id === "cr" ? [["0", older], ["1", newer]] : [["0", { ...tickets(1, "x 03.11.2026"), editedAt: newer.editedAt }]]) } }) } } as unknown as Client;
+    await pollActivitySource(c, at);
+    expect((await prisma.activityEntry.findFirst({ where: { snapshot: { kind: "REPORTS" } } }))?.reports).toBe(9);
   });
 
   it("the same message read again writes nothing", async () => {
