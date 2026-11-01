@@ -32,8 +32,9 @@ export function startScheduler(gw: DiscordGateway, client: Client) {
   cron.schedule("30 * * * *", () => run("streaks", () => alertActivityStreaks(gw)), TZ);
   // בדיקה שעתית אם הגיע זמן הדוח השבועי
   cron.schedule("5 * * * *", () => run("weekly", () => sendWeeklyReportIfDue(gw)), TZ);
-  // כל שעה: טבלאות הפעילות מהשרת השני (כבוי עד שמפעילים בהגדרות)
-  cron.schedule("10 * * * *", () => run("activity-source", () => pollActivitySource(client)), TZ);
+  // כל 5 דקות: טבלאות הפעילות מהשרת השני (כבוי עד שמפעילים בהגדרות).
+  // הן מתאפסות ידנית, וקריאה תכופה מצמצמת את מה שאובד לפני איפוס
+  cron.schedule("*/5 * * * *", () => run("activity-source", () => pollActivitySource(client)), TZ);
 }
 
 /**

@@ -61,20 +61,68 @@ export async function saveSnapshot(
   return { snapshot, duplicate: false };
 }
 
+/** מתחת לזה אי אפשר לדעת אם זה איפוס, למשל כשכמעט אין עדיין נתונים */
+const MIN_PEOPLE_FOR_RESET = 3;
+
+type LiveRow = Pick<LeaderboardRow, "discordId" | "reports" | "questions" | "tickets">;
+const liveValue = (kind: LeaderboardKind, r: LiveRow | undefined) =>
+  kind === "REPORTS" ? (r?.reports ?? 0) + (r?.questions ?? 0) : r?.tickets ?? 0;
+
 /**
- * טבלה שנקראת כל שעה מהודעה שנערכת במקום: אותו שבוע מתעדכן באותה שורה, ושבוע חדש פותח שורה חדשה,
- * כך שהטבלה של השבוע שנסגר נשמרת. אם הזמן בטבלה לא השתנה, לא נכתב כלום. לא נמחקת אף רשומה.
+ * הטבלאות מתאפסות ידנית, בלי שעה קבועה. בין איפוסים המספרים רק עולים,
+ * ולכן אם אצל רוב האנשים המספר ירד בבת אחת, זה איפוס. תיקון של אדם אחד לא נחשב.
  */
-export async function saveLiveSnapshot(
-  actor: Actor,
-  kind: LeaderboardKind,
-  rows: LeaderboardRow[],
-  sourceUpdatedAt: Date,
-  messageId: string,
-) {
-  const key = `${messageId}:${startOfIsraelWeek(sourceUpdatedAt).toISOString().slice(0, 10)}`;
+export function looksLikeReset(kind: LeaderboardKind, prev: LiveRow[], next: LiveRow[]): boolean {
+  const now = new Map(next.map((r) => [r.discordId, r]));
+  const had = prev.filter((r) => liveValue(kind, r) > 0);
+  if (had.length < MIN_PEOPLE_FOR_RESET) return false;
+  const down = had.filter((r) => liveValue(kind, now.get(r.discordId)) < liveValue(kind, r));
+  return down.length * 2 >= had.length;
+}
+
+/**
+ * התאריך שמזהה תקופה בהיסטוריה. איפוס סביב שבת בלילה מקבל את יום ראשון, כמו השבועות הקיימים.
+ * איפוס באמצע השבוע, או שני איפוסים באותו שבוע, נשאר עם התאריך המדויק שלו.
+ */
+export function periodLabel(resetAt: Date, currentWeekStart: Date): Date {
+  const sunday = startOfIsraelWeek(new Date(+resetAt + DAY));
+  const near = Math.abs(+resetAt - +sunday) <= DAY;
+  return near && +sunday !== +currentWeekStart ? sunday : resetAt;
+}
+
+/** התקופה הפעילה בקריאה האוטומטית. pending: טבלה אחת התאפסה, ומחכים לשנייה */
+export interface ActivityPeriod {
+  /** מתי התחילה (האיפוס) */
+  start: string;
+  /** המפתח שלה ב-ActivityWeek */
+  weekStart: string;
+  pending: { kind: LeaderboardKind; at: string; alerted?: boolean } | null;
+}
+
+const PERIOD_KEY = "activityPeriod";
+
+export async function getActivityPeriod(): Promise<ActivityPeriod | null> {
+  const row = await prisma.setting.findUnique({ where: { key: PERIOD_KEY } });
+  return (row?.value as unknown as ActivityPeriod | undefined) ?? null;
+}
+
+export async function saveActivityPeriod(period: ActivityPeriod) {
+  const value = period as unknown as object;
+  await prisma.setting.upsert({ where: { key: PERIOD_KEY }, create: { key: PERIOD_KEY, value }, update: { value } });
+}
+
+/** הטבלה האחרונה שנקראה אוטומטית (במזהה שלה יש נקודתיים: הודעה ותקופה) */
+export function latestLiveTable(kind: LeaderboardKind) {
+  return prisma.activitySnapshot.findFirst({
+    where: { kind, messageId: { contains: ":" } }, orderBy: { sourceUpdatedAt: "desc" }, include: { entries: true },
+  });
+}
+
+/** שורה לכל הודעה בכל תקופה. אם הזמן לא השתנה לא נכתב כלום. לא נמחקת אף רשומה */
+async function saveLiveSnapshot(actor: Actor, kind: LeaderboardKind, rows: LeaderboardRow[], sourceUpdatedAt: Date, messageId: string, periodStart: string) {
+  const key = `${messageId}:${periodStart}`;
   const existing = await prisma.activitySnapshot.findUnique({ where: { messageId: key }, include: { entries: true } });
-  if (existing && +existing.sourceUpdatedAt === +sourceUpdatedAt) return { changed: false };
+  if (existing && +existing.sourceUpdatedAt === +sourceUpdatedAt) return false;
   await prisma.$transaction(async (tx) => {
     const snap = existing
       ? await tx.activitySnapshot.update({ where: { id: existing.id }, data: { sourceUpdatedAt } })
@@ -87,18 +135,67 @@ export async function saveLiveSnapshot(
       else await tx.activityEntry.create({ data: { ...data, snapshotId: snap.id, discordId: r.discordId } });
     }
   });
-  return { changed: true };
+  return true;
+}
+
+export interface LiveTable {
+  kind: LeaderboardKind;
+  rows: LeaderboardRow[];
+  updatedAt: Date;
+  messageId: string;
+  /** ההודעה הקודמת, אם הבוט פתח חדשה. היא קפואה, ולכן יש בה המספרים הסופיים של התקופה */
+  final?: { rows: LeaderboardRow[]; updatedAt: Date; messageId: string };
 }
 
 /**
- * סגירת שבוע בקריאה השעתית: הסטטוס של כל חבר צוות נקבע לפי התוצאה של אותו שבוע.
- * פעם אחת לכל שבוע. מחזיר false אם כבר נסגר.
+ * קריאה של טבלה אחת: שמירה, זיהוי איפוס וסגירת התקופה.
+ * טבלה אחת התאפסה: המספרים קופאים. שתיהן התאפסו: התקופה הישנה נסגרת לפי התוצאה שלה, וחדשה מתחילה.
  */
+export async function recordLiveTable(actor: Actor, t: LiveTable) {
+  let period = await getActivityPeriod();
+  if (!period) {
+    const start = startOfIsraelWeek(t.updatedAt).toISOString();
+    period = { start, weekStart: start, pending: null };
+    await saveActivityPeriod(period);
+  }
+  const prev = await latestLiveTable(t.kind);
+  const pendingMine = period.pending?.kind === t.kind;
+  const reset = !!prev && !pendingMine && looksLikeReset(t.kind, prev.entries.map((e) => ({ ...e, reports: e.reports ?? undefined, questions: e.questions ?? undefined, tickets: e.tickets ?? undefined })), t.rows);
+
+  if (reset && t.final && !period.pending) {
+    await saveLiveSnapshot(actor, t.kind, t.final.rows, t.final.updatedAt, t.final.messageId, period.start);
+    await evaluateActivity(actor, { update: true, keepStatus: true, period: { weekStart: new Date(period.weekStart), start: new Date(period.start) } });
+  }
+
+  // המספרים של אחרי האיפוס כבר שייכים לתקופה החדשה
+  const iso = t.updatedAt.toISOString();
+  const periodKey = reset ? period.pending?.at ?? iso : pendingMine ? period.pending!.at : period.start;
+  const changed = await saveLiveSnapshot(actor, t.kind, t.rows, t.updatedAt, t.messageId, periodKey);
+
+  let closed = false;
+  if (reset && period.pending) {
+    const start = new Date(period.pending.at);
+    await closeActivityWeek(new Date(period.weekStart));
+    await saveActivityPeriod({ start: start.toISOString(), weekStart: periodLabel(start, new Date(period.weekStart)).toISOString(), pending: null });
+    closed = true;
+  } else if (reset) {
+    await saveActivityPeriod({ ...period, pending: { kind: t.kind, at: iso } });
+  }
+  return { changed, reset, closed };
+}
+
+/** הסטטוס של כל חבר צוות נקבע לפי התוצאה של התקופה שנסגרה. פעם אחת לכל תקופה. */
 export async function closeActivityWeek(weekStart: Date) {
-  if (!(await notifyOnce(`activity-close:${weekStart.toISOString().slice(0, 10)}`))) return false;
+  if (!(await notifyOnce(`activity-close:${weekStart.toISOString()}`))) return false;
   const rows = await prisma.activityWeek.findMany({ where: { weekStart, staff: { status: { not: "REMOVED" } } } });
   for (const w of rows) await prisma.staffMember.update({ where: { id: w.staffId }, data: { activity: w.status } });
   return true;
+}
+
+/** כשהקריאה האוטומטית כותבת, העברה ידנית של טבלה הייתה מערבבת שבועות קלנדריים עם תקופות. */
+export async function importBlockedByLiveRead() {
+  const { activitySource } = await getSettings();
+  return activitySource.enabled && !activitySource.dryRun;
 }
 
 export interface MemberActivity extends ActivityResult {
@@ -124,9 +221,13 @@ export interface Evaluation {
 
 /**
  * מחשב פעילות מהטבלאות האחרונות. update=true מעדכן את הפעילות של כל חבר צוות.
- * keepStatus: הקריאה השעתית. מעדכנת אחוזים והיסטוריה בלי לשנות סטטוס ובלי לרשום ביומן.
+ * keepStatus: הקריאה האוטומטית. מעדכנת אחוזים והיסטוריה בלי לשנות סטטוס ובלי לרשום ביומן.
+ * period: מאיפוס לאיפוס, במקום 7 הימים האחרונים.
  */
-export async function evaluateActivity(actor: Actor, opts: { update: boolean; keepStatus?: boolean }): Promise<Evaluation> {
+export async function evaluateActivity(
+  actor: Actor,
+  opts: { update: boolean; keepStatus?: boolean; period?: { weekStart: Date; start: Date } },
+): Promise<Evaluation> {
   const latest = (kind: LeaderboardKind) =>
     prisma.activitySnapshot.findFirst({ where: { kind }, orderBy: { sourceUpdatedAt: "desc" }, include: { entries: true } });
   const [rep, tic] = await Promise.all([latest("REPORTS"), latest("TICKETS")]);
@@ -146,9 +247,9 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean; ke
   const now = new Date();
   // השבוע של הטבלאות: 7 הימים שלפני העדכון המאוחר מבין השתיים
   const weekEnd = new Date(Math.max(+rep.sourceUpdatedAt, +tic.sourceUpdatedAt));
-  const weekStart = new Date(+weekEnd - 7 * DAY);
+  const weekStart = opts.period?.start ?? new Date(+weekEnd - 7 * DAY);
   // השבוע בהיסטוריה: ראשון 00:00 של השבוע שבו עודכנה הטבלה האחרונה
-  const week = startOfIsraelWeek(weekEnd);
+  const week = opts.period?.weekStart ?? startOfIsraelWeek(weekEnd);
   const out: Evaluation = { error: null, results: [], skipped: [], reportsAt: rep.sourceUpdatedAt, ticketsAt: tic.sourceUpdatedAt };
   // שאילתה אחת לכולם: מי היה בהיעדרות בשבוע הטבלאות
   const onLeave = new Set((await prisma.leave.findMany({
@@ -288,7 +389,13 @@ export async function promotionActivityCheck(discordId: string): Promise<PromoAc
   if (!required) return { ok: true, required, inactiveWeeks: [], text: "" };
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
   if (!m) return { ok: true, required, inactiveWeeks: [], text: "" };
-  const weeks = await prisma.activityWeek.findMany({ where: { staffId: m.id }, orderBy: { weekStart: "desc" }, take: required });
+  // התקופה שרצה עכשיו עוד לא נגמרה, ואחרי איפוס כולם בה נמוכים. לכן רק תקופות סגורות
+  const { activitySource } = await getSettings();
+  const running = activitySource.enabled && !activitySource.dryRun ? await getActivityPeriod() : null;
+  const weeks = await prisma.activityWeek.findMany({
+    where: { staffId: m.id, ...(running ? { weekStart: { lt: new Date(running.weekStart) } } : {}) },
+    orderBy: { weekStart: "desc" }, take: required,
+  });
   if (!weeks.length) {
     const ok = m.activity === "ACTIVE";
     return { ok, required, inactiveWeeks: [], text: ok ? "" : `לפי הפעילות הנוכחית הוא ${ACTIVITY_HE[m.activity]}${m.activityPct !== null ? ` (${m.activityPct}%)` : ""}` };
