@@ -26,5 +26,29 @@ export async function addTraining(actor: Actor, input: TrainingInput) {
   });
 }
 
-export const listTalks = (limit = 200) => prisma.staffTalk.findMany({ orderBy: { createdAt: "desc" }, take: limit });
-export const listTrainings = (limit = 200) => prisma.training.findMany({ orderBy: { createdAt: "desc" }, take: limit });
+export const listTalks = (limit = 200) => prisma.staffTalk.findMany({ where: { hiddenAt: null }, orderBy: { createdAt: "desc" }, take: limit });
+export const listTrainings = (limit = 200) => prisma.training.findMany({ where: { hiddenAt: null }, orderBy: { createdAt: "desc" }, take: limit });
+
+/**
+ * מסיר רישום מהאתר ומהרשימות. הרשומה נשמרת במסד ואפשר לשחזר אותה. פעם שנייה לא משנה כלום.
+ * בדיסקורד לא נוגעים: מחיקת ההודעה שם נעשית ידנית בלבד.
+ */
+export async function hideTalk(actor: Actor, id: string) {
+  const talk = await prisma.staffTalk.findUnique({ where: { id } });
+  if (!talk) throw new NgError("השיחה לא נמצאה", "NOT_FOUND");
+  if (talk.hiddenAt) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.staffTalk.update({ where: { id }, data: { hiddenAt: new Date(), hiddenBy: actor.id } });
+    await audit(actor, "talk.hide", talk.discordId, { number: talk.number }, tx);
+  });
+}
+
+export async function hideTraining(actor: Actor, id: string) {
+  const training = await prisma.training.findUnique({ where: { id } });
+  if (!training) throw new NgError("ההדרכה לא נמצאה", "NOT_FOUND");
+  if (training.hiddenAt) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.training.update({ where: { id }, data: { hiddenAt: new Date(), hiddenBy: actor.id } });
+    await audit(actor, "training.hide", training.trainerId, { number: training.number }, tx);
+  });
+}

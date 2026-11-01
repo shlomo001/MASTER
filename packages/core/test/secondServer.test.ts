@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ng/db";
 import {
-  addStaff, addTalk, addToBlacklist, addTraining, giveMgmtWarning, giveWarning, isMgmtMember, listTalks, listTrainings,
-  removeStaff, routeAudit, seedRanks, setRank, type Actor,
+  addStaff, addTalk, addToBlacklist, addTraining, giveMgmtWarning, giveWarning, hideTalk, hideTraining, isMgmtMember, listTalks, listTrainings,
+  removeStaff, routeAudit, routeMirror, seedRanks, setRank, type Actor,
 } from "../src/index.js";
 
 const boss: Actor = { id: "boss", source: "SYSTEM" };
@@ -84,6 +84,37 @@ describe("talks and trainings", () => {
   it("needs someone who attended and someone trained", async () => {
     await expect(addTalk(boss, { discordId: ID, subject: "x", attendees: [], notes: "x" })).rejects.toThrow();
     await expect(addTraining(boss, { trainerId: ID, trainees: [], subject: "x", notes: "x" })).rejects.toThrow();
+  });
+
+  it("hiding a talk keeps the record but takes it off the list", async () => {
+    const t = await addTalk(boss, { discordId: ID, subject: "x", attendees: ["200000000000000002"], notes: "x" });
+    await hideTalk(boss, t.id);
+    expect(await listTalks()).toHaveLength(0);
+    expect(await prisma.staffTalk.findUnique({ where: { id: t.id } })).toMatchObject({ hiddenBy: "boss" });
+    expect((await lastAudit("talk.hide"))?.target).toBe(ID);
+  });
+
+  it("hiding a training keeps the record but takes it off the list", async () => {
+    const t = await addTraining(boss, { trainerId: ID, trainees: ["200000000000000002"], subject: "x", notes: "x" });
+    await hideTraining(boss, t.id);
+    expect(await listTrainings()).toHaveLength(0);
+    expect(await prisma.training.count()).toBe(1);
+  });
+
+  it("hiding what does not exist fails, and hiding twice changes nothing", async () => {
+    await expect(hideTalk(boss, "nope")).rejects.toThrow();
+    const t = await addTalk(boss, { discordId: ID, subject: "x", attendees: ["200000000000000002"], notes: "x" });
+    await hideTalk(boss, t.id);
+    await hideTalk({ id: "other", source: "WEB" }, t.id);
+    expect((await prisma.staffTalk.findUnique({ where: { id: t.id } }))?.hiddenBy).toBe("boss");
+    expect(await prisma.auditLog.count({ where: { action: "talk.hide" } })).toBe(1);
+  });
+
+  it("hiding sends nothing anywhere", () => {
+    expect(routeAudit({ action: "talk.hide" }, {})).toBeNull();
+    expect(routeAudit({ action: "training.hide" }, {})).toBeNull();
+    expect(routeMirror({ action: "talk.hide" }, {})).toBeNull();
+    expect(routeMirror({ action: "training.hide" }, {})).toBeNull();
   });
 
   it("notes never go to the main server's log channels", () => {
