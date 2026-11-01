@@ -1,6 +1,12 @@
 # הבלוקים של האתר ב-Caddyfile של family-bot (~/family-bot/deploy/Caddyfile).
 # הקובץ שם לא בניהול של הפרויקט הזה: אם family-bot מועלה מחדש והקובץ מוחלף, מחזירים אותם מכאן.
 # הכתובת הישנה נשארת עד שהאתר עובר לחלוטין לכתובת החדשה.
+#
+# זהירות לפני טעינה מחדש: Caddy משותף עם family-bot, וקובץ שהוחלף בשרת לא נראה בתוך קונטיינר שכבר רץ.
+# טעינה מהנתיב /etc/caddy/Caddyfile יכולה לקרוא עותק ישן ולהפיל את האתר (כך קרה ב-1.11.2026). בודקים קודם:
+#   docker exec family-bot-caddy-1 grep -c newgamers /etc/caddy/Caddyfile
+# ואם הקונטיינר לא רואה את הקובץ המעודכן, טוענים ממנו ישירות:
+#   docker exec -i family-bot-caddy-1 caddy reload --config /dev/stdin --adapter caddyfile < ~/family-bot/deploy/Caddyfile
 ng.2-28-15-125.sslip.io, api.staff.new-gamers.co.il {
 	reverse_proxy newgamers-api:3001
 }
