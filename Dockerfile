@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # הבוט וה-API של האתר (אותו אימג', פקודה אחרת). קוד TypeScript שרץ ישירות עם tsx.
 # האתר עצמו (apps/web) לא נכנס לכאן. הבסיס נעוץ ל-digest ומתעדכן דרך Dependabot.
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS build
+FROM node:26-alpine@sha256:c6ad9e9c1d80f6eb607c26b4b0a132ff7a2344fad1c78ea3baa2a7d4c8de6d94 AS build
 RUN apk add --no-cache openssl && npm install -g pnpm@10.28.0
 WORKDIR /app
 
@@ -25,7 +25,7 @@ RUN pnpm --filter @ng/db exec prisma generate \
   && chmod -R a+rX,go-w /app
 
 # בלי pnpm, בלי המטמון שלו ובלי כלי הבנייה
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914
+FROM node:26-alpine@sha256:c6ad9e9c1d80f6eb607c26b4b0a132ff7a2344fad1c78ea3baa2a7d4c8de6d94
 # בלי npm ו-corepack: לא צריך אותם בריצה, ופחות רכיבים לעדכן
 RUN apk add --no-cache openssl && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn*
 WORKDIR /app
