@@ -96,6 +96,11 @@ export async function syncMgmtMembers(list: MgmtSyncEntry[], now = new Date()) {
   return out;
 }
 
+/** חבר הנהלה פעיל. */
+export async function isMgmtMember(discordId: string) {
+  return (await prisma.mgmtMember.findUnique({ where: { discordId }, select: { status: true } }))?.status === "ACTIVE";
+}
+
 // ---------- אזהרות ----------
 
 async function requireMember(discordId: string) {
@@ -104,7 +109,11 @@ async function requireMember(discordId: string) {
   return m;
 }
 
-export interface MgmtWarningInput { type?: WarningType; reason: string; expiresAt?: Date | null }
+export interface MgmtWarningInput {
+  type?: WarningType; reason: string; expiresAt?: Date | null;
+  /** תאריך תום בטקסט חופשי, למשל "החלטה של ...". לא מוריד את האזהרה לבד */
+  expiryText?: string;
+}
 
 /** אזהרה לחבר הנהלה. מי מורשה ועל מי נבדק ב-API (לפי רולים בדיסקורד). הודעה פרטית בלבד. */
 export async function giveMgmtWarning(actor: Actor, discordId: string, input: MgmtWarningInput, gw?: DiscordGateway) {
@@ -114,15 +123,18 @@ export async function giveMgmtWarning(actor: Actor, discordId: string, input: Mg
   const type = input.type ?? "SINGLE";
   const days = settings.warnExpiryDays[type];
   const expiresAt = input.expiresAt !== undefined ? input.expiresAt : days === null ? null : new Date(Date.now() + days * DAY);
-  const warning = await prisma.mgmtWarning.create({ data: { memberId: m.id, type, reason: input.reason, issuedBy: actor.id, expiresAt } });
-  await audit(actor, "mgmt.warn.give", discordId, { number: warning.number, type, reason: input.reason, expiresAt });
+  const warning = await prisma.mgmtWarning.create({ data: { memberId: m.id, type, reason: input.reason, issuedBy: actor.id, expiresAt, expiryText: input.expiryText } });
+  await audit(actor, "mgmt.warn.give", discordId, {
+    number: warning.number, type, reason: input.reason, expiresAt, role: m.topRoleName,
+    ...(input.expiryText ? { expiryText: input.expiryText } : {}),
+  });
   await gw?.dm(discordId, {
     tone: "warning",
     title: "⚠️ נרשמה לך אזהרה (הנהלה)",
     description: "נרשמה לך אזהרה כחבר הנהלה. אפשר לראות את כל האזהרות שלך ומתי הן יורדות באזור האישי באתר.",
     fields: [
       { name: "סוג", value: typeLabel(type), inline: true },
-      { name: "בתוקף עד", value: expiresAt ? when(expiresAt) : "ללא תפוגה", inline: true },
+      { name: "בתוקף עד", value: input.expiryText ?? (expiresAt ? when(expiresAt) : "ללא תפוגה"), inline: true },
       { name: "סיבה", value: input.reason },
     ],
   });
@@ -171,8 +183,8 @@ async function scoreOf(active: { type: WarningType; active: boolean; expiresAt: 
   return { weight, score: computeScore(weight, settings.scoreThresholds) };
 }
 
-const warningView = (w: { id: string; number: number; type: WarningType; reason: string; issuedAt: Date; expiresAt: Date | null; active: boolean; removedAt: Date | null; removeWhy: string | null }) =>
-  ({ id: w.id, number: w.number, type: w.type, reason: w.reason, issuedAt: w.issuedAt, expiresAt: w.expiresAt, active: w.active, removedAt: w.removedAt, removeWhy: w.removeWhy });
+const warningView = (w: { id: string; number: number; type: WarningType; reason: string; issuedAt: Date; expiresAt: Date | null; expiryText?: string | null; active: boolean; removedAt: Date | null; removeWhy: string | null }) =>
+  ({ id: w.id, number: w.number, type: w.type, reason: w.reason, issuedAt: w.issuedAt, expiresAt: w.expiresAt, expiryText: w.expiryText ?? null, active: w.active, removedAt: w.removedAt, removeWhy: w.removeWhy });
 
 /** רשימת ההנהלה הפעילה, מהרול הגבוה לנמוך */
 export async function listMgmt() {

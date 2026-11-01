@@ -18,7 +18,12 @@ interface Settings {
   activityStreak: { enabled: boolean; weeks: number };
   mgmt: { adminRoleId: string | null; ignoredRoleIds?: string[]; excludedRoleIds: string[] };
   promoActiveWeeks: number;
+  secondGuild: { guildId: string | null };
+  activitySource: { enabled: boolean; dryRun: boolean; reportsChannelId: string | null; ticketsChannelId: string | null; authorId: string | null };
+  mirror: { enabled: boolean; since: string | null; blacklistRoleId: string | null; channels: Record<MirrorKind, string | null> };
 }
+const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings"] as const;
+type MirrorKind = (typeof MIRROR_KINDS)[number];
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
 interface Role { id: string; name: string; position: number; managed: boolean }
 interface Channel { id: string; name: string; type: number; parentId: string | null }
@@ -46,6 +51,7 @@ export function SettingsPage() {
       <div className="grid-2">{cfg.data.ranks.map((r) => <RankCard key={r.key} rank={r} roles={roleList} cats={cats} />)}</div>
       <SettingsForm s={cfg.data.settings} logKinds={cfg.data.logKinds} roles={roleList} text={text} cats={cats} />
       <MgmtSettings s={cfg.data.settings} roles={roleList} />
+      <SecondServerCard s={cfg.data.settings} />
     </>
   );
 }
@@ -57,6 +63,65 @@ const Pick = ({ value, onChange, items, empty = "לא מוגדר" }: { value: st
     {value && !items.some((i) => i.id === value) && <option value={value}>{value} (לא נמצא בשרת)</option>}
   </select>
 );
+
+const MIRROR_LABEL: Record<MirrorKind, string> = {
+  warnings: "אזהרות", mgmtWarnings: "אזהרות הנהלה", blacklist: "רשימה שחורה", promote: "קידומים", demote: "הורדות", talks: "שיחות", trainings: "הדרכות",
+};
+
+/** השרת השני: קריאת טבלאות פעילות והתפקדויות. הכול כבוי עד שמפעילים כאן. */
+function SecondServerCard({ s }: { s: Settings }) {
+  const act = useAction();
+  const [guildId, setGuildId] = useState(s.secondGuild.guildId ?? "");
+  const [source, setSource] = useState(s.activitySource);
+  const [mirror, setMirror] = useState(s.mirror);
+  useEffect(() => { setGuildId(s.secondGuild.guildId ?? ""); setSource(s.activitySource); setMirror(s.mirror); }, [s]);
+  const list = useQuery({
+    queryKey: ["second-guild-channels", s.secondGuild.guildId],
+    queryFn: () => api<{ joined: boolean; channels: Channel[] }>("/admin/discord/second-guild/channels"),
+    enabled: !!s.secondGuild.guildId,
+  });
+  const joined = !!list.data?.joined;
+  const items = (list.data?.channels ?? []).filter((c) => c.type === 0 || c.type === 5).map((c) => ({ id: c.id, name: `#${c.name}` }));
+  const save = (part: object, ok: string) => void act(() => patch("/admin/config/settings", part), ok);
+  return (
+    <div className="grid-2 mt">
+      <Card tone="info" title="🔗 שרת שני" desc="רק הבעלים יכולים לקבוע את השרת.">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ secondGuild: { guildId: guildId || null } }, "השרת נשמר."); }}>
+          <label className="lbl">מזהה השרת השני
+            <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={guildId} onChange={(e) => setGuildId(e.target.value.trim())} />
+          </label>
+          {s.secondGuild.guildId && !joined && !list.isLoading && <p className="hint" role="status">הבוט עוד לא בשרת הזה. אחרי שהוא ייכנס, יופיעו כאן הערוצים שלו.</p>}
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+        <form className="form mt" onSubmit={(e) => { e.preventDefault(); save({ activitySource: source }, "קריאת הטבלאות נשמרה."); }}>
+          <h3 className="card-title">קריאת טבלאות פעילות כל שעה</h3>
+          <label className="check"><input type="checkbox" checked={source.enabled} onChange={(e) => setSource({ ...source, enabled: e.target.checked })} /> פעיל</label>
+          <label className="check"><input type="checkbox" checked={source.dryRun} onChange={(e) => setSource({ ...source, dryRun: e.target.checked })} /> ניסיון: רק לרשום מה היה מעדכן, בלי לשנות נתונים</label>
+          <label className="lbl">ערוץ טבלת הרפורטים<Pick value={source.reportsChannelId} onChange={(v) => setSource({ ...source, reportsChannelId: v })} items={items} /></label>
+          <label className="lbl">ערוץ טבלת הטיקטים<Pick value={source.ticketsChannelId} onChange={(v) => setSource({ ...source, ticketsChannelId: v })} items={items} /></label>
+          <label className="lbl">מזהה הבוט שמפרסם את הטבלאות
+            <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={source.authorId ?? ""} onChange={(e) => setSource({ ...source, authorId: e.target.value.trim() || null })} />
+          </label>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+      <Card tone="info" title="📣 התפקדויות בשרת השני" desc="רק פעולות מרגע ההפעלה נשלחות. ערוץ שלא נבחר לא מקבל כלום. ערוץ שפתוח לכולם נחסם.">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); const { since: _since, ...body } = mirror; save({ mirror: body }, "ההתפקדויות נשמרו."); }}>
+          <label className="check"><input type="checkbox" checked={mirror.enabled} onChange={(e) => setMirror({ ...mirror, enabled: e.target.checked })} /> פעיל</label>
+          {MIRROR_KINDS.map((k) => (
+            <label className="lbl" key={k}>{MIRROR_LABEL[k]}
+              <Pick value={mirror.channels[k]} onChange={(v) => setMirror({ ...mirror, channels: { ...mirror.channels, [k]: v } })} items={items} />
+            </label>
+          ))}
+          <label className="lbl">מזהה הרול שמתויג ברשימה השחורה
+            <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={mirror.blacklistRoleId ?? ""} onChange={(e) => setMirror({ ...mirror, blacklistRoleId: e.target.value.trim() || null })} />
+          </label>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+    </div>
+  );
+}
 
 function RankCard({ rank, roles, cats }: { rank: Rank; roles: Role[]; cats: Channel[] }) {
   const act = useAction();

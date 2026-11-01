@@ -14,6 +14,8 @@ export interface DiscordApi {
   /** רולים וערוצים בשרת, לבחירה בעמוד ההגדרות */
   roles(): Promise<{ id: string; name: string; position: number; managed: boolean }[]>;
   channels(): Promise<{ id: string; name: string; type: number; parentId: string | null }[]>;
+  /** הערוצים של שרת מסוים. נזרק אם הבוט לא בשרת */
+  channelsOf(guildId: string): Promise<{ id: string; name: string; type: number; parentId: string | null }[]>;
 }
 
 const API = "https://discord.com/api/v10";
@@ -96,8 +98,11 @@ export function restDiscord(cfg: Config, opts: { sleep?: (ms: number) => Promise
         }
       });
     },
-    async channels() {
-      const cs = await json<{ id: string; name: string; type: number; parent_id: string | null }[]>(await bot(`/guilds/${cfg.guildId}/channels`));
+    channels() {
+      return this.channelsOf(cfg.guildId);
+    },
+    async channelsOf(guildId) {
+      const cs = await json<{ id: string; name: string; type: number; parent_id: string | null }[]>(await bot(`/guilds/${guildId}/channels`));
       return cs.map((c) => ({ id: c.id, name: c.name, type: c.type, parentId: c.parent_id }));
     },
   };

@@ -159,6 +159,7 @@ function BulkBar({ people, onDone }: { people: { id: string; name: string }[]; o
   const bulk = useBulk();
   const [dialog, setDialog] = useState<"warn" | "message" | null>(null);
   const [type, setType] = useState("SINGLE");
+  const [warnDetails, setWarnDetails] = useState({ detail: "", notes: "" });
   const names = people.map((p) => p.name).join(", ");
   return (
     <div className="bulk-bar" role="region" aria-label="פעולה על המסומנים">
@@ -173,11 +174,13 @@ function BulkBar({ people, onDone }: { people: { id: string; name: string }[]; o
           <label className="lbl">סוג
             <select value={type} onChange={(e) => setType(e.target.value)}>{WARN_TYPES.map((t) => <option key={t.value} value={t.value}>{t.name}</option>)}</select>
           </label>
+          <label className="lbl">הסבר מפורט<textarea required maxLength={1000} value={warnDetails.detail} onChange={(e) => setWarnDetails({ ...warnDetails, detail: e.target.value })} /></label>
+          <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={warnDetails.notes} onChange={(e) => setWarnDetails({ ...warnDetails, notes: e.target.value })} /></label>
           <p className="hint">כל אחד מקבל אזהרה נפרדת והודעה פרטית. מי שבדרגה שווה או גבוהה ממך לא יקבל.</p>
         </div>}
         reasonLabel="סיבה" reasonRequired onClose={() => setDialog(null)}
         onConfirm={async (reason) => {
-          const failed = await bulk(people, (id) => post(`/admin/staff/${id}/warnings`, { reason, type }), (n) => `ניתנו ${n} אזהרות.`);
+          const failed = await bulk(people, (id) => post(`/admin/staff/${id}/warnings`, { reason, type, ...warnDetails }), (n) => `ניתנו ${n} אזהרות.`);
           if (!failed.length) onDone();
         }} />
       <ConfirmDialog open={dialog === "message"} tone="info" title={`הודעה פרטית ל-${people.length} חברי צוות`} confirm="שליחה לכולם"

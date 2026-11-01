@@ -15,6 +15,7 @@ export function PromoPage() {
   const { promote: doPromote, dialog } = usePromote();
   const canPromote = useCan()("staff.rank");
   const [promote, setPromote] = useState<Candidate | null>(null);
+  const [notes, setNotes] = useState("");
   return (
     <>
       <PageHead title="קידומים" sub="מי זכאי לקידום עכשיו. לחיצה על שורה פותחת את העמוד של חבר הצוות." />
@@ -41,9 +42,11 @@ export function PromoPage() {
         body={<div className="form">
           <p>{promote?.rankName} ← <strong>{promote?.nextRankName}</strong>. הרול, הכינוי והחדר יתעדכנו בדיסקורד, והוא יקבל הודעה פרטית.</p>
           {promote?.note && <p><Tag tone="warning">⚠️ {promote.note}</Tag></p>}
+          <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         </div>}
-        onClose={() => setPromote(null)}
-        onConfirm={() => doPromote(promote!.discordId, promote!.nextRank, `${promote!.niceName} קודם ל${promote!.nextRankName}.`)} />
+        reasonLabel="סיבת הקידום" reasonRequired reasonMax={500}
+        onClose={() => { setPromote(null); setNotes(""); }}
+        onConfirm={(reason) => doPromote(promote!.discordId, promote!.nextRank, `${promote!.niceName} קודם ל${promote!.nextRankName}.`, { reason, notes })} />
       {dialog}
     </>
   );

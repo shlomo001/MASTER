@@ -2,6 +2,7 @@ import { prisma, type Activity, type LeaderboardKind } from "@ng/db";
 import { audit } from "./audit.js";
 import { startOfIsraelWeek } from "./dates.js";
 import type { LeaderboardRow } from "./leaderboard.js";
+import { notifyOnce } from "./notifications.js";
 import { getSettings, type Settings } from "./settings.js";
 import type { Actor } from "./types.js";
 
@@ -60,6 +61,46 @@ export async function saveSnapshot(
   return { snapshot, duplicate: false };
 }
 
+/**
+ * טבלה שנקראת כל שעה מהודעה שנערכת במקום: אותו שבוע מתעדכן באותה שורה, ושבוע חדש פותח שורה חדשה,
+ * כך שהטבלה של השבוע שנסגר נשמרת. אם הזמן בטבלה לא השתנה, לא נכתב כלום. לא נמחקת אף רשומה.
+ */
+export async function saveLiveSnapshot(
+  actor: Actor,
+  kind: LeaderboardKind,
+  rows: LeaderboardRow[],
+  sourceUpdatedAt: Date,
+  messageId: string,
+) {
+  const key = `${messageId}:${startOfIsraelWeek(sourceUpdatedAt).toISOString().slice(0, 10)}`;
+  const existing = await prisma.activitySnapshot.findUnique({ where: { messageId: key }, include: { entries: true } });
+  if (existing && +existing.sourceUpdatedAt === +sourceUpdatedAt) return { changed: false };
+  await prisma.$transaction(async (tx) => {
+    const snap = existing
+      ? await tx.activitySnapshot.update({ where: { id: existing.id }, data: { sourceUpdatedAt } })
+      : await tx.activitySnapshot.create({ data: { kind, sourceUpdatedAt, messageId: key, receivedBy: actor.id } });
+    const known = new Map((existing?.entries ?? []).map((e) => [e.discordId, e.id]));
+    for (const r of rows) {
+      const data = { place: r.place, reports: r.reports, questions: r.questions, tickets: r.tickets };
+      const id = known.get(r.discordId);
+      if (id) await tx.activityEntry.update({ where: { id }, data });
+      else await tx.activityEntry.create({ data: { ...data, snapshotId: snap.id, discordId: r.discordId } });
+    }
+  });
+  return { changed: true };
+}
+
+/**
+ * סגירת שבוע בקריאה השעתית: הסטטוס של כל חבר צוות נקבע לפי התוצאה של אותו שבוע.
+ * פעם אחת לכל שבוע. מחזיר false אם כבר נסגר.
+ */
+export async function closeActivityWeek(weekStart: Date) {
+  if (!(await notifyOnce(`activity-close:${weekStart.toISOString().slice(0, 10)}`))) return false;
+  const rows = await prisma.activityWeek.findMany({ where: { weekStart, staff: { status: { not: "REMOVED" } } } });
+  for (const w of rows) await prisma.staffMember.update({ where: { id: w.staffId }, data: { activity: w.status } });
+  return true;
+}
+
 export interface MemberActivity extends ActivityResult {
   discordId: string;
   niceName: string;
@@ -81,8 +122,11 @@ export interface Evaluation {
   ticketsAt?: Date;
 }
 
-/** מחשב פעילות מהטבלאות האחרונות. update=true מעדכן את הפעילות של כל חבר צוות. */
-export async function evaluateActivity(actor: Actor, opts: { update: boolean }): Promise<Evaluation> {
+/**
+ * מחשב פעילות מהטבלאות האחרונות. update=true מעדכן את הפעילות של כל חבר צוות.
+ * keepStatus: הקריאה השעתית. מעדכנת אחוזים והיסטוריה בלי לשנות סטטוס ובלי לרשום ביומן.
+ */
+export async function evaluateActivity(actor: Actor, opts: { update: boolean; keepStatus?: boolean }): Promise<Evaluation> {
   const latest = (kind: LeaderboardKind) =>
     prisma.activitySnapshot.findFirst({ where: { kind }, orderBy: { sourceUpdatedAt: "desc" }, include: { entries: true } });
   const [rep, tic] = await Promise.all([latest("REPORTS"), latest("TICKETS")]);
@@ -122,7 +166,7 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
       // יום היעדרות אחד בשבוע = כל השבוע פעיל, בלי חישוב (המספרים מוצגים לידיעה)
       out.results.push({ ...base, onLeave: true, pct: 100, status: "ACTIVE", parts: computeActivity(m.rank, { reports, tickets }, activityThresholds).parts });
       if (opts.update) {
-        await prisma.staffMember.update({ where: { id: m.id }, data: { activity: "ACTIVE", activityPct: null, activityUpdatedAt: now } });
+        await prisma.staffMember.update({ where: { id: m.id }, data: { ...(opts.keepStatus ? {} : { activity: "ACTIVE" as const }), activityPct: null, activityUpdatedAt: now } });
         await recordWeek(m, week, { status: "ACTIVE", pct: null, onLeave: true, reports, questions, tickets });
       }
       continue;
@@ -130,12 +174,12 @@ export async function evaluateActivity(actor: Actor, opts: { update: boolean }):
     const res = computeActivity(m.rank, { reports, tickets }, activityThresholds);
     out.results.push({ ...base, ...res });
     if (opts.update) {
-      await prisma.staffMember.update({ where: { id: m.id }, data: { activity: res.status, activityPct: res.pct, activityUpdatedAt: now } });
+      await prisma.staffMember.update({ where: { id: m.id }, data: { ...(opts.keepStatus ? {} : { activity: res.status }), activityPct: res.pct, activityUpdatedAt: now } });
       await recordWeek(m, week, { status: res.status, pct: res.pct, onLeave: false, reports, questions, tickets });
     }
   }
   out.results.sort((a, b) => a.pct - b.pct);
-  if (opts.update) {
+  if (opts.update && !opts.keepStatus) {
     await audit(actor, "activity.evaluate", undefined, { members: out.results.length, reports: rep.messageId, tickets: tic.messageId });
   }
   return out;

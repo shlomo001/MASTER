@@ -22,6 +22,7 @@ const discord: DiscordApi = {
     { id: R.high, name: "הנהלה בכירה", position: 15, managed: false },
   ]),
   channels: vi.fn(async () => []),
+  channelsOf: vi.fn(async () => []),
 };
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] },

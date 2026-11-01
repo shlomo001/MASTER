@@ -75,15 +75,18 @@ export function registerMgmt(app: Hono<Env>, deps: Deps, gw: DiscordGateway, aut
     const b = await body(c, z.object({
       reason: text(500), type: warnType.optional(),
       days: z.number().int().min(0).max(3650).nullish(), until: z.string().max(20).nullish(),
+      // תאריך תום בטקסט, למשל "החלטה של ...". לא יורדת לבד
+      expiryText: z.string().trim().max(200).optional(),
     }));
     const id = discordId.parse(c.req.param("id"));
     await assertCanActOnMgmt(c, deps, id);
     // כמו באזהרות הצוות: תאריך = עד סוף אותו יום, 0 ימים = ללא תפוגה, בלי כלום = ברירת המחדל לפי סוג
-    const expiresAt = b.until ? endOfIsraelDay(parseDay(b.until))
+    const expiresAt = b.expiryText ? null
+      : b.until ? endOfIsraelDay(parseDay(b.until))
       : b.days === 0 ? null
       : b.days ? new Date(Date.now() + b.days * DAY)
       : undefined;
-    const w = await giveMgmtWarning(c.get("actor"), id, { reason: b.reason, type: b.type, expiresAt }, gw);
+    const w = await giveMgmtWarning(c.get("actor"), id, { reason: b.reason, type: b.type, expiresAt, expiryText: b.expiryText || undefined }, gw);
     return c.json({ number: w.number, expiresAt: w.expiresAt }, 201);
   });
 

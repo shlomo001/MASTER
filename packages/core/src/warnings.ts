@@ -13,6 +13,8 @@ export interface GiveWarningInput {
   discordId: string;
   type?: WarningType;
   reason: string;
+  detail?: string;
+  notes?: string;
   /** תאריך תפוגה מפורש. אם לא נתון: ברירת מחדל לפי סוג. null = ללא תפוגה. */
   expiresAt?: Date | null;
 }
@@ -27,9 +29,12 @@ export async function giveWarning(actor: Actor, input: GiveWarningInput, gw?: Di
   const expiresAt =
     input.expiresAt !== undefined ? input.expiresAt : days === null ? null : new Date(Date.now() + days * DAY);
   const warning = await prisma.warning.create({
-    data: { staffId: member.id, type, reason: input.reason, issuedBy: actor.id, expiresAt },
+    data: { staffId: member.id, type, reason: input.reason, detail: input.detail, notes: input.notes, issuedBy: actor.id, expiresAt },
   });
-  await audit(actor, "warn.give", input.discordId, { number: warning.number, type, reason: input.reason, expiresAt });
+  await audit(actor, "warn.give", input.discordId, {
+    number: warning.number, type, reason: input.reason, expiresAt, rank: member.rankKey,
+    ...(input.detail ? { detail: input.detail } : {}), ...(input.notes ? { notes: input.notes } : {}),
+  });
 
   if (gw && settings.dm.warnGiven) {
     const ok = await gw.dm(input.discordId, {

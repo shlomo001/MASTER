@@ -188,6 +188,8 @@ function AddBlacklist({ id, setId }: { id: string; setId: (id: string) => void }
   const act = useAction();
   const [d, setD] = useState<DurationValue>({ duration: "month" });
   const [reason, setReason] = useState("");
+  const [notes, setNotes] = useState("");
+  const [approvedBy, setApprovedBy] = useState("");
   const [lock, setLock] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   return (
@@ -196,10 +198,10 @@ function AddBlacklist({ id, setId }: { id: string; setId: (id: string) => void }
         <form className="form mt" onSubmit={async (e) => {
           e.preventDefault();
           const ok = await act(async () => {
-            const r = await post<{ number: number; removedFromStaff: boolean }>("/admin/blacklist", { discordId: id, reason, ...d, ...(lock ? { lock } : {}) });
+            const r = await post<{ number: number; removedFromStaff: boolean }>("/admin/blacklist", { discordId: id, reason, notes, approvedBy, ...d, ...(lock ? { lock } : {}) });
             if (r.removedFromStaff) setDone("הוא היה בצוות: הוסר. הרולים, ה-Kick ומחיקת החדר האישי יתבצעו בדיסקורד בעוד כמה שניות.");
           }, "נוסף לרשימה השחורה.");
-          if (ok) { setId(""); setReason(""); setLock(false); }
+          if (ok) { setId(""); setReason(""); setNotes(""); setApprovedBy(""); setLock(false); }
         }}>
           <div className="inline">
             <label className="lbl">Discord ID<input inputMode="numeric" dir="ltr" pattern="\d{17,20}" required value={id}
@@ -209,6 +211,12 @@ function AddBlacklist({ id, setId }: { id: string; setId: (id: string) => void }
           </div>
           <DurationPicker value={d} onChange={setD} />
           <label className="lbl">סיבה<textarea required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+          <label className="lbl">אישור: Discord ID של מי שאישר
+            <input required dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={approvedBy} placeholder="קליק ימני על המשתמש ← Copy User ID"
+              onChange={(e) => setApprovedBy(e.target.value.trim())}
+              onPaste={(e) => { const found = extractDiscordId(e.clipboardData.getData("text")); if (found) { e.preventDefault(); setApprovedBy(found); } }} />
+          </label>
           <LockCheck kind="blacklist" value={lock} onChange={setLock} />
           <div className="btns">
             <button className="btn danger">חסימה</button>

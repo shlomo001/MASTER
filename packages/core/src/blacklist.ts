@@ -19,7 +19,7 @@ export function activeBlacklist(discordId: string, now = new Date()) {
  * חבר צוות נחסם כשהוא עוד בצוות (נשמרת הדרגה שלו). ההסרה וההעפה באות אחר כך, בבוט.
  */
 export async function addToBlacklist(
-  actor: Actor, discordId: string, reason: string, expiresAt: Date | null, opts: { name?: string; lock?: RoleLevel } = {},
+  actor: Actor, discordId: string, reason: string, expiresAt: Date | null, opts: { name?: string; lock?: RoleLevel; notes?: string; approvedBy?: string } = {},
 ) {
   await assertCanActOn(actor, discordId);
   const cur = await activeBlacklist(discordId);
@@ -27,10 +27,11 @@ export async function addToBlacklist(
   const staff = await prisma.staffMember.findUnique({ where: { discordId } });
   const staffRank = staff && staff.status !== "REMOVED" ? staff.rankKey : null;
   const entry = await prisma.blacklist.create({
-    data: { discordId, name: opts.name, staffRank, reason, by: actor.id, expiresAt, ...(opts.lock ? lockFields(actor, opts.lock) : {}) },
+    data: { discordId, name: opts.name, staffRank, reason, by: actor.id, expiresAt, notes: opts.notes, approvedBy: opts.approvedBy, ...(opts.lock ? lockFields(actor, opts.lock) : {}) },
   });
   await audit(actor, "blacklist.add", discordId, {
     number: entry.number, reason, expiresAt, ...(staffRank ? { rank: staffRank } : {}), ...(opts.lock ? { locked: true } : {}),
+    ...(opts.notes ? { notes: opts.notes } : {}), ...(opts.approvedBy ? { approvedBy: opts.approvedBy } : {}),
   });
   return entry;
 }

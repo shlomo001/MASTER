@@ -5,6 +5,7 @@ import { api, ApiError, post } from "./lib/api";
 import type { Me, Perm } from "./lib/types";
 import { MePage } from "./pages/Me";
 import { MgmtPage } from "./pages/Mgmt";
+import { MgmtLogPage } from "./pages/MgmtLog";
 import { Overview } from "./pages/admin/Overview";
 import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
@@ -119,6 +120,7 @@ function Shell({ me }: { me: Me }) {
             <NavLink to="/me">🙋 העמוד שלי</NavLink>
             {/* הנהלה (מעל הצוות): רק מנהל קהילה ומעלה, בלי קשר למטריצת ההרשאות */}
             {me.mgmtAdmin && <NavLink to="/mgmt">👑 הנהלה</NavLink>}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && <NavLink to="/records">📋 התפקדויות</NavLink>}
             {manager && NAV.filter((n) => can(n.need)).map((n) => (
               <Group key={n.to} group={n.group}>
                 <NavLink to={n.to} end={n.to === "/admin"}>
@@ -142,6 +144,7 @@ function Shell({ me }: { me: Me }) {
             <Route path="/" element={<Navigate to={home} replace />} />
             <Route path="/me" element={<MePage />} />
             {me.mgmtAdmin && <Route path="/mgmt/*" element={<MgmtPage />} />}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/records" element={<MgmtLogPage />} />}
             {manager && (
               <>
                 {allowed("/admin") && <Route path="/admin" element={<Overview owner={can("system")} />} />}

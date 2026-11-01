@@ -14,7 +14,8 @@ import { Card, ConfirmDialog, DiscordId, Empty, errText, PageHead, Tag, useActio
 export const WARN_LABEL = { SINGLE: "רגילה", DOUBLE: "כפולה", PRE_REMOVAL: "לפני העפה" } as const;
 
 /** "יורדת ב-D.M (עוד X ימים)" */
-export function expiryText(w: { expiresAt: string | null }) {
+export function expiryText(w: { expiresAt: string | null; expiryText?: string | null }) {
+  if (w.expiryText) return w.expiryText;
   if (!w.expiresAt) return "ללא תפוגה";
   const days = Math.max(0, Math.ceil((+new Date(w.expiresAt) - Date.now()) / 86_400_000));
   return `יורדת ב-${day(w.expiresAt)} (${days === 0 ? "היום" : days === 1 ? "מחר" : `עוד ${days} ימים`})`;
@@ -99,9 +100,9 @@ function MgmtProfileView({ id }: { id: string }) {
 
 function MgmtWarningsCard({ p }: { p: MgmtProfile }) {
   const act = useAction();
-  const [form, setForm] = useState({ reason: "", type: "SINGLE", expiry: "default", days: 30, until: "" });
+  const [form, setForm] = useState({ reason: "", type: "SINGLE", expiry: "default", days: 30, until: "", text: "" });
   const [remove, setRemove] = useState<MgmtWarningView | null>(null);
-  const expiry = form.expiry === "days" ? { days: form.days } : form.expiry === "until" ? { until: form.until } : form.expiry === "never" ? { days: 0 } : {};
+  const expiry = form.expiry === "days" ? { days: form.days } : form.expiry === "until" ? { until: form.until } : form.expiry === "never" ? { days: 0 } : form.expiry === "text" ? { expiryText: form.text } : {};
   const can = p.canAct && p.status === "ACTIVE";
   return (
     <Card tone={p.active.length ? "warning" : "success"} title="⚠️ אזהרות פעילות" actions={<Tag>{SCORE[p.score] ?? p.score}</Tag>}>
@@ -122,7 +123,7 @@ function MgmtWarningsCard({ p }: { p: MgmtProfile }) {
       {!can && p.status === "ACTIVE" && <p className="hint mt">אפשר לתת ולהסיר אזהרות רק למי שנמוך ממך.</p>}
       {can && <form className="form mt" onSubmit={async (e) => {
         e.preventDefault();
-        if (await act(() => post(`/mgmt/members/${p.discordId}/warnings`, { reason: form.reason, type: form.type, ...expiry }), "האזהרה נרשמה ונשלחה לו הודעה פרטית.")) setForm({ ...form, reason: "" });
+        if (await act(() => post(`/mgmt/members/${p.discordId}/warnings`, { reason: form.reason, type: form.type, ...expiry }), "האזהרה נרשמה ונשלחה לו הודעה פרטית.")) setForm({ ...form, reason: "", text: "" });
       }}>
         <h3 className="card-title">מתן אזהרה</h3>
         <label className="lbl">סיבה<textarea required maxLength={500} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
@@ -136,12 +137,14 @@ function MgmtWarningsCard({ p }: { p: MgmtProfile }) {
             <select value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })}>
               <option value="default">לפי ברירת המחדל לסוג</option><option value="days">אחרי מספר ימים</option>
               <option value="until">בתאריך</option><option value="never">ללא תפוגה</option>
+              <option value="text">טקסט חופשי (לא יורדת לבד)</option>
             </select>
           </label>
           {form.expiry === "days" && <label className="lbl">ימים<input type="number" min={1} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} /></label>}
           {form.expiry === "until" && <label className="lbl">עד<input type="date" required min={isoDay(1)} value={form.until} onChange={(e) => setForm({ ...form, until: e.target.value })} /></label>}
+          {form.expiry === "text" && <label className="lbl">תאריך תום<input required maxLength={200} placeholder="למשל: החלטה של ..." value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} /></label>}
         </div>
-        <p className="hint">בדיסקורד הוא מקבל רק הודעה פרטית. בלי לוגים לערוצים.</p>
+        <p className="hint">הוא מקבל הודעה פרטית. אם השרת השני מחובר, נשלחת גם התפקדות לערוץ אזהרות ההנהלה.</p>
         <div className="btns"><button className="btn primary">מתן אזהרה</button></div>
       </form>}
       <ConfirmDialog open={!!remove} title={`הסרת אזהרה #${remove?.number ?? ""}`} confirm="הסרת האזהרה" reasonLabel="סיבת ההסרה (לא חובה)"

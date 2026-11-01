@@ -11,6 +11,7 @@ import { handleSetup, loadOverrides } from "./setup.js";
 import { onActivityMessage } from "./leaderboard.js";
 import { initErrorReporting, reportError } from "./errors.js";
 import { startAuditRelay } from "./auditRelay.js";
+import { startMirrorRelay } from "./mirrorRelay.js";
 import {
   handleLeaveButton, handleLeaveCancelSelect, handleLeaveDenyModal, handleLeavePanelButton, handleLeaveRequestModal,
 } from "./leaveRequests.js";
@@ -63,13 +64,16 @@ client.once(Events.ClientReady, async (c) => {
   setInterval(() => {
     void c.guilds.fetch(env.guildId()).then((g) => syncMgmt(g)).catch((e) => reportError("סנכרון רשימת ההנהלה", e));
   }, 60 * 60_000);
-  startScheduler(gw);
+  startScheduler(gw, c);
   startAuditRelay(c);
+  startMirrorRelay(c);
   // פעולות שהאתר רשם בתור (סנכרון, הודעות פרטיות, הסרה וכו')
   startPendingActions(c, gw);
 });
 
 client.on(Events.InteractionCreate, (i) => {
+  // /setup רק בשרת הראשי. שאר הפקודות נבדקות ב-handleCommand
+  if (i.isChatInputCommand() && i.commandName === "setup" && i.guildId !== env.guildId()) return;
   if (i.isChatInputCommand() && i.commandName === "setup") return void handleSetup(i).catch((e) => reportError("/setup", e));
   if (i.isChatInputCommand()) return void handleCommand(i, gw).catch((e) => reportError(`/${i.commandName}`, e));
   if (i.isAutocomplete()) return void handleAutocomplete(i).catch((e) => reportError(`השלמה אוטומטית /${i.commandName}`, e));
