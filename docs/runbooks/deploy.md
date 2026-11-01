@@ -27,7 +27,7 @@ PR ל-dev ← CI ← סביבת הבדיקות (אוטומטי) ← בדיקה �
 
 ## מצב
 ```bash
-ssh -i ~/.ssh/family_bot deploy@2.28.15.125 'ng-deploy status'
+ssh -i ~/.ssh/family_bot deploy@2.28.15.125 '~/bin/ng-deploy status'
 ```
 אחרי המעבר, הקובץ `.current-version` בתיקיית כל סביבה אומר מה רץ. הערך הוא ה-tree של הקוד (`git rev-parse 'HEAD^{tree}'`).
 
