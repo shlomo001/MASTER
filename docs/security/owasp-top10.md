@@ -25,8 +25,7 @@
 - **התקנה לפי lockfile בלבד:** `--frozen-lockfile`, ורשימה סגורה של חבילות שמריצות סקריפטים (`pnpm-workspace.yaml`).
 - **נעיצה:** כל פעולה ב-CI ל-SHA, ואימג'י הבסיס ל-digest.
 - **שער תלויות:** `scripts/audit-check.mjs`, Dependabot, Trivy, ו-SBOM בכל בנייה.
-- **בנייה אחת:** אימג' שנבנה ב-CI ועבר בבדיקות הוא זה שמגיע לייצור (`deploy-prod.yml`).
-- **מגבלה:** הקומיטים והאימג'ים לא חתומים.
+- **מגבלה:** הקומיטים והאימג'ים לא חתומים, והאימג' נבנה על השרת בהעלאה.
 
 ## A04: Cryptographic Failures
 - **סשנים:** טוקן אקראי של 256 ביט, במסד נשמר רק SHA-256 (`packages/core/src/sessions.ts`).
@@ -60,7 +59,6 @@
 ## A08: Software or Data Integrity Failures
 - **תור:** סכמה לכל פעולה, תפוגה, ובדיקה מחדש לפני Kick (`apps/bot/src/pendingActions.ts`).
 - **טרנזקציות:** שינוי דרגה, החלטה על היעדרות, הסרה מהצוות ושמירת הגדרות.
-- **העלאה:** שער בשרת שמקבל רק פקודות קבועות (`deploy/server/ng-deploy.sh`).
 - **נבדק ב:** `apps/bot/test/pendingActions.test.ts`, `packages/core/test/hardening.test.ts`.
 
 ## A09: Security Logging and Alerting Failures

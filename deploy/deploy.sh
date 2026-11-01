@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# העלאה ידנית מהמחשב, בונה על השרת. הדרך הרגילה היא תהליכי ה-CI (docs/runbooks/deploy.md).
-# נשאר למקרה חירום, ולמעבר אליהם (Git Bash / Mac / Linux):
+# העלאה מהמחשב, בונה על השרת. מה עושים לפני ואחרי: docs/runbooks/deploy.md (Git Bash / Mac / Linux):
 #   bash deploy/deploy.sh          ← הענף main מגיטהאב
 #   bash deploy/deploy.sh dev      ← ענף אחר
 # מעלה בדיוק את מה שנמצא בגיטהאב (לא שינויים מקומיים שלא נדחפו).
