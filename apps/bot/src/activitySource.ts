@@ -35,17 +35,21 @@ async function latestTable(client: Client, channelId: string, kind: LeaderboardK
  */
 export async function pollActivitySource(client: Client, now = new Date()) {
   const s = (await getSettings()).activitySource;
-  if (!s.enabled || !s.reportsChannelId || !s.ticketsChannelId || !s.authorId) return { read: 0, changed: 0 };
+  if (!s.enabled || !s.reportsChannelId || !s.ticketsChannelId || !s.reportsAuthorId || !s.ticketsAuthorId) return { read: 0, changed: 0 };
   let read = 0, changed = 0;
-  const sources: [string, LeaderboardKind][] = [[s.reportsChannelId, "REPORTS"], [s.ticketsChannelId, "TICKETS"]];
-  for (const [channelId, kind] of sources) {
+  const sources: [string, LeaderboardKind, string][] = [
+    [s.reportsChannelId, "REPORTS", s.reportsAuthorId], [s.ticketsChannelId, "TICKETS", s.ticketsAuthorId],
+  ];
+  for (const [channelId, kind, authorId] of sources) {
     try {
-      const table = await latestTable(client, channelId, kind, s.authorId);
+      const table = await latestTable(client, channelId, kind, authorId);
       if (!table) continue;
       read++;
-      const updatedAt = table.parsed.updatedAt ?? table.message.editedAt ?? table.message.createdAt;
+      // קודם זמן העריכה: השעה בתחתית הטבלאות האמיתיות שגויה (נמדד 1.11.2026: הטיקטים 11 שעות אחורה, הרפורטים שעה)
+      const updatedAt = table.message.editedAt ?? table.parsed.updatedAt ?? table.message.createdAt;
       if (s.dryRun) {
-        console.log(`[activity-source dry-run] ${kind}: ${table.parsed.rows.length} rows, updated ${updatedAt.toISOString()}, message ${table.message.id}`);
+        const total = table.parsed.rows.reduce((n, r) => n + (r.reports ?? 0) + (r.tickets ?? 0), 0);
+        console.log(`[activity-source dry-run] ${kind}: ${table.parsed.rows.length} rows, total ${total}, updated ${updatedAt.toISOString()}, message ${table.message.id}`);
         continue;
       }
       if ((await saveLiveSnapshot(SYSTEM, kind, table.parsed.rows, updatedAt, table.message.id)).changed) changed++;

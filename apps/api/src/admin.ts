@@ -361,7 +361,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     secondGuild: z.object({ guildId: snowflake.nullable() }),
     activitySource: z.object({
       enabled: z.boolean(), dryRun: z.boolean(),
-      reportsChannelId: snowflake.nullable(), ticketsChannelId: snowflake.nullable(), authorId: snowflake.nullable(),
+      reportsChannelId: snowflake.nullable(), ticketsChannelId: snowflake.nullable(),
+      reportsAuthorId: snowflake.nullable(), ticketsAuthorId: snowflake.nullable(),
     }).partial().strict(),
     // since לא נשלח מבחוץ: הוא נקבע כשמפעילים, כדי שאי אפשר יהיה להציף את השרת השני בעבר
     mirror: z.object({

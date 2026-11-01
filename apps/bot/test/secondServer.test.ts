@@ -177,14 +177,14 @@ describe("pollActivitySource", () => {
   });
 
   it("ignores a table from anyone but the configured bot", async () => {
-    await updateSettings({ activitySource: { enabled: true, dryRun: false, reportsChannelId: "r", ticketsChannelId: "t", authorId: AUTHOR } });
+    await updateSettings({ activitySource: { enabled: true, dryRun: false, reportsChannelId: "r", ticketsChannelId: "t", reportsAuthorId: AUTHOR, ticketsAuthorId: AUTHOR } });
     const r = await pollActivitySource(clientWith([{ ...table("R", 5, "x"), author: { id: "someone" } }]));
     expect(r.read).toBe(0);
     expect(await prisma.activitySnapshot.count()).toBe(0);
   });
 
   it("needs both channels and the author before it reads", async () => {
-    await updateSettings({ activitySource: { enabled: true, dryRun: false, reportsChannelId: "r", ticketsChannelId: null, authorId: AUTHOR } });
+    await updateSettings({ activitySource: { enabled: true, dryRun: false, reportsChannelId: "r", ticketsChannelId: null, reportsAuthorId: AUTHOR, ticketsAuthorId: AUTHOR } });
     const fetch = vi.fn();
     await pollActivitySource({ channels: { fetch } } as unknown as Client);
     expect(fetch).not.toHaveBeenCalled();
