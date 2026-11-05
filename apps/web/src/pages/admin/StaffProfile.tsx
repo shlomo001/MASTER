@@ -8,6 +8,7 @@ import { Card, ConfirmDialog, DiscordId, DurationPicker, Empty, errText, Field, 
 import { TimelineCard } from "../Me";
 import { useRanks, useStaffFilter } from "./StaffList";
 import { usePromote } from "./promote";
+import { WarningForm } from "./WarningForm";
 import { BarChart } from "../../charts";
 
 /** עמוד חבר צוות להנהלה: כל הפעולות שיש בבוט, במקום אחד. */
@@ -191,9 +192,7 @@ function Manage({ p }: { p: StaffProfile }) {
 function WarningsCard({ p }: { p: StaffProfile }) {
   const act = useAction();
   const can = useCan()("warnings");
-  const [form, setForm] = useState({ reason: "", detail: "", notes: "", type: "SINGLE", expiry: "default", days: 30, until: "" });
   const [remove, setRemove] = useState<{ id: string; number: number } | null>(null);
-  const expiry = form.expiry === "days" ? { days: form.days } : form.expiry === "until" ? { until: form.until } : form.expiry === "never" ? { days: 0 } : {};
   return (
     <Card tone={p.warnings.length ? "warning" : "success"} title="⚠️ אזהרות" actions={<Tag>{SCORE[p.score] ?? p.score}</Tag>}>
       {p.warnings.length ? (
@@ -212,31 +211,7 @@ function WarningsCard({ p }: { p: StaffProfile }) {
           ))}
         </ul>
       ) : <Empty>אין אזהרות פעילות.</Empty>}
-      {can && <form className="form mt" onSubmit={async (e) => {
-        e.preventDefault();
-        if (await act(() => post(`/admin/staff/${p.discordId}/warnings`, { reason: form.reason, detail: form.detail, notes: form.notes, type: form.type, ...expiry }), "האזהרה נרשמה ונשלחה לו הודעה פרטית.")) setForm({ ...form, reason: "", detail: "", notes: "" });
-      }}>
-        <h3 className="card-title">מתן אזהרה</h3>
-        <label className="lbl">סיבה<textarea required maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
-        <label className="lbl">הסבר מפורט<textarea required maxLength={1000} value={form.detail} onChange={(e) => setForm({ ...form, detail: e.target.value })} /></label>
-        <label className="lbl">הערות (אין? לכתוב xxx)<input required maxLength={500} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-        <div className="inline">
-          <label className="lbl">סוג
-            <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-              <option value="SINGLE">רגילה</option><option value="DOUBLE">כפולה</option><option value="PRE_REMOVAL">לפני העפה</option>
-            </select>
-          </label>
-          <label className="lbl">תפוגה
-            <select value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })}>
-              <option value="default">לפי ברירת המחדל לסוג</option><option value="days">אחרי מספר ימים</option>
-              <option value="until">בתאריך</option><option value="never">ללא תפוגה</option>
-            </select>
-          </label>
-          {form.expiry === "days" && <label className="lbl">ימים<input type="number" min={1} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} /></label>}
-          {form.expiry === "until" && <label className="lbl">עד<input type="date" required min={isoDay(1)} value={form.until} onChange={(e) => setForm({ ...form, until: e.target.value })} /></label>}
-        </div>
-        <div className="btns"><button className="btn primary">מתן אזהרה</button></div>
-      </form>}
+      {can && <WarningForm discordId={p.discordId} title="מתן אזהרה" />}
       <ConfirmDialog open={!!remove} title={`הסרת אזהרה #${remove?.number ?? ""}`} confirm="הסרת האזהרה" reasonLabel="סיבת ההסרה (לא חובה)"
         onClose={() => setRemove(null)} onConfirm={(why) => act(() => post(`/admin/warnings/${remove!.id}/remove`, { why: why || undefined }), "האזהרה הוסרה ונשלחה לו הודעה פרטית.")} />
     </Card>
