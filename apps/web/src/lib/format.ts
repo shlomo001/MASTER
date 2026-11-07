@@ -19,6 +19,9 @@ export function relative(d: string | Date): string {
   return "עכשיו";
 }
 
+/** תחילת שבוע: ראשון 00:00 בישראל, שזה עדיין שבת בערב ב-UTC. מוסיפים חצי יום כדי להציג את יום ראשון */
+export const weekLabel = (iso: string) => day(new Date(+new Date(iso) + 12 * 3_600_000));
+
 export const until = (d: string | Date | null) => (d ? `עד ${day(d)}` : "לתמיד");
 export const daysLeft = (n: number | null) => (n === null ? "" : n === 1 ? "נשאר יום אחד" : `נשארו ${n} ימים`);
 

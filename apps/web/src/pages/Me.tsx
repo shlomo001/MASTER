@@ -1,8 +1,9 @@
 import { useContext, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
-import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE } from "../lib/format";
-import type { MyProfile, Timeline } from "../lib/types";
+import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, weekLabel } from "../lib/format";
+import type { MyProfile, SitHistory, Timeline } from "../lib/types";
+import { BarChart } from "../charts";
 import { Card, ConfirmDialog, Empty, errText, Field, MeContext, PageHead, Tag, useToast } from "../ui";
 import { MyMgmtCard } from "./Mgmt";
 
@@ -43,6 +44,7 @@ function StaffMePage({ mgmt }: { mgmt: boolean }) {
         <div className="stack">
           <Warnings p={p} />
           <ActivityCard p={p} />
+          <SitsCard sits={p.sits} />
           <TimelineCard t={p.timeline} />
         </div>
       </div>
@@ -187,6 +189,47 @@ function ActivityCard({ p }: { p: MyProfile }) {
         ))}
       </div>
       <p className="hint" style={{ marginTop: 10 }}>לפי הטבלאות האחרונות שנקלטו. שבוע שיש בו יום היעדרות נחשב פעיל.</p>
+    </Card>
+  );
+}
+
+/**
+ * צפיות בסיטים לפי שבוע: כמה צפה (הלפר) וכמה לקח הלפרים (אדמין ומעלה).
+ * בעמוד ההנהלה גם חוות הדעת שנכתבו עליו. מי שאין לו צפיות לא רואה את הכרטיס.
+ */
+export function SitsCard({ sits }: { sits: SitHistory }) {
+  if (!sits.weeks.length && !sits.opinions?.length) return null;
+  const watched = sits.weeks.some((w) => w.watched > 0);
+  const took = sits.weeks.some((w) => w.took > 0);
+  const label = (iso: string) => weekLabel(iso).replace(/^\S+\s/, "");
+  return (
+    <Card title="👀 צפיות בסיטים" desc="לפי שבוע, מאיפוס לאיפוס.">
+      {watched && <BarChart data={sits.weeks.map((w) => ({ label: label(w.weekStart), value: w.watched }))} unit="סיטים שצפה" />}
+      {took && <BarChart data={sits.weeks.map((w) => ({ label: label(w.weekStart), value: w.took }))} unit="סיטים שלקח הלפרים" />}
+      <ul className="rows mt">
+        {[...sits.weeks].reverse().map((w) => (
+          <li key={w.weekStart} className="row">
+            <div className="title">שבוע {weekLabel(w.weekStart)}</div>
+            <div className="meta">{[w.watched && `צפה ב-${w.watched} סיטים`, w.took && `לקח הלפרים ל-${w.took} סיטים`].filter(Boolean).join(" · ")}</div>
+          </li>
+        ))}
+      </ul>
+      {!!sits.opinions?.length && (
+        <>
+          <h3 className="rep-head">חוות דעת אחרונות</h3>
+          <ul className="rows">
+            {sits.opinions.map((o) => (
+              <li key={o.number} className="row">
+                <div className="grow">
+                  <div className="title">#{o.number} · {o.takerName ?? o.takerId} · {o.sits} סיטים</div>
+                  <div className="meta">{o.opinion}</div>
+                  <div className="meta">{day(o.createdAt)}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </Card>
   );
 }

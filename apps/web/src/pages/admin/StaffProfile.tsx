@@ -2,10 +2,10 @@ import { Fragment, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
-import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE } from "../../lib/format";
+import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, weekLabel } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
 import { Card, ConfirmDialog, DiscordId, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useMediaQuery, useStaff, type DurationValue } from "../../ui";
-import { TimelineCard } from "../Me";
+import { SitsCard, TimelineCard } from "../Me";
 import { useRanks, useStaffFilter } from "./StaffList";
 import { usePromote } from "./promote";
 import { WarningForm } from "./WarningForm";
@@ -39,6 +39,7 @@ export function StaffProfilePage() {
           <div className="stack">
             <Summary p={p} />
             <ActivityHistoryCard p={p} />
+            <SitsCard sits={p.sits} />
             <AbsenceCard p={p} />
             <TimelineCard t={p.timeline} />
             {can("message") && <MessageCard p={p} />}
@@ -105,8 +106,6 @@ function Summary({ p }: { p: StaffProfile }) {
 function ActivityHistoryCard({ p }: { p: StaffProfile }) {
   const ranks = useRanks();
   const rankName = (k: string) => ranks.data?.find((r) => r.key === k)?.displayName ?? k;
-  // השבוע מתחיל בראשון 00:00 בישראל, שזה עדיין שבת בערב ב-UTC: מוסיפים חצי יום כדי להציג את יום ראשון
-  const weekLabel = (iso: string) => day(new Date(+new Date(iso) + 12 * 3_600_000));
   const weeks = p.activityWeeks;
   return (
     <Card title="📈 היסטוריית פעילות" desc="לפי הטבלה האחרונה של כל שבוע (מראשון עד שבת).">

@@ -24,6 +24,7 @@ import { removeDepartedStaff } from "./departed.js";
 import { fetchAllMembers } from "./members.js";
 import { prepareExceptionsChannel } from "./exceptions.js";
 import { leavePanelMessage, submitLeaveRequest } from "./leaveRequests.js";
+import { sitPanelMessage } from "./sitWatch.js";
 import { ensureLogChannels, LOG_KIND_LABELS } from "./logChannels.js";
 import { activityEmbeds, importLeaderboardMessage } from "./leaderboard.js";
 import { setupCommand } from "./setup.js";
@@ -142,6 +143,10 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
       .addUserOption((o) => o.setName("trainer").setDescription("חבר ההנהלה שהעביר (ברירת מחדל: אתה)")))
     .addSubcommand((s) => s.setName("list").setDescription("ההדרכות האחרונות")),
 
+  new SlashCommandBuilder().setName("sits").setDescription("התפקדות על צפייה בסיט")
+    .addSubcommand((s) => s.setName("panel").setDescription("פרסום הכפתור להתפקדות על צפייה בסיט (אדמין ומעלה מתפקד בשמו)")
+      .addChannelOption((o) => o.setName("channel").setDescription("איפה לפרסם (ברירת מחדל: הערוץ הזה)").addChannelTypes(ChannelType.GuildText))),
+
   new SlashCommandBuilder().setName("config").setDescription("הגדרות דרגות")
     .addSubcommand((s) => s.setName("show").setDescription("הצגת הגדרות הדרגות"))
     .addSubcommand((s) => s.setName("logs").setDescription("ערוצי לוג: יצירת החסרים, או חיבור ערוץ קיים לסוג")
@@ -251,7 +256,7 @@ function commandContext(i: ChatInputCommandInteraction): string {
 }
 
 /** פקודות הגדרות ותחזוקה נרשמות (ונשלחות לערוץ הלוג) גם כשהן רק מציגות מידע. */
-const MAINTENANCE = new Set(["config", "sync", "report", "status", "activity.import", "leave.panel"]);
+const MAINTENANCE = new Set(["config", "sync", "report", "status", "activity.import", "leave.panel", "sits.panel"]);
 async function logMaintenanceCommand(i: ChatInputCommandInteraction, actor: Actor) {
   const sub = i.options.getSubcommand(false);
   if (!MAINTENANCE.has(i.commandName) && !MAINTENANCE.has(`${i.commandName}.${sub}`)) return;
@@ -416,6 +421,16 @@ async function route(i: ChatInputCommandInteraction, actor: Actor, gw: DiscordGa
       if (env.dryRun()) return `[dry-run] הבוט במצב בדיקה ולא מפרסם הודעות. ההודעה תפורסם ב-<#${target.id}> אחרי שמצב הבדיקה יכובה.`;
       await target.send(leavePanelMessage()).catch(() => { throw new NgError("לא הצלחתי לפרסם בערוץ הזה. צריך לבוט הרשאות View Channel, Send Messages ו-Embed Links"); });
       return `✅ הודעת ההיעדרויות פורסמה ב-<#${target.id}>. חברי הצוות יכולים לבקש, לראות ולבטל היעדרויות בלחיצה.`;
+    }
+    case "sits.panel": {
+      const ch = i.options.getChannel("channel") ?? i.channel;
+      const target = ch ? await i.client.channels.fetch(ch.id).catch(() => null) : null;
+      if (!target?.isTextBased() || !("send" in target)) throw new NgError("אין לי גישה לערוץ הזה");
+      if (env.dryRun()) return `[dry-run] הבוט במצב בדיקה ולא מפרסם הודעות. הכפתור יפורסם ב-<#${target.id}> אחרי שמצב הבדיקה יכובה.`;
+      await target.send(sitPanelMessage()).catch(() => {
+        throw new NgError("לא הצלחתי לפרסם בערוץ הזה. צריך לבוט הרשאות View Channel, Send Messages, Embed Links, Attach Files ו-Manage Webhooks");
+      });
+      return `✅ כפתור ההתפקדות על צפייה בסיט פורסם ב-<#${target.id}>. אחרי כל התפקדות הוא יורד לתחתית הערוץ.`;
     }
     case "leave.requests": return leaveRequestsList();
     case "leave.list": return leaveList();
@@ -790,6 +805,7 @@ export function helpCmd(): Reply {
         ["/leave request from to reason", "לכל חבר צוות: בקשת היעדרות עם תאריכים (למשל from:14.10 to:18.10). נשלחת לערוץ הבקשות לאישור"],
         ["/leave requests", "בקשות שממתינות לאישור"],
         ["/leave panel [channel]", "הודעה קבועה עם כפתורים לצוות: בקשת היעדרות, ההיעדרויות שלי, ביטול בקשה"],
+        ["/sits panel [channel]", "כפתור להתפקדות על צפייה בסיט: אדמין ומעלה ממלא את ההלפר, כמות סיטים וחוות דעת, והבוט שולח בשמו"],
         ["/leave list", "מי בהיעדרות עכשיו"],
         ["/activity missing", "מי לא עבר את המינימום השבועי (לפי הטבלאות האחרונות שהועברו)"],
         ["/activity status", "פעילות כל הצוות באחוזים, עם פירוט R וטיקטים"],

@@ -422,3 +422,24 @@ model Training {
   @@index([trainerId])
   @@index([createdAt])
 }
+
+/** התפקדות על צפייה בסיט: אדמין ומעלה לקח הלפר לצפות. חוות הדעת גלויה רק למנהלים ולהנהלה. */
+model SitWatch {
+  id         String    @id @default(cuid())
+  number     Int       @unique @default(autoincrement())
+  takerId    String // מי שלקח, והוא גם מי שמילא
+  takerRank  String // הדרגה שלו באותו יום, או "mgmt" להנהלה ולבעלים
+  helperId   String
+  helperRank String // הדרגה של ההלפר באותו יום
+  sits       Int
+  opinion    String
+  weekStart  DateTime // השבוע (מאיפוס לאיפוס) שאליו הצפייה שייכת
+  messageId  String? // ההתפקדות שנשלחה לערוץ
+  createdAt  DateTime  @default(now())
+  hiddenAt   DateTime? // הוסר מהאתר. הרשומה נשמרת, ולא נמחקת
+  hiddenBy   String?
+
+  @@index([weekStart])
+  @@index([takerId])
+  @@index([helperId])
+}

@@ -15,6 +15,8 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   if (group === "auth") return null;
   // התפקדויות שיחה והדרכה: גלויות רק להנהלה, ולכן לא בלוג הכללי
   if (group === "talk" || group === "training") return null;
+  // צפייה בסיט: ההתפקדות עצמה כבר נשלחה לערוץ שלה
+  if (group === "sit") return null;
   switch (row.action) {
     case "staff.add":
       return "join";
