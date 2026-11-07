@@ -12,6 +12,7 @@ import { StaffProfilePage } from "./pages/admin/StaffProfile";
 import { WarningsPage } from "./pages/admin/Warnings";
 import { AbsencesPage } from "./pages/admin/Absences";
 import { ActivityPage } from "./pages/admin/Activity";
+import { SitsPage } from "./pages/admin/Sits";
 import { PromoPage } from "./pages/admin/Promo";
 import { BlacklistPage } from "./pages/admin/Blacklist";
 import { RankHoldsPage } from "./pages/admin/RankHolds";
@@ -81,6 +82,7 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/absences", label: "היעדרויות", icon: "🗓️", need: "view" },
   { to: "/admin/warnings", label: "אזהרות", icon: "⚠️", need: "view" },
   { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
+  { to: "/admin/sits", label: "צפיות בסיטים", icon: "👀", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
   // הבדיקה לפי Discord ID פתוחה לכל מי שרואה את האתר. הרשימה המלאה והחסימה: לפי ההרשאות בעמוד
@@ -157,6 +159,7 @@ function Shell({ me }: { me: Me }) {
                 {allowed("/admin/absences") && <Route path="/admin/absences" element={<AbsencesPage />} />}
                 {allowed("/admin/warnings") && <Route path="/admin/warnings" element={<WarningsPage />} />}
                 {allowed("/admin/activity") && <Route path="/admin/activity" element={<ActivityPage />} />}
+                {allowed("/admin/sits") && <Route path="/admin/sits" element={<SitsPage />} />}
                 {allowed("/admin/promo") && <Route path="/admin/promo" element={<PromoPage />} />}
                 {allowed("/admin/rankholds") && <Route path="/admin/rankholds" element={<RankHoldsPage />} />}
                 {allowed("/admin/blacklist") && <Route path="/admin/blacklist" element={<BlacklistPage />} />}

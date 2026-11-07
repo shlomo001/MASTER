@@ -47,7 +47,7 @@ export function commandPerm(command: string, sub: string | null): PermKey | Perm
     case "rankhold.lock": case "rankhold.unlock": return "rankhold.lock";
     case "activity.import": return "activity";
     case "config.show": return "view";
-    case "sync": return "maintenance";
+    case "sync": case "sits.panel": return "maintenance";
     case "status": return "system";
   }
   // שאר ההגדרות דורשות הרשאת הגדרות; כל השאר (רשימות, מעקב, דוח, עזרה) הוא צפייה
