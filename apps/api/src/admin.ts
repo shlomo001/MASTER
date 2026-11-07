@@ -13,6 +13,7 @@ import {
 } from "@ng/core";
 import type { Deps } from "./app.js";
 import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
+import { sitProfile } from "./sits.js";
 
 const DAY = 86_400_000;
 const activity = z.enum(["ACTIVE", "PARTIAL", "INACTIVE"]);
@@ -70,7 +71,10 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     return c.json(await listStaff({ rankKey: rank || undefined, activity: act ? activity.parse(act) : undefined }));
   });
 
-  app.get("/admin/staff/:id", async (c) => c.json(await staffProfile(c.req.param("id"))));
+  app.get("/admin/staff/:id", async (c) => {
+    const profile = await staffProfile(c.req.param("id"));
+    return c.json({ ...profile, sits: await sitProfile(deps, profile.discordId, true) });
+  });
 
   // הוספה לצוות: השם נלקח מהשם שלו בשרת. הכינוי, הרול והחדר נעשים בדיסקורד דרך התור
   app.post("/admin/staff", async (c) => {

@@ -15,6 +15,7 @@ import { startMirrorRelay } from "./mirrorRelay.js";
 import {
   handleLeaveButton, handleLeaveCancelSelect, handleLeaveDenyModal, handleLeavePanelButton, handleLeaveRequestModal,
 } from "./leaveRequests.js";
+import { handleSitButton, handleSitModal, SIT_BUTTON, SIT_MODAL } from "./sitWatch.js";
 import { holdInstanceLease } from "./instance.js";
 import { initBrand } from "./brand.js";
 import { startPendingActions } from "./pendingActions.js";
@@ -85,6 +86,9 @@ client.on(Events.InteractionCreate, (i) => {
   if (i.isModalSubmit() && i.customId.startsWith("leavedeny:")) return void handleLeaveDenyModal(i, gw).catch((e) => reportError("דחיית בקשת היעדרות", e));
   if (i.isButton() && i.customId.startsWith("promoconfirm:")) return void handlePromoConfirmButton(i, gw).catch((e) => reportError("אישור קידום", e));
   if (i.isButton() && i.customId.startsWith("chan:")) return void handleChannelButton(i).catch((e) => reportError("כפתור חדר אישי", e));
+  // התפקדות על צפייה בסיט: כפתור (חלון) ושליחת החלון
+  if (i.isButton() && i.customId === SIT_BUTTON) return void handleSitButton(i).catch((e) => reportError("כפתור צפייה בסיט", e));
+  if (i.isModalSubmit() && i.customId === SIT_MODAL) return void handleSitModal(i).catch((e) => reportError("חלון צפייה בסיט", e));
 });
 
 // טבלאות רפורטים / טיקטים שמועברות לערוץ הפעילות

@@ -139,6 +139,8 @@ export function describeAudit(
       if (p.denyReason) fields.push({ name: "סיבת הדחייה", value: String(p.denyReason) });
       break;
     case "leave.expire": title = "🔙 היעדרות הסתיימה"; fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true }); break;
+    case "sit.add": title = `👀 צפייה בסיט ${num}`; fields.push({ name: "כמות סיטים", value: String(p.sits ?? "-"), inline: true }); break;
+    case "sit.hide": title = `🙈 צפייה בסיט ${num} הוסרה מהאתר`; break;
     default: {
       title = `⚙️ ${row.action.startsWith("cmd.") ? "/" + row.action.slice(4).replace(/\./g, " ") : row.action}`;
       const details = Object.entries(p).filter(([, v]) => v !== undefined && v !== null && v !== "");

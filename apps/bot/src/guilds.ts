@@ -3,7 +3,7 @@ import { getSettings } from "@ng/core";
 import { env } from "./env.js";
 
 /** פקודות שעובדות רק בשרת הראשי, כי הן מגדירות או בונות אותו */
-const MAIN_ONLY = new Set(["setup", "sync", "config", "leave.panel"]);
+const MAIN_ONLY = new Set(["setup", "sync", "config", "leave.panel", "sits"]);
 
 export const isMainOnly = (command: string, sub: string | null) => MAIN_ONLY.has(command) || MAIN_ONLY.has(`${command}.${sub}`);
 

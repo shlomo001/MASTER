@@ -14,6 +14,7 @@ import { requiredPerm } from "./routePerms.js";
 import { registerAdmin } from "./admin.js";
 import { mgmtSiteEnabled, mgmtStanding, registerMgmt } from "./mgmt.js";
 import { registerMgmtLog } from "./mgmtLog.js";
+import { registerSits, sitProfile } from "./sits.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
@@ -269,7 +270,11 @@ export function createApp(deps: Deps) {
   // ---------- האזור האישי: רק הנתונים של המחובר ----------
   // אף נתיב כאן לא מקבל מזהה משתמש. הזהות נלקחת רק מההתחברות.
 
-  app.get("/me/profile", async (c) => c.json(await myProfile(c.get("user").discordId)));
+  app.get("/me/profile", async (c) => {
+    const id = c.get("user").discordId;
+    // בעמוד האישי: כמה צפה ולקח בלבד, בלי חוות הדעת
+    return c.json({ ...await myProfile(id), sits: await sitProfile(deps, id, false) });
+  });
 
   app.post("/me/absences", async (c) => {
     const b = await body(c, z.object({ from: z.string().max(20), to: z.string().max(20), reason: text(300) }));
@@ -287,6 +292,7 @@ export function createApp(deps: Deps) {
   });
 
   registerAdmin(app, deps, gw);
+  registerSits(app, deps);
   registerMgmt(app, deps, gw, auth);
   registerMgmtLog(app, deps, auth);
   return app;

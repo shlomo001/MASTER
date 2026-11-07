@@ -48,7 +48,7 @@ describe("what each command needs", () => {
     ["rankhold", "add", "rankhold"], ["rankhold", "remove", "rankhold"], ["rankhold", "lock", "rankhold.lock"], ["rankhold", "unlock", "rankhold.lock"],
     ["rankhold", "list", "view"], ["config", "show", "view"], ["config", "rank", "settings"], ["activity", "import", "activity"],
     ["activity", "status", "view"], ["promo", "eligible", "view"], ["sync", null, "maintenance"], ["status", null, "system"],
-    ["report", null, "view"], ["help", null, "view"],
+    ["report", null, "view"], ["help", null, "view"], ["sits", "panel", "maintenance"],
   ])("/%s %s → %s", (cmd, sub, perm) => expect(commandPerm(cmd as string, sub as string | null)).toEqual(perm));
 
   it("a list of keys means any one of them", async () => {

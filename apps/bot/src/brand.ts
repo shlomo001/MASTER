@@ -107,6 +107,7 @@ export const COMMAND_TITLES: Record<string, string> = {
   "rankhold.add": "עיכוב דרגה", "rankhold.remove": "הסרת עיכוב דרגה", "rankhold.list": "עיכובי דרגה",
   "sync.null": "סנכרון", "report.null": "דוח שבועי", "status.null": "בדיקת תקינות", "help.null": "עזרה", "setup": "הגדרה ראשונה",
   "channel.decide": "חדר אישי", "permission": "אין הרשאה",
+  "sit.add": "התפקדות צפייה בסיט", "sits.panel": "לוח צפיות בסיטים",
 };
 
 const LEAD = /^(✅|❌|⚠️|⛔|⏸️|▶️|🚫)\s*/u;

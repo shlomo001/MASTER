@@ -53,6 +53,25 @@ export interface MyProfile {
   };
   numbers: Numbers;
   minimums: Minimums;
+  /** צפיות בסיטים לפי שבוע. opinions: רק בעמוד חבר הצוות להנהלה */
+  sits: SitHistory;
+}
+
+export interface SitHistory {
+  weeks: { weekStart: string; watched: number; took: number }[];
+  opinions?: { number: number; takerId: string; takerName: string | null; sits: number; opinion: string; createdAt: string }[];
+}
+
+export interface SitRow { discordId: string; name: string | null; sits: number; watches: number; helpers?: number }
+export interface SitRecord {
+  id: string; number: number; takerId: string; takerName: string | null; takerRank: string;
+  helperId: string; helperName: string | null; sits: number; opinion: string; createdAt: string;
+}
+export interface SitWeekView {
+  weeks: string[]; weekStart: string; canHide: boolean;
+  helpers: SitRow[];
+  takers: { rankKey: string; rankName: string; rows: SitRow[] }[];
+  records: SitRecord[];
 }
 
 export interface StaffRow {
