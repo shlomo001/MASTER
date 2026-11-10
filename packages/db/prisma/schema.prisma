@@ -443,3 +443,66 @@ model SitWatch {
   @@index([takerId])
   @@index([helperId])
 }
+
+/** פקודה בעמוד הפקודות. כל חבר צוות רואה את הפקודות של הדרגה שלו ומתחתיה. נערך באתר, ולא נמחק: רק מוסתר */
+model GameCommand {
+  id          String    @id @default(cuid())
+  section     String // "game" (פקודות במשחק, לפי דרגה) | "tickets" (פקודות טיקטים, לכל הצוות)
+  rankKey     String? // הדרגה שהפקודה שייכת לה. בטיקטים: null
+  group       String    @default("") // הקבוצה בתוך הדרגה, למשל "ענישה"
+  cmd         String // הפקודה. {שם} = שדה, {שם?} = שדה לא חובה
+  alt         String? // כינוי, למשל /tp
+  description String
+  note        String?
+  limits      Json? // כללים לשדות: { message: { max: 150 }, why: { oneWord: true, min: 4, notNum: true } }
+  options     Json? // בחירות מוכנות לשדות: { app: ["birdy", "trendy"] }
+  position    Int
+  createdAt   DateTime  @default(now())
+  createdBy   String
+  updatedAt   DateTime  @updatedAt
+  updatedBy   String
+  hiddenAt    DateTime? // הוסר מהאתר. הרשומה נשמרת, ולא נמחקת
+  hiddenBy    String?
+
+  @@index([section, position])
+}
+
+/** איך כל שדה בבונה הפקודה מוצג, לפי השם שלו ({id}, {reason}...) */
+model CommandParam {
+  name        String   @id
+  label       String
+  short       String?
+  placeholder String?
+  ltr         Boolean  @default(false)
+  num         Boolean  @default(false)
+  options     String[]
+  updatedAt   DateTime @updatedAt
+  updatedBy   String
+}
+
+/** מדריך ההדרכה של דרגה (למי שמעביר את ההדרכה). גלוי רק למנהלים ולהנהלה */
+model TrainingGuide {
+  rankKey   String   @id
+  title     String
+  about     String
+  updatedAt DateTime @updatedAt
+  updatedBy String
+}
+
+/** פרק במדריך ההדרכה. התוכן הוא טקסט פשוט (ראו apps/web/src/lib/trainingText.ts). לא נמחק: רק מוסתר */
+model TrainingChapter {
+  id        String    @id @default(cuid())
+  rankKey   String
+  position  Int
+  number    Int? // מספר הפרק. בלי: פתיחה / סיום
+  title     String
+  body      String
+  createdAt DateTime  @default(now())
+  createdBy String
+  updatedAt DateTime  @updatedAt
+  updatedBy String
+  hiddenAt  DateTime?
+  hiddenBy  String?
+
+  @@index([rankKey, position])
+}

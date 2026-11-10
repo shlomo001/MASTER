@@ -1,7 +1,7 @@
 import "./load-env.js";
 import "./proxy.js";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
-import { seedRanks } from "@ng/core";
+import { seedContent, seedRanks } from "@ng/core";
 import { handleAutocomplete, handleCommand, registerCommands } from "./commands.js";
 import { env } from "./env.js";
 import { handleChannelButton, onMemberUpdate } from "./events.js";
@@ -45,6 +45,10 @@ process.on("uncaughtException", (e) => {
 client.once(Events.ClientReady, async (c) => {
   console.log(`Logged in as ${c.user.tag} (dry-run: ${env.dryRun()})`);
   await seedRanks();
+  // עמוד הפקודות ומדריכי ההדרכה: התוכן ההתחלתי, רק לטבלאות ריקות. כישלון כאן לא עוצר את הבוט
+  await seedContent()
+    .then((n) => { if (n.commands || n.params || n.chapters) console.log(`[content] seeded ${n.commands} commands, ${n.params} fields, ${n.chapters} chapters`); })
+    .catch((e) => reportError("התוכן ההתחלתי של הפקודות וההדרכות", e));
   await loadOverrides();
   // ערוץ החריגים: הרשאת תיוג לבוט בערוץ (אם הוגדר)
   await prepareExceptionsChannel(c);

@@ -32,6 +32,21 @@ describe("action wording (Discord log and the website's action log)", () => {
     expect(settings.fields[0]!.value).toBe("exceptionsChannelId, weeklyReport");
   });
 
+  it("commands and trainings edits read in Hebrew", () => {
+    const r = { ...ranks, helper: "הלפר" };
+    expect(describeAudit({ action: "content.command.add", payload: { cmd: "/a {message}" } }, null, r))
+      .toEqual({ title: "📖 פקודה נוספה", fields: [{ name: "פקודה", value: "/a {message}" }] });
+    expect(describeAudit({ action: "content.command.edit", payload: { cmd: "/a", changed: { description: ["x", "y"], note: [null, "z"] } } }, null, r).fields)
+      .toEqual([{ name: "פקודה", value: "/a" }, { name: "מה השתנה", value: "הסבר, הערה" }]);
+    expect(describeAudit({ action: "content.command.hide", payload: { cmd: "/a" } }, null, r).title).toBe("🙈 פקודה הוסרה מהעמוד");
+    expect(describeAudit({ action: "content.command.restore", payload: { cmd: "/a" } }, null, r).title).toBe("↩️ פקודה חזרה לעמוד");
+    expect(describeAudit({ action: "content.param.edit", payload: { name: "id" } }, null, r))
+      .toEqual({ title: "🧩 שדה בבונה הפקודה עודכן", fields: [{ name: "שדה", value: "{id}" }] });
+    expect(describeAudit({ action: "content.chapter.edit", payload: { rankKey: "helper", title: "פתיחה", changed: { body: ["…", "…"] } } }, null, r))
+      .toEqual({ title: "🎓 פרק בהדרכה עודכן", fields: [{ name: "הדרכה", value: "הלפר", inline: true }, { name: "פרק", value: "פתיחה", inline: true }, { name: "מה השתנה", value: "תוכן" }] });
+    expect(describeAudit({ action: "content.guide.edit", payload: { rankKey: "helper" } }, null, r).title).toBe("🎓 מדריך ההדרכה עודכן");
+  });
+
   it("unknown actions still show their details", () => {
     const d = describeAudit({ action: "cmd.sync", payload: { count: 3 } }, "maintenance", ranks);
     expect(d.title).toBe("⚙️ /sync");
