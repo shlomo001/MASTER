@@ -144,6 +144,12 @@ describe("the Discord list", () => {
     expect(listText(data([m]), { ...DEFAULT_LIST, topics: { ...DEFAULT_LIST.topics, rankAge: false }, group: false, tag: true })).toBe(`- <@${m.discordId}>`);
   });
 
+  it("a name or a not-slot reason can't ping anyone or hide a link when the list is pasted", () => {
+    const m = row("@everyone <@&123456789012345678> [x](https://e.x)", "helper", { notSlot: true, notSlotReason: "@here" });
+    const cfg: ListConfig = { ...DEFAULT_LIST, ex: { noSlot: false, absent: false, delayed: false }, topics: { ...DEFAULT_LIST.topics, rankAge: false, flags: true }, group: false };
+    expect(listText(data([m]), cfg)).toBe("- \\@everyone \\<\\@&123456789012345678\\> \\[x](https://e.x) — לא סלוט: \\@here");
+  });
+
   it("who is on the list: ranks and leaving out not-slot, leave and rank hold", () => {
     const members = [row("h", "helper"), row("ns", "helper", { notSlot: true }), row("away", "helper", { onLeave: true }), row("held", "helper", { rankHold: true }), row("m", "moderator")];
     const cfg: ListConfig = { ...DEFAULT_LIST, ex: { noSlot: true, absent: true, delayed: true } };

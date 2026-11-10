@@ -14,6 +14,12 @@ describe("Discord message preview", () => {
     ]);
   });
 
+  it("an escaped mention or link is shown as plain text, not as a mention", () => {
+    expect(parseDiscord("- \\@everyone \\<\\@123456789012345678\\> \\[x](https://e.x)")[0]!.parts).toEqual([
+      { t: "text", v: "@everyone <@123456789012345678> [x](https://e.x)" },
+    ]);
+  });
+
   it("a lone star stays as text", () => {
     expect(parseDiscord("5 * 3")[0]!.parts).toEqual([{ t: "text", v: "5 * 3" }]);
   });
