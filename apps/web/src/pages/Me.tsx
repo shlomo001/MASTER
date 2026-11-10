@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, weekLabel } from "../lib/format";
+import { rankStatus } from "../lib/rankStatus";
 import type { MyProfile, SitHistory, Timeline } from "../lib/types";
 import { BarChart } from "../charts";
 import { Card, ConfirmDialog, Empty, errText, Field, MeContext, PageHead, Tag, useToast } from "../ui";
@@ -55,12 +56,7 @@ function StaffMePage({ mgmt }: { mgmt: boolean }) {
 function RankHero({ p }: { p: MyProfile }) {
   const { promo } = p.timeline;
   const pct = promo.minDays ? Math.min(100, Math.round((promo.daysInRank / promo.minDays) * 100)) : 100;
-  const status = !promo.nextRankName
-    ? "הגעת לדרגה הגבוהה ביותר"
-    : p.hold ? "הקידום מעוכב"
-    : promo.daysLeft ? `עוד ${promo.daysLeft} ימים עד זמן המינימום לדרגת ${promo.nextRankName}`
-    : promo.blockers.length ? `עבר זמן המינימום לדרגת ${promo.nextRankName}`
-    : `זכאי לקידום לדרגת ${promo.nextRankName}`;
+  const status = rankStatus(promo, !!p.hold);
   return (
     <section className="hero" aria-label="הדרגה שלך">
       <img src="/brand.gif" alt="" />
