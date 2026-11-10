@@ -58,6 +58,11 @@ describe("the list builder data", () => {
     expect((await get("/admin/lists?period=year", await as(U.manager))).status).toBe(400);
   });
 
+  it("without signing in there is nothing", async () => {
+    expect((await app.request("/api/admin/lists")).status).toBe(401);
+    expect((await get("/admin/lists", "ng_session=not-a-real-session")).status).toBe(401);
+  });
+
   it("staff without the view permission get nothing", async () => {
     expect((await get("/admin/lists", await as(U.helper))).status).toBe(403);
     expect((await get("/admin/lists", await as(U.admin))).status).toBe(403);

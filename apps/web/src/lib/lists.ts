@@ -80,7 +80,11 @@ export const ageText = (n: number | null) => n == null ? "?" : n === 0 ? "היו
   : n < 60 ? `${Math.floor(n / 7) === 1 ? "שבוע" : Math.floor(n / 7) === 2 ? "שבועיים" : Math.floor(n / 7) + " שבועות"}${["", " ויום", " ויומיים"][n % 7] ?? ` ו־${n % 7} ימים`}`
   : `${Math.floor(n / 30)} חודשים`;
 
-const mdEsc = (s: string) => s.replace(/([*_~`|\\>])/g, "\\$1");
+/**
+ * שם (או סיבה) מהמערכת נכנס לרשימה כטקסט בלבד: בלי עיצוב, בלי תיוג (@everyone, <@...>) ובלי קישור מוסתר ([..](..)),
+ * כדי שהדבקה בדיסקורד לא תתייג אף אחד
+ */
+const mdEsc = (s: string) => s.replace(/([*_~`|\\><@[])/g, "\\$1");
 
 interface MinState { exempt?: string; nodata?: boolean; pass?: boolean; parts: { l: string; have: number; need: number }[] }
 
@@ -150,7 +154,7 @@ function listLine(d: ListData, m: ListRow, c: ListConfig): string {
   }
   if (c.topics.promo) bits.push(m.promo.ok ? `⬆️ זכאי ל${m.promo.toName}` : `לא זכאי (${m.promo.reason})`);
   if (c.topics.flags) {
-    const f = [m.notSlot && `לא סלוט${m.notSlotReason ? ": " + m.notSlotReason : ""}`, m.onLeave && "בהיעדרות", m.rankHold && "קידום מעוכב"].filter(Boolean);
+    const f = [m.notSlot && `לא סלוט${m.notSlotReason ? ": " + mdEsc(m.notSlotReason) : ""}`, m.onLeave && "בהיעדרות", m.rankHold && "קידום מעוכב"].filter(Boolean);
     if (f.length) bits.push(f.join(", "));
   }
   if (c.topics.sits) {
