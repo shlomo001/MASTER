@@ -8,6 +8,15 @@ export interface AuditText { title: string; fields: AuditField[] }
 const EXPORT: Record<string, string> = { staff: "רשימת הצוות", warnings: "אזהרות", activity: "פעילות", log: "יומן פעולות" };
 const LOCKED: AuditField = { name: "🔒 נעול", value: "רק מי שבדרגה של מי שנעל ומעלה יכול להוריד", inline: true };
 const ACTIVITY: Record<string, string> = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" };
+/** שמות השדות שהשתנו בעריכת פקודה או פרק */
+const CONTENT_FIELDS: Record<string, string> = {
+  section: "איפה", rankKey: "דרגה", group: "קבוצה", cmd: "הפקודה", alt: "כינוי", description: "הסבר", note: "הערה",
+  limits: "כללים לשדות", options: "בחירות", number: "מספר", title: "כותרת", body: "תוכן", about: "הסבר",
+  label: "שם", short: "שם קצר", placeholder: "דוגמה", ltr: "כיוון", num: "מספר", created: "נוצר",
+};
+const changedField = (changed: unknown): AuditField => ({
+  name: "מה השתנה", value: Object.keys(changed as object).map((k) => CONTENT_FIELDS[k] ?? k).join(", ") || "-",
+});
 
 /**
  * כותרת ושדות לפעולה מהיומן, בעברית. אותו נוסח בערוצי הלוג בדיסקורד וביומן הפעולות באתר.
@@ -139,6 +148,18 @@ export function describeAudit(
       if (p.denyReason) fields.push({ name: "סיבת הדחייה", value: String(p.denyReason) });
       break;
     case "leave.expire": title = "🔙 היעדרות הסתיימה"; fields.push({ name: "עד", value: date(p.toDate) ?? "-", inline: true }); break;
+    case "content.command.add": case "content.command.edit": case "content.command.hide": case "content.command.restore": case "content.command.move":
+      title = ({ add: "📖 פקודה נוספה", edit: "📖 פקודה עודכנה", hide: "🙈 פקודה הוסרה מהעמוד", restore: "↩️ פקודה חזרה לעמוד", move: "↕️ סדר הפקודות שונה" } as Record<string, string>)[row.action.split(".")[2]!]!;
+      fields.push({ name: "פקודה", value: String(p.cmd ?? "-") });
+      if (p.changed) fields.push(changedField(p.changed));
+      break;
+    case "content.param.edit": title = "🧩 שדה בבונה הפקודה עודכן"; fields.push({ name: "שדה", value: `{${String(p.name ?? "-")}}` }); break;
+    case "content.guide.edit": title = "🎓 מדריך ההדרכה עודכן"; fields.push({ name: "הדרכה", value: rank(p.rankKey), inline: true }); break;
+    case "content.chapter.add": case "content.chapter.edit": case "content.chapter.hide": case "content.chapter.restore": case "content.chapter.move":
+      title = ({ add: "🎓 פרק נוסף להדרכה", edit: "🎓 פרק בהדרכה עודכן", hide: "🙈 פרק הוסר מההדרכה", restore: "↩️ פרק חזר להדרכה", move: "↕️ סדר הפרקים שונה" } as Record<string, string>)[row.action.split(".")[2]!]!;
+      fields.push({ name: "הדרכה", value: rank(p.rankKey), inline: true }, { name: "פרק", value: String(p.title ?? "-"), inline: true });
+      if (p.changed) fields.push(changedField(p.changed));
+      break;
     case "sit.add": title = `👀 צפייה בסיט ${num}`; fields.push({ name: "כמות סיטים", value: String(p.sits ?? "-"), inline: true }); break;
     case "sit.hide": title = `🙈 צפייה בסיט ${num} הוסרה מהאתר`; break;
     default: {
