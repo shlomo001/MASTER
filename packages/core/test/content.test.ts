@@ -128,6 +128,21 @@ describe("editing commands", () => {
     expect((await commandsFor(null)).commands.filter((c) => c.group === "כללי").map((c) => c.cmd)).toEqual(["/b", "/a"]);
   });
 
+  it("field names that are built-in words of the page are refused", async () => {
+    await expect(saveCommand(ed, cmd({ cmd: "/x {constructor}" }))).rejects.toThrow(/שם שדה/);
+    await expect(saveCommand(ed, cmd({ cmd: "/x {__proto__}" }))).rejects.toThrow(/שם שדה/);
+    await expect(saveParam(ed, { name: "toString", label: "x", short: null, placeholder: null, ltr: false, num: false, options: [] })).rejects.toThrow(/שם/);
+  });
+
+  it("the commands list doesn't show who edited", async () => {
+    await saveCommand(ed, cmd());
+    const { commands, params } = await commandsFor(null);
+    expect(commands[0]).not.toHaveProperty("createdBy");
+    expect(commands[0]).not.toHaveProperty("updatedBy");
+    expect(commands[0]).not.toHaveProperty("hiddenBy");
+    for (const p of params) expect(p).not.toHaveProperty("updatedBy");
+  });
+
   it("a missing command is a clear error", async () => {
     await expect(hideCommand(ed, "nope")).rejects.toThrow(/לא נמצאה/);
   });

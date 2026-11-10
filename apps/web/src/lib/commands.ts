@@ -17,7 +17,9 @@ export const isOptional = (cmd: string, k: string) => cmd.includes(`{${k}?}`);
 export const paramInfo = (params: Param[], k: string): Param =>
   params.find((p) => p.name === k) ?? { name: k, label: k, short: null, placeholder: k, ltr: true, num: false, options: [] };
 
-export const choicesFor = (c: Cmd, params: Param[], k: string) => c.options?.[k] ?? paramInfo(params, k).options;
+/** Object.hasOwn: שדה בשם של תכונה מובנית (למשל constructor) לא מחזיר ערך מובנה */
+export const choicesFor = (c: Cmd, params: Param[], k: string) =>
+  (c.options && Object.hasOwn(c.options, k) ? c.options[k] : undefined) ?? paramInfo(params, k).options;
 
 /** הכלל של שדה והאם הערך עומד בו. null: אין כלל */
 export function limitState(lim: FieldLimit | undefined, value: string): { bad: boolean; text: string } | null {

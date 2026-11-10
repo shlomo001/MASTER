@@ -40,7 +40,7 @@ const chapterSchema = z.object({
   body: z.string().max(10_000),
 }).strict();
 const guideSchema = z.object({ title: z.string().trim().min(1, "צריך כותרת למדריך").max(120), about: z.string().trim().max(1000) }).strict();
-const moveSchema = z.object({ dir: z.union([z.literal(-1), z.literal(1)]) });
+const moveSchema = z.object({ dir: z.union([z.literal(-1), z.literal(1)]) }).strict();
 
 /** מי שרואה את כל הפקודות ואת ההדרכות: הבעלים, מנהלים (צפייה באזור הניהול) והנהלה */
 const seesAll = (c: Ctx) => c.get("owner") || c.get("role") === "manager" || c.get("mgmtMember") || c.get("mgmtAdmin");

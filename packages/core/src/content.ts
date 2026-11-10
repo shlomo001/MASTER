@@ -28,6 +28,15 @@ export interface TrainingSeed { rankKey: string; title: string; about: string; c
 
 const SYSTEM = "system";
 const PARAM_NAME = /^\w{1,20}$/;
+/** שמות שהם חלק מכל אובייקט ב-JavaScript (constructor, __proto__...): שדה בשם כזה היה שובר את בונה הפקודה */
+const RESERVED = new Set(Object.getOwnPropertyNames(Object.prototype));
+const goodField = (k: string) => PARAM_NAME.test(k) && !RESERVED.has(k);
+
+/** מה שמוצג בעמוד הפקודות. בלי מי ערך ומתי: זה ביומן הפעולות */
+const commandView = {
+  id: true, section: true, rankKey: true, group: true, cmd: true, alt: true, description: true, note: true, limits: true, options: true, position: true,
+} as const;
+const paramView = { name: true, label: true, short: true, placeholder: true, ltr: true, num: true, options: true } as const;
 /** השדות בפקודה: {id} או {id?} */
 export const commandFields = (cmd: string) => [...new Set([...cmd.matchAll(/\{(\w+)\??\}/g)].map((m) => m[1]!))];
 
@@ -70,8 +79,8 @@ const ranksAsc = () => prisma.rankConfig.findMany({ orderBy: { level: "asc" }, s
 export async function commandsFor(level: number | null) {
   const [ranks, rows, params] = await Promise.all([
     ranksAsc(),
-    prisma.gameCommand.findMany({ where: { hiddenAt: null }, orderBy: { position: "asc" } }),
-    prisma.commandParam.findMany({ orderBy: { name: "asc" } }),
+    prisma.gameCommand.findMany({ where: { hiddenAt: null }, orderBy: { position: "asc" }, select: commandView }),
+    prisma.commandParam.findMany({ orderBy: { name: "asc" }, select: paramView }),
   ]);
   const levelOf = new Map(ranks.map((r) => [r.key, r.level]));
   const rank = (k: string | null) => (k === null ? Infinity : levelOf.get(k) ?? Infinity);
@@ -94,6 +103,8 @@ async function checkCommand(input: CommandInput): Promise<CommandInput> {
   if (!input.description.trim()) throw new NgError("צריך לכתוב מה הפקודה עושה");
   // כללים ובחירות רק לשדות שבאמת מופיעים בפקודה
   const fields = new Set(commandFields(cmd));
+  const bad = [...fields].find((k) => !goodField(k));
+  if (bad) throw new NgError(`שם שדה לא תקין בפקודה: {${bad}}`);
   const keep = <T,>(o: Record<string, T> | null) => {
     const e = Object.entries(o ?? {}).filter(([k]) => fields.has(k));
     return e.length ? Object.fromEntries(e) : null;
@@ -178,7 +189,7 @@ export async function moveCommand(actor: Actor, id: string, dir: -1 | 1) {
 }
 
 export async function saveParam(actor: Actor, input: ParamInput) {
-  if (!PARAM_NAME.test(input.name)) throw new NgError("שם שדה לא תקין: אותיות באנגלית, ספרות וקו תחתון");
+  if (!goodField(input.name)) throw new NgError("שם שדה לא תקין: אותיות באנגלית, ספרות וקו תחתון");
   if (!input.label.trim()) throw new NgError("צריך לכתוב איך השדה נקרא");
   const data = {
     label: input.label.trim(), short: input.short?.trim() || null, placeholder: input.placeholder?.trim() || null,
