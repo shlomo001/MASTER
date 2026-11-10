@@ -5,7 +5,7 @@
  */
 export const PERM_KEYS = [
   "view", "staff.add", "staff.rank", "staff.edit", "staff.remove", "warnings", "absences", "rankhold", "rankhold.lock",
-  "blacklist", "blacklist.lock", "activity", "message", "log", "reports", "export", "maintenance", "settings", "system",
+  "blacklist", "blacklist.lock", "activity", "message", "log", "reports", "export", "maintenance", "settings", "system", "content",
 ] as const;
 export type PermKey = (typeof PERM_KEYS)[number];
 export type PermMatrix = Partial<Record<PermKey, string[]>>;
@@ -31,6 +31,7 @@ export const PERM_LABELS: Record<PermKey, string> = {
   maintenance: "סנכרון ושליחת דוח",
   settings: "הגדרות",
   system: "מצב המערכת",
+  content: "עריכת פקודות והדרכות",
 };
 
 /** בלי הגדרה: רק הבעלים (לא רול הניהול) */

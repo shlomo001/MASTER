@@ -6,6 +6,8 @@ import type { Me, Perm } from "./lib/types";
 import { MePage } from "./pages/Me";
 import { MgmtPage } from "./pages/Mgmt";
 import { MgmtLogPage } from "./pages/MgmtLog";
+import { CommandsPage } from "./pages/Commands";
+import { TrainingsPage } from "./pages/Trainings";
 import { Overview } from "./pages/admin/Overview";
 import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
@@ -102,6 +104,7 @@ function Shell({ me }: { me: Me }) {
   const staffPage = loc.pathname === "/admin/staff" || loc.pathname.startsWith("/admin/staff/");
   const mgmtPage = loc.pathname === "/mgmt" || loc.pathname.startsWith("/mgmt/");
   const manager = me.role === "manager";
+  const seesTrainings = me.owner || manager || !!me.mgmtMember || !!me.mgmtAdmin;
   const home = manager ? "/admin" : "/me";
   const can = (need: Perm | Perm[] | "owner") => me.owner || (need !== "owner" && (Array.isArray(need) ? need : [need]).some((k) => me.perms.includes(k)));
   const pending = usePendingRequests(manager && can("absences"));
@@ -122,6 +125,9 @@ function Shell({ me }: { me: Me }) {
           </button>
           <nav className="nav" onClick={() => setOpen(false)}>
             <NavLink to="/me">🙋 העמוד שלי</NavLink>
+            <NavLink to="/commands">📖 פקודות</NavLink>
+            {/* ההדרכות: רק מנהלים והנהלה (השרת אוכף) */}
+            {seesTrainings && <NavLink to="/trainings">🎓 הדרכות</NavLink>}
             {/* הנהלה (מעל הצוות): רק מנהל קהילה ומעלה, בלי קשר למטריצת ההרשאות */}
             {me.mgmtAdmin && <NavLink to="/mgmt">👑 הנהלה</NavLink>}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <NavLink to="/records">📋 התפקדויות</NavLink>}
@@ -147,6 +153,8 @@ function Shell({ me }: { me: Me }) {
           <Routes>
             <Route path="/" element={<Navigate to={home} replace />} />
             <Route path="/me" element={<MePage />} />
+            <Route path="/commands" element={<CommandsPage />} />
+            {seesTrainings && <Route path="/trainings" element={<TrainingsPage />} />}
             {me.mgmtAdmin && <Route path="/mgmt/*" element={<MgmtPage />} />}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/records" element={<MgmtLogPage />} />}
             {manager && (

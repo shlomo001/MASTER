@@ -25,6 +25,10 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
   ["POST", /^\/api\/admin\/sits\/[^/]+\/hide$/, "view"],
   // בונה רשימות: רק קריאה. הרשימה מועתקת, לא נשלחת
   ["GET", /^\/api\/admin\/lists$/, "view"],
+  // עריכת עמוד הפקודות ומדריכי ההדרכה. הקריאה עצמה תחת /me (מחובר בלבד, ומסונן לפי הדרגה)
+  ["GET", /^\/api\/admin\/content\/hidden$/, "content"],
+  ["POST", /^\/api\/admin\/content\/(commands|chapters)(\/[^/]+(\/(hide|restore|move))?)?$/, "content"],
+  ["POST", /^\/api\/admin\/content\/(params|guides)\/[^/]+$/, "content"],
   // בדיקה של Discord ID בודד: כל מי שרואה את האתר
   ["GET", /^\/api\/admin\/blacklist\/\d+$/, "view"],
   // את הרשימה המלאה רואים מי שחוסם, וגם מי שרק נועל ופותח
