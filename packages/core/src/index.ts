@@ -31,5 +31,6 @@ export * from "./auditText.js";
 export * from "./mirror.js";
 export * from "./talks.js";
 export * from "./sits.js";
+export * from "./lists.js";
 export * from "./lock.js";
 export * from "./mgmt.js";

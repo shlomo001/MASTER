@@ -23,6 +23,8 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
   // צפיות בסיטים. ההסרה מהאתר נבדקת גם בנתיב עצמו: מפקח ומעלה
   ["GET", /^\/api\/admin\/sits$/, "view"],
   ["POST", /^\/api\/admin\/sits\/[^/]+\/hide$/, "view"],
+  // בונה רשימות: רק קריאה. הרשימה מועתקת, לא נשלחת
+  ["GET", /^\/api\/admin\/lists$/, "view"],
   // בדיקה של Discord ID בודד: כל מי שרואה את האתר
   ["GET", /^\/api\/admin\/blacklist\/\d+$/, "view"],
   // את הרשימה המלאה רואים מי שחוסם, וגם מי שרק נועל ופותח

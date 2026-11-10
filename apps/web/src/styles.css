@@ -387,3 +387,22 @@ dialog::backdrop { background: rgba(5, 7, 12, 0.7); }
 .btn.disabled { opacity: 0.4; pointer-events: none; }
 .search-results .search-id { margin-inline-start: 8px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); }
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 16px; margin-top: 6px; }
+
+/* ---------- בונה רשימות ---------- */
+.ls-sec { display: grid; gap: 6px; margin-top: 14px; }
+.ls-sec > span { font-size: 13px; font-weight: 700; color: var(--faint); }
+.btn.wide { width: 100%; justify-content: center; }
+
+/* תצוגה מקדימה של הודעה בדיסקורד: בצבעים של דיסקורד, גם כשהאתר בעיצוב אחר */
+.dc {
+  background: #313338; color: #dbdee1; border-radius: var(--radius); padding: 14px 16px;
+  font: 400 15px/1.45 var(--body); overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto;
+}
+.dc-h1 { font-size: 24px; font-weight: 700; color: #f2f3f5; margin: 4px 0; }
+.dc-h2 { font-size: 20px; font-weight: 700; color: #f2f3f5; margin: 6px 0 2px; }
+.dc-h3 { font-size: 16px; font-weight: 700; color: #f2f3f5; margin: 4px 0 2px; }
+.dc-li { position: relative; padding-inline-start: 18px; }
+.dc-li::before { content: "•"; position: absolute; inset-inline-start: 4px; }
+.dc-quote { border-inline-start: 4px solid #4e5058; padding-inline-start: 10px; }
+.dc-gap { height: 10px; }
+.dc-mention { background: rgba(88, 101, 242, 0.3); color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500; }

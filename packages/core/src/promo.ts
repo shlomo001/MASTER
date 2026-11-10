@@ -1,6 +1,6 @@
-import { prisma, type Source } from "@ng/db";
+import { prisma, type RankConfig, type RankHold, type Source, type StaffMember, type Warning } from "@ng/db";
 import { warningWeight } from "./score.js";
-import { getSettings } from "./settings.js";
+import { getSettings, type Settings } from "./settings.js";
 import { isOnLeave } from "./leave.js";
 import { promotionActivityCheck } from "./activity.js";
 import { activeWhere, untilText } from "./duration.js";
@@ -21,27 +21,58 @@ export interface PromoCandidate {
 /** קידום לפני זמן המינימום: לפי נוהל ההנהלה, רק באישור חריג (מחוץ לבוט). מידע בלבד. */
 export const EARLY_PROMO_NOTE = "קידום לפני הזמן הנדרש: רק באישור חריג של ההנהלה";
 
-/** זכאי לקידום: פעיל, לא בהיעדרות, לא "לא סלוט", אין אזהרות פעילות, אין עיכוב דרגה, עבר זמן מינימום, ויש דרגה גבוהה יותר. */
+export type PromoState = { ok: true; to: string } | { ok: false; reason: string };
+export type PromoMember = StaffMember & { rank: RankConfig; warnings: Warning[]; rankHolds: RankHold[] };
+
+/** מה צריך לטעון על חבר צוות כדי לבדוק קידום */
+export const promoInclude = (now: Date) => ({ rank: true, warnings: { where: { active: true } }, rankHolds: { where: activeWhere(now) } }) as const;
+
+/**
+ * זכאי לקידום: יש דרגה גבוהה יותר, לא "לא סלוט", לא בהיעדרות, אין עיכוב דרגה, עבר זמן מינימום, פעיל,
+ * אין אזהרות פעילות, והיה פעיל בשבועות האחרונים. אחרת: הסיבה הראשונה, בסדר הזה.
+ * onLeave: אם כבר ידוע (למשל ברשימה של כולם), כדי לא לשאול את המסד שוב.
+ */
+export async function promoStateOf(m: PromoMember, ranks: RankConfig[], settings: Settings, now: Date, onLeave?: boolean): Promise<PromoState> {
+  if (m.status === "REMOVED") return { ok: false, reason: "הוסר מהצוות" };
+  const next = ranks.filter((r) => r.level > m.rank.level).sort((a, b) => a.level - b.level)[0];
+  if (!next) return { ok: false, reason: "דרגה עליונה" };
+  if (m.notSlot) return { ok: false, reason: "לא סלוט" };
+  if (m.status !== "ACTIVE" || (onLeave ?? (await isOnLeave(m.id, now)))) return { ok: false, reason: "בהיעדרות" };
+  if (m.rankHolds.length) return { ok: false, reason: "קידום מעוכב" };
+  const days = Math.floor((now.getTime() - m.rankSince.getTime()) / DAY);
+  if (days < m.rank.minDaysForPromo) return { ok: false, reason: `עוד ${m.rank.minDaysForPromo - days} ימים` };
+  if (m.activity !== "ACTIVE") return { ok: false, reason: `פעילות: ${ACTIVITY_LABEL[m.activity]}` };
+  if (warningWeight(m.warnings, settings, now) > 0) return { ok: false, reason: "אזהרות פעילות" };
+  // לא היה פעיל בשבועות האחרונים: לא מופיע כזכאי (קידום ידני עדיין אפשרי, עם אישור)
+  const weeks = await promotionActivityCheck(m.discordId);
+  if (!weeks.ok) return { ok: false, reason: `לא פעיל ב-${weeks.required} השבועות האחרונים` };
+  return { ok: true, to: next.key };
+}
+
+/** האם זכאי לקידום, ואם לא: למה */
+export async function promoStatus(discordId: string, now = new Date()): Promise<PromoState> {
+  const [m, ranks, settings] = await Promise.all([
+    prisma.staffMember.findUnique({ where: { discordId }, include: promoInclude(now) }),
+    prisma.rankConfig.findMany(),
+    getSettings(),
+  ]);
+  if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
+  return promoStateOf(m, ranks, settings, now);
+}
+
+/** כל מי שזכאי לקידום עכשיו (ראו promoStateOf). */
 export async function eligibleForPromotion(now = new Date()): Promise<PromoCandidate[]> {
   const [members, ranks, settings] = await Promise.all([
-    prisma.staffMember.findMany({
-      where: { status: "ACTIVE", notSlot: false, activity: "ACTIVE" },
-      include: { rank: true, warnings: { where: { active: true } }, rankHolds: { where: activeWhere(now) } },
-    }),
+    prisma.staffMember.findMany({ where: { status: "ACTIVE", notSlot: false, activity: "ACTIVE" }, include: promoInclude(now) }),
     prisma.rankConfig.findMany({ orderBy: { level: "asc" } }),
     getSettings(),
   ]);
   const out: PromoCandidate[] = [];
   for (const m of members) {
-    const next = ranks.find((r) => r.level > m.rank.level);
-    if (!next) continue;
+    const state = await promoStateOf(m, ranks, settings, now);
+    if (!state.ok) continue;
+    const next = ranks.find((r) => r.key === state.to)!;
     const days = Math.floor((now.getTime() - m.rankSince.getTime()) / DAY);
-    if (days < m.rank.minDaysForPromo) continue;
-    if (warningWeight(m.warnings, settings, now) > 0) continue;
-    if (m.rankHolds.length) continue;
-    if (await isOnLeave(m.id, now)) continue;
-    // לא היה פעיל בשבועות האחרונים: לא מופיע כזכאי (קידום ידני עדיין אפשרי, עם אישור)
-    if (!(await promotionActivityCheck(m.discordId)).ok) continue;
     out.push({ discordId: m.discordId, niceName: m.niceName, rankKey: m.rankKey, daysInRank: days, nextRank: next.key, note: next.promoNote });
   }
   return out;
