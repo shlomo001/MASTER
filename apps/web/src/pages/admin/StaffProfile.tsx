@@ -6,6 +6,7 @@ import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured
 import type { Activity, StaffProfile } from "../../lib/types";
 import { Card, ConfirmDialog, DiscordId, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useMediaQuery, useStaff, type DurationValue } from "../../ui";
 import { SitsCard, TimelineCard } from "../Me";
+import { TalkNeedsCard } from "./TalkNeeds";
 import { useRanks, useStaffFilter } from "./StaffList";
 import { usePromote } from "./promote";
 import { WarningForm } from "./WarningForm";
@@ -35,6 +36,7 @@ export function StaffProfilePage() {
             {(can("staff.rank") || can("staff.edit")) && <Manage p={p} />}
             <WarningsCard p={p} />
             <HoldCard p={p} />
+            <TalkNeedsCard items={p.talkNeeds} />
           </div>
           <div className="stack">
             <Summary p={p} />

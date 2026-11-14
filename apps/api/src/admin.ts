@@ -9,7 +9,7 @@ import {
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
   OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
   setBlacklistLock, setRankHoldLock, type RoleLevel, MAX_ATTEMPTS, retryPending,
-  activityHistory, describeAudit, formatDate, getReport, listReports, MIRROR_KINDS, publishWeeklyReport, routeAudit, toCsv, weeklyCounts,
+  activityHistory, describeAudit, formatDate, getReport, listReports, MIRROR_KINDS, publishWeeklyReport, routeAudit, toCsv, weeklyCounts, memberTalkNeeds,
 } from "@ng/core";
 import type { Deps } from "./app.js";
 import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
@@ -73,7 +73,9 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   app.get("/admin/staff/:id", async (c) => {
     const profile = await staffProfile(c.req.param("id"));
-    return c.json({ ...profile, sits: await sitProfile(deps, profile.discordId, true) });
+    // "שיחות שנדרשו": רק לעמוד ההנהלה, לא לעמוד האישי
+    const [sits, talkNeeds] = await Promise.all([sitProfile(deps, profile.discordId, true), memberTalkNeeds(profile.discordId)]);
+    return c.json({ ...profile, sits, talkNeeds });
   });
 
   // הוספה לצוות: השם נלקח מהשם שלו בשרת. הכינוי, הרול והחדר נעשים בדיסקורד דרך התור
@@ -349,7 +351,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
   // רול הניהול וערוצי ההתראות והדוחות לא נערכים מהאתר (נקבעים ב-/setup)
   const settingsPatch = z.object({
     activityChannelId: snowflake.nullable(), archiveCategoryId: snowflake.nullable(), approvalRoleId: snowflake.nullable(),
-    exceptionsChannelId: snowflake.nullable(), exceptionsRoleId: snowflake.nullable(),
+    exceptionsChannelId: snowflake.nullable(), exceptionsRoleId: snowflake.nullable(), talkBoardChannelId: snowflake.nullable(),
     staffBaseRoleIds: z.array(snowflake).max(5), channelAccessRoleIds: z.array(snowflake).max(5),
     logChannels: z.object(Object.fromEntries(LOG_KINDS.map((k) => [k, snowflake.nullable()]))).partial(),
     dm: z.object({ warnGiven: z.boolean(), warnRemoved: z.boolean(), warnExpired: z.boolean(), rankChanged: z.boolean(), rankHold: z.boolean() }).partial(),
@@ -401,7 +403,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     await assertSafeConfig(
       c,
       [b.approvalRoleId, b.exceptionsRoleId, b.mgmt?.adminRoleId, ...(b.staffBaseRoleIds ?? []), ...(b.channelAccessRoleIds ?? [])],
-      [b.activityChannelId, b.archiveCategoryId, b.exceptionsChannelId, ...Object.values((b.logChannels ?? {}) as Record<string, string | null>)],
+      [b.activityChannelId, b.archiveCategoryId, b.exceptionsChannelId, b.talkBoardChannelId, ...Object.values((b.logChannels ?? {}) as Record<string, string | null>)],
     );
     // שינוי השרת השני יכול להוציא נתונים החוצה, ולכן רק הבעלים, גם אם הרשאת ההגדרות הועברה
     if (b.secondGuild && !c.get("owner")) throw new NgError("רק הבעלים יכולים לקבוע את השרת השני", "FORBIDDEN");

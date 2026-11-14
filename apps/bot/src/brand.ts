@@ -108,6 +108,7 @@ export const COMMAND_TITLES: Record<string, string> = {
   "sync.null": "סנכרון", "report.null": "דוח שבועי", "status.null": "בדיקת תקינות", "help.null": "עזרה", "setup": "הגדרה ראשונה",
   "channel.decide": "חדר אישי", "permission": "אין הרשאה",
   "sit.add": "התפקדות צפייה בסיט", "sits.panel": "לוח צפיות בסיטים",
+  "talkneed": "צריכים שיחה",
 };
 
 const LEAD = /^(✅|❌|⚠️|⛔|⏸️|▶️|🚫)\s*/u;

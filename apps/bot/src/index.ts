@@ -2,7 +2,8 @@ import "./load-env.js";
 import "./proxy.js";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import { seedContent, seedRanks } from "@ng/core";
-import { handleAutocomplete, handleCommand, registerCommands } from "./commands.js";
+import { handleAutocomplete, handleCommand, handleStaffStatusMenu, registerCommands, STAFF_STATUS_MENU } from "./commands.js";
+import { handleTalkDoneModal, handleTalkPick, TALK_DONE, TALK_PICK } from "./talkBoard.js";
 import { env } from "./env.js";
 import { handleChannelButton, onMemberUpdate } from "./events.js";
 import { createGateway } from "./gateway.js";
@@ -93,6 +94,11 @@ client.on(Events.InteractionCreate, (i) => {
   // התפקדות על צפייה בסיט: כפתור (חלון) ושליחת החלון
   if (i.isButton() && i.customId === SIT_BUTTON) return void handleSitButton(i).catch((e) => reportError("כפתור צפייה בסיט", e));
   if (i.isModalSubmit() && i.customId === SIT_MODAL) return void handleSitModal(i).catch((e) => reportError("חלון צפייה בסיט", e));
+  // "צריכים שיחה": התפריט מתחת להודעה, והחלון "מה יצא מהשיחה"
+  if (i.isStringSelectMenu() && i.customId.startsWith(`${TALK_PICK}:`)) return void handleTalkPick(i).catch((e) => reportError("תפריט צריכים שיחה", e));
+  if (i.isModalSubmit() && i.customId.startsWith(TALK_DONE)) return void handleTalkDoneModal(i).catch((e) => reportError("חלון מה יצא מהשיחה", e));
+  // קליק ימני על משתמש ← "סטטוס צוות"
+  if (i.isUserContextMenuCommand() && i.commandName === STAFF_STATUS_MENU) return void handleStaffStatusMenu(i).catch((e) => reportError("סטטוס צוות", e));
 });
 
 // טבלאות רפורטים / טיקטים שמועברות לערוץ הפעילות

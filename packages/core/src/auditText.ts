@@ -162,6 +162,16 @@ export function describeAudit(
       break;
     case "sit.add": title = `👀 צפייה בסיט ${num}`; fields.push({ name: "כמות סיטים", value: String(p.sits ?? "-"), inline: true }); break;
     case "sit.hide": title = `🙈 צפייה בסיט ${num} הוסרה מהאתר`; break;
+    case "talkneed.add": title = `🗣️ נוסף ל"צריכים שיחה" ${num}`; break;
+    case "talkneed.auto": title = `🗣️ "צריכים שיחה": נוספו מי שלא עברו מינימום`;
+      fields.push({ name: "נוספו", value: String(p.added ?? 0), inline: true }, { name: "עודכנו", value: String(p.updated ?? 0), inline: true }); break;
+    case "talkneed.update": title = `✏️ "צריכים שיחה" ${num} עודכן`; break;
+    case "talkneed.done": title = `✅ התקיימה שיחה ${num}`;
+      fields.push({ name: "סומן", value: p.via === "discord" ? "בדיסקורד" : "באתר", inline: true });
+      if (p.talk) fields.push({ name: "התפקדות שיחה", value: `#${p.talk}`, inline: true });
+      break;
+    case "talkneed.cancel": title = `🚫 "צריכים שיחה" ${num} בוטל`; break;
+    case "talkneed.board": title = `🗣️ הודעת "צריכים שיחה" פורסמה מחדש`; break;
     default: {
       title = `⚙️ ${row.action.startsWith("cmd.") ? "/" + row.action.slice(4).replace(/\./g, " ") : row.action}`;
       const details = Object.entries(p).filter(([, v]) => v !== undefined && v !== null && v !== "");

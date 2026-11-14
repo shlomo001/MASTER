@@ -39,6 +39,8 @@ export interface Settings {
   exceptionsChannelId: string | null;
   /** הרול שמתויג בערוץ החריגים */
   exceptionsRoleId: string | null;
+  /** ערוץ ההודעה של "צריכים שיחה" (עם תפריט הסימון). null = בלי הודעה בדיסקורד */
+  talkBoardChannelId: string | null;
   /** מטריצת ההרשאות (פעולה ← רולים). מפתח חסר = ברירת המחדל, ראו perms.ts */
   permissions: PermMatrix;
   /** אחוז משולב: מעל active = פעיל, מעל partial = פעיל חלקית */
@@ -96,6 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvalRoleId: null,
   exceptionsChannelId: null,
   exceptionsRoleId: null,
+  talkBoardChannelId: null,
   permissions: {},
   activityThresholds: { active: 100, partial: 70 },
   activityStreak: { enabled: true, weeks: 2 },
