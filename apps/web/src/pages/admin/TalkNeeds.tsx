@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { day, moment } from "../../lib/format";
+import { searchMembers } from "../../lib/memberSearch";
 import type { TalkNeed, TalkNeedsData } from "../../lib/types";
 import { Card, ConfirmDialog, Empty, errText, PageHead, Tag, useAction, useCan } from "../../ui";
 
@@ -165,18 +166,25 @@ function AddCard({ members }: { members: NonNullable<TalkNeedsData["members"]> }
   const [reason, setReason] = useState("");
   const [plan, setPlan] = useState("");
   const [serious, setSerious] = useState(false);
+  const [query, setQuery] = useState("");
+  const found = searchMembers(members, query);
   return (
     <Card tone="gold" title="➕ הוספה ידנית" desc="למשל אחרי התנהגות לא תקינה. מי שכבר ממתין לא נוסף פעמיים.">
       <form className="form" onSubmit={async (e) => {
         e.preventDefault();
         if (await act(() => post("/admin/talk-needs", { discordId: who, reason, plan, serious }), "נוסף לרשימה.")) {
-          setWho(""); setReason(""); setPlan(""); setSerious(false);
+          setWho(""); setReason(""); setPlan(""); setSerious(false); setQuery("");
         }
       }}>
+        <label className="lbl">חיפוש לפי שם או Discord ID
+          <input dir="auto" value={query} placeholder="שם, Discord ID או תיוג"
+            onChange={(e) => { const r = searchMembers(members, e.target.value); setQuery(e.target.value); setWho(r.pick ?? (r.list.some((m) => m.discordId === who) ? who : "")); }} />
+        </label>
+        {query.trim() && !found.list.length && <p className="hint">אין חבר צוות שמתאים לחיפוש.</p>}
         <label className="lbl">חבר צוות
           <select value={who} onChange={(e) => setWho(e.target.value)} required>
-            <option value="">בחר חבר צוות</option>
-            {members.map((m) => <option key={m.discordId} value={m.discordId}>{m.niceName} · {m.rankName}</option>)}
+            <option value="">{query.trim() ? `בחר מתוך ${found.list.length} שנמצאו` : "בחר חבר צוות"}</option>
+            {found.list.map((m) => <option key={m.discordId} value={m.discordId}>{m.niceName} · {m.rankName}</option>)}
           </select>
         </label>
         <label className="lbl">סיבה<textarea value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} /></label>

@@ -11,3 +11,8 @@ commits = ["4dde5b3"]
 description = "טוקן מומצא בבדיקת הסתרת הטוקנים בלוג, לא סוד. הוחלף בקומיט הבא"
 paths = ['''apps/bot/test/errors\.test\.ts''']
 commits = ["c96a465"]
+
+[[allowlists]]
+description = "מזהי דיסקורד מומצאים בבדיקת החיפוש, לא סוד. הוחלפו במזהים פשוטים בקומיט הבא"
+paths = ['''apps/web/test/memberSearch\.test\.ts''']
+commits = ["6acd2ba45b0a31629c42bfa8dfbd663b44b6cbc6"]
