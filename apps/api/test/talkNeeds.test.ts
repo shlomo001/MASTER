@@ -9,19 +9,19 @@ import type { DiscordApi } from "../src/discord.js";
  * רואים: כל מי שיש לו צפייה. משנים: רק מי שיש לו "ניהול שיחות" (בהתחלה: כל מי שיש לו צפייה). צוות רגיל: כלום.
  */
 const ORIGIN = "https://ng-staff-manager.netlify.app";
-const R = { manager: "900000000000000201", viewer: "900000000000000202", inspector: "900000000000000203" };
+const R = { manager: "900000000000000201", viewer: "900000000000000202", inspector: "900000000000000203", teamLead: "900000000000000204", outsider: "900000000000000205" };
 const BOARD = "900000000000000299";
 const U = {
   manager: "150000000000000001", viewer: "150000000000000002", helper: "150000000000000003", admin: "150000000000000004",
-  stranger: "150000000000000005", mgmt: "150000000000000006", removed: "150000000000000007",
+  stranger: "150000000000000005", mgmt: "150000000000000006", removed: "150000000000000007", teamLead: "150000000000000008", outsider: "150000000000000009",
 };
 const inGuild: Record<string, string[]> = {
-  [U.manager]: [R.manager], [U.viewer]: [R.viewer], [U.helper]: [], [U.admin]: [], [U.mgmt]: [R.inspector], [U.removed]: [],
+  [U.manager]: [R.manager], [U.viewer]: [R.viewer], [U.helper]: [], [U.admin]: [], [U.mgmt]: [R.inspector], [U.removed]: [], [U.teamLead]: [R.teamLead], [U.outsider]: [R.outsider],
 };
 const discord = {
   login: vi.fn(async () => ({ id: U.manager, name: "x", avatar: null })),
   member: vi.fn(async (u: string) => (u in inGuild ? { roles: inGuild[u]!, displayName: "name" } : null)),
-  user: vi.fn(async (u: string) => ({ id: u, name: "user" })),
+  user: vi.fn(async (u: string) => (u === U.stranger + "9" ? null : { id: u, name: "user" })),
   roles: vi.fn(async () => [
     { id: R.inspector, name: "『🔰』מפקח", position: 12, managed: false },
     { id: R.manager, name: "Manager", position: 3, managed: false }, { id: R.viewer, name: "Viewer", position: 2, managed: false },
@@ -58,9 +58,12 @@ beforeEach(async () => {
   await addStaff(sys, { discordId: U.admin, niceName: "אלמוג", rankKey: "admin" });
   await addStaff(sys, { discordId: U.removed, niceName: "יוסי", rankKey: "helper" });
   await prisma.staffMember.update({ where: { discordId: U.removed }, data: { status: "REMOVED" } });
-  // רול שרואה את אזור ההנהלה, אבל "ניהול שיחות" צומצם רק לרול הניהול
-  await updateSettings({ permissions: { view: [R.manager, R.viewer], talks: [R.manager] } });
-  await syncMgmtMembers([{ discordId: U.mgmt, name: "mgmt", role: { id: R.inspector, name: "『🔰』מפקח", position: 12 } }]);
+  // רול שרואה את אזור ההנהלה, אבל "צריכים שיחה" צומצם לרול הניהול ולאחראי צוות (שלא רואה את אזור ההנהלה)
+  await updateSettings({ permissions: { view: [R.manager, R.viewer], talks: [R.manager, R.teamLead, R.outsider] } });
+  await syncMgmtMembers([
+    { discordId: U.mgmt, name: "mgmt", role: { id: R.inspector, name: "『🔰』מפקח", position: 12 } },
+    { discordId: U.teamLead, name: "lead", role: { id: R.teamLead, name: "『〽️』אחראי צוות", position: 11 } },
+  ]);
 });
 afterAll(async () => { await prisma.webSession.deleteMany(); await prisma.$disconnect(); });
 
@@ -148,6 +151,57 @@ describe("the talks list on the site", () => {
     const me = await (await get("/me/profile", C.helper)).text();
     expect(me).not.toContain("דיבר לא יפה");
     expect(me).not.toContain("talkNeed");
+  });
+});
+
+describe('a role ticked only for "needs a talk" (אחראי צוות), without the management area', () => {
+  it("sees the list, with the staff to pick from, and can add, plan, mark and cancel", async () => {
+    const me = await (await get("/me", C.teamLead)).json() as { role: string; perms: string[] };
+    expect(me.perms).toEqual(["talks"]);
+    expect(me.role).toBe("staff");
+    expect((await post("/admin/talk-needs", C.teamLead, { discordId: U.helper, reason: "צריך לדבר" })).status).toBe(201);
+    const d = await (await get("/admin/talk-needs", C.teamLead)).json() as { open: { id: string }[]; canEdit: boolean; members: { discordId: string; niceName: string; rankName: string }[] };
+    expect(d.canEdit).toBe(true);
+    expect(d.members.map((m) => m.niceName).sort()).toEqual(["אלמוג", "דני"]);
+    const id = d.open[0]!.id;
+    expect((await send("PATCH", `/admin/talk-needs/${id}`, C.teamLead, { plan: "x" })).status).toBe(200);
+    expect((await post(`/admin/talk-needs/${id}/done`, C.teamLead, { outcome: "דיברנו" })).status).toBe(200);
+    expect((await post("/admin/talk-needs", C.teamLead, { discordId: U.admin, reason: "בטעות" })).status).toBe(201);
+  });
+
+  it("but nothing else in the management area", async () => {
+    for (const path of ["/admin/staff", `/admin/staff/${U.helper}`, "/admin/waiting", `/admin/lookup/${U.helper}`, "/admin/warnings", "/admin/lists", "/admin/sits"]) {
+      expect([path, (await get(path, C.teamLead)).status]).toEqual([path, 403]);
+    }
+  });
+
+  it("someone with only this permission, not on the staff and not in management, gets nothing in the personal area", async () => {
+    expect((await get("/admin/talk-needs", C.outsider)).status).toBe(200);
+    for (const path of ["/me/commands", "/me/trainings"]) expect([path, (await get(path, C.outsider)).status]).toEqual([path, 403]);
+    expect(await (await get("/me/profile", C.outsider)).text()).not.toContain("niceName");
+  });
+
+  it("the people who only see the area still don't get the staff list for adding", async () => {
+    const d = await (await get("/admin/talk-needs", C.viewer)).json() as { members?: unknown };
+    expect(d.members).toBeUndefined();
+  });
+});
+
+describe("a talk that took place is recorded as a talk roll call", () => {
+  it("present: whoever marked it, or the people given (mentions or IDs)", async () => {
+    const t = await (await addHelper()).json() as { id: string };
+    expect((await post(`/admin/talk-needs/${t.id}/done`, C.manager, { outcome: "דיברנו", attendees: `<@${U.mgmt}> ${U.teamLead}` })).status).toBe(200);
+    expect(await prisma.staffTalk.findFirstOrThrow()).toMatchObject({ discordId: U.helper, attendees: [U.mgmt, U.teamLead], notes: "דיברנו" });
+    const t2 = await (await post("/admin/talk-needs", C.manager, { discordId: U.admin, reason: "x" })).json() as { id: string };
+    expect((await post(`/admin/talk-needs/${t2.id}/done`, C.manager, { outcome: "y" })).status).toBe(200);
+    expect((await prisma.staffTalk.findFirstOrThrow({ where: { discordId: U.admin } })).attendees).toEqual([U.manager]);
+  });
+
+  it("someone Discord doesn't know is refused, and nothing is marked", async () => {
+    const t = await (await addHelper()).json() as { id: string };
+    expect((await post(`/admin/talk-needs/${t.id}/done`, C.manager, { outcome: "y", attendees: U.stranger + "9" })).status).toBe(400);
+    expect((await prisma.talkNeed.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("OPEN");
+    expect(await prisma.staffTalk.count()).toBe(0);
   });
 });
 

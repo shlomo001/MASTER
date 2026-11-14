@@ -218,7 +218,8 @@ export function createApp(deps: Deps) {
     const mgmtMember = !!member && mgmt?.status === "ACTIVE";
     const mgmtAdmin = owner || !!standing?.admin;
     // חבר הנהלה או מנהל קהילה שאינו בצוות ואין לו הרשאת צפייה: מקבל גישה לאזור האישי (ולעמוד ההנהלה אם מורשה)
-    const role: WebRole = owner || (member && perms.has("view")) ? "manager" : isStaff ? "staff" : "none";
+    // מי שיש לו רק "צריכים שיחה" (למשל אחראי צוות): נכנס לאתר, ורואה רק את העמוד הזה ואת האזור האישי
+    const role: WebRole = owner || (member && perms.has("view")) ? "manager" : isStaff || (member && perms.has("talks")) ? "staff" : "none";
     const access = { role, perms, owner, staff: isStaff, mgmtMember, mgmtAdmin };
     if (roleCache.size > 5_000) roleCache.clear();
     roleCache.set(discordId, { ...access, until: Date.now() + ROLE_CACHE_MS });
@@ -252,10 +253,12 @@ export function createApp(deps: Deps) {
     if (c.get("role") === "none") return c.json({ error: "האתר זמין רק לחברי הצוות" }, 403);
     await next();
   };
-  // כל נתיב הנהלה: ההרשאה שהוא דורש (routePerms.ts). נתיב שלא בטבלה נחסם
+  // כל נתיב הנהלה: ההרשאה שהוא דורש (routePerms.ts). נתיב שלא בטבלה נחסם.
+  // רק מי שרואה את אזור ההנהלה, חוץ מנתיבים שפתוחים לבעלי ההרשאה גם בלעדיו ("צריכים שיחה")
   const adminGate: MiddlewareHandler<Env> = async (c, next) => {
-    if (c.get("role") !== "manager") return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
-    const need = requiredPerm(c.req.method, c.req.path);
+    const route = requiredPerm(c.req.method, c.req.path);
+    if (c.get("role") !== "manager" && !route?.standalone) return c.json({ error: "העמוד הזה זמין רק להנהלה" }, 403);
+    const need = route?.need ?? null;
     const ok = need === "owner" ? c.get("owner") : need !== null && (Array.isArray(need) ? need : [need]).some((k) => c.get("perms").has(k));
     if (!ok) return c.json({ error: need === "owner" ? "העמוד הזה זמין רק לבעלים של המערכת" : "אין לך הרשאה לפעולה הזו" }, 403);
     await next();

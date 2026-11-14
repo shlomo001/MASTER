@@ -3,8 +3,9 @@ import type { PermKey } from "@ng/core";
 /**
  * איזו הרשאה צריך לכל נתיב הנהלה. נתיב שלא מופיע כאן נחסם (ברירת מחדל בטוחה).
  * "owner" = רק הבעלים (OWNER_IDS), גם לא מי שמורשה בהגדרות.
+ * standalone: פתוח למי שיש לו ההרשאה גם בלי אזור ההנהלה (למשל אחראי צוות ב"צריכים שיחה"). כל השאר: רק מי שרואה את אזור ההנהלה.
  */
-const TABLE: [method: string, path: RegExp, need: Need][] = [
+const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone"][] = [
   ["GET", /^\/api\/admin\/staff(\/\d+)?$/, "view"],
   ["POST", /^\/api\/admin\/staff$/, "staff.add"],
   ["POST", /^\/api\/admin\/staff\/\d+\/rank$/, "staff.rank"],
@@ -25,11 +26,11 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
   ["POST", /^\/api\/admin\/sits\/[^/]+\/hide$/, "view"],
   // בונה רשימות: רק קריאה. הרשימה מועתקת, לא נשלחת
   ["GET", /^\/api\/admin\/lists$/, "view"],
-  // "צריכים שיחה": רואים עם צפייה, משנים רק עם "ניהול שיחות"
-  ["GET", /^\/api\/admin\/talk-needs$/, "view"],
-  ["POST", /^\/api\/admin\/talk-needs(\/board)?$/, "talks"],
-  ["PATCH", /^\/api\/admin\/talk-needs\/[^/]+$/, "talks"],
-  ["POST", /^\/api\/admin\/talk-needs\/[^/]+\/(done|cancel)$/, "talks"],
+  // "צריכים שיחה": הרשאה משלה בעמוד ההרשאות, גם בלי אזור ההנהלה. מי שרואה את אזור ההנהלה רואה גם את הרשימה
+  ["GET", /^\/api\/admin\/talk-needs$/, ["view", "talks"], "standalone"],
+  ["POST", /^\/api\/admin\/talk-needs(\/board)?$/, "talks", "standalone"],
+  ["PATCH", /^\/api\/admin\/talk-needs\/[^/]+$/, "talks", "standalone"],
+  ["POST", /^\/api\/admin\/talk-needs\/[^/]+\/(done|cancel)$/, "talks", "standalone"],
   // בדיקת ID ו"מה מחכה לך": רק קריאה
   ["GET", /^\/api\/admin\/lookup\/\d{17,20}$/, "view"],
   ["GET", /^\/api\/admin\/waiting$/, "view"],
@@ -65,7 +66,7 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
 /** הרשאה אחת, רשימה (מספיקה אחת מהן), או "owner" */
 export type Need = PermKey | PermKey[] | "owner";
 
-export function requiredPerm(method: string, path: string): Need | null {
+export function requiredPerm(method: string, path: string): { need: Need; standalone: boolean } | null {
   const hit = TABLE.find(([m, re]) => (m === "*" || m === method) && re.test(path));
-  return hit ? hit[2] : null;
+  return hit ? { need: hit[2], standalone: hit[3] === "standalone" } : null;
 }
