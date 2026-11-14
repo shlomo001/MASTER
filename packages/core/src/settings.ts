@@ -41,6 +41,8 @@ export interface Settings {
   exceptionsRoleId: string | null;
   /** ערוץ ההודעה של "צריכים שיחה" (עם תפריט הסימון). null = בלי הודעה בדיסקורד */
   talkBoardChannelId: string | null;
+  /** "צריכים שיחה": הוספה אוטומטית אחרי איפוס (כל מי שלא עבר מינימום), ומכמה שבועות ברצף זה "חמור" */
+  talkNeeds: { enabled: boolean; seriousWeeks: number };
   /** מטריצת ההרשאות (פעולה ← רולים). מפתח חסר = ברירת המחדל, ראו perms.ts */
   permissions: PermMatrix;
   /** אחוז משולב: מעל active = פעיל, מעל partial = פעיל חלקית */
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
   exceptionsChannelId: null,
   exceptionsRoleId: null,
   talkBoardChannelId: null,
+  talkNeeds: { enabled: true, seriousWeeks: 2 },
   permissions: {},
   activityThresholds: { active: 100, partial: 70 },
   activityStreak: { enabled: true, weeks: 2 },

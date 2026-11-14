@@ -362,6 +362,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     expiryReminderDays: z.number().int().min(0).max(60),
     activityThresholds: z.object({ active: z.number().int().min(1).max(100), partial: z.number().int().min(0).max(100) }).partial(),
     activityStreak: z.object({ enabled: z.boolean(), weeks: z.number().int().min(1).max(12) }).partial(),
+    talkNeeds: z.object({ enabled: z.boolean(), seriousWeeks: z.number().int().min(2).max(12) }).partial().strict(),
     promoActiveWeeks: z.number().int().min(0).max(12),
     mgmt: z.object({ adminRoleId: snowflake.nullable(), ignoredRoleIds: z.array(snowflake).max(50), excludedRoleIds: z.array(snowflake).max(50) }).partial(),
     secondGuild: z.object({ guildId: snowflake.nullable() }),
