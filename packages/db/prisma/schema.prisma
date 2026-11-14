@@ -456,7 +456,7 @@ model TalkNeed {
   number      Int            @unique @default(autoincrement())
   discordId   String // חבר הצוות. מזהה ולא קשר, כדי שהרישום יישאר גם אחרי שעזב
   weekStart   DateTime? // השבוע שהוסיף אותו. null = נוסף ידנית
-  auto        Boolean        @default(false)
+  auto        Boolean        @default(false) // הסיבה היא הטקסט האוטומטי (אף אחד לא ערך אותה). נוסף אוטומטית = weekStart לא ריק
   serious     Boolean        @default(false) // "חמור": למעלה ברשימה
   reason      String
   plan        String         @default("")

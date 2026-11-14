@@ -195,6 +195,43 @@ describe("each week once, and no one twice", () => {
   });
 });
 
+describe("the settings", () => {
+  it('"serious" after the number of weeks in a row that was set', async () => {
+    await updateSettings({ talkNeeds: { enabled: true, seriousWeeks: 3 } });
+    await week(U.helper, W1, { tickets: 5 });
+    await week(U.helper, W2, { tickets: 12 });
+    await week(U.helper2, W2, { tickets: 12 });
+    await week(U.helper2, W3, { tickets: 12 });
+    await week(U.helper, W3, { tickets: 2 });
+    await queueWeek(W3, during(W4));
+    expect(await one(U.helper)).toMatchObject({ serious: true, reason: "לא עבר מינימום: 2/30 טיקטים · 3 שבועות ברצף" });
+    expect(await one(U.helper2)).toMatchObject({ serious: false, reason: "לא עבר מינימום: 12/30 טיקטים · שבועיים ברצף" });
+  });
+
+  it("turned off: nobody is added. Turned on again: from the next reset, not the weeks missed while off", async () => {
+    await week(U.helper, W2, { tickets: 1 });
+    expect(await runClosedWeek(during(W2))).toBeNull();
+    await updateSettings({ talkNeeds: { enabled: false, seriousWeeks: 2 } });
+    expect(await runClosedWeek(during(W3))).toBeNull();
+    await week(U.helper, W3, { tickets: 1 });
+    expect(await runClosedWeek(during(W4))).toBeNull();
+    expect(await prisma.talkNeed.count()).toBe(0);
+    await updateSettings({ talkNeeds: { enabled: true, seriousWeeks: 2 } });
+    expect(await runClosedWeek(during(W4))).toBeNull();
+    await week(U.helper, W4, { tickets: 1 });
+    expect(await runClosedWeek(new Date(+W4 + 10 * DAY))).toMatchObject({ weekStart: W4, added: 1 });
+  });
+
+  it("a reason a manager edited is kept, and the new week's reason comes after it", async () => {
+    await week(U.helper, W2, { tickets: 12 });
+    await queueWeek(W2, during(W3));
+    await updateTalkNeed(mgr, (await one(U.helper)).id, { reason: "לא עבר מינימום, וגם לא ענה בטיקטים" });
+    await week(U.helper, W3, { tickets: 8 });
+    await queueWeek(W3, during(W4));
+    expect((await one(U.helper)).reason).toBe("לא עבר מינימום, וגם לא ענה בטיקטים · לא עבר מינימום: 8/30 טיקטים · שבועיים ברצף");
+  });
+});
+
 describe("starting from the next reset", () => {
   it("weeks that closed before the first run are not added; the week running then is", async () => {
     await week(U.helper, W1, { tickets: 1 });
