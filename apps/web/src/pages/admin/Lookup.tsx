@@ -102,7 +102,7 @@ function Result({ r }: { r: Lookup }) {
                 ? <Link to="/admin/blacklist">#{r.blacklist.active.number} · {until(r.blacklist.active.expiresAt)} {daysLeft(r.blacklist.active.daysLeft)} · {r.blacklist.active.reason}</Link>
                 : r.blacklist.count ? `לא חסום עכשיו (היה ${r.blacklist.count === 1 ? "פעם אחת" : `${r.blacklist.count} פעמים`})` : "לא חסום"}
             </Field>
-            <Field name="צפיות בסיטים">צפה ב-{r.sits.watched} · לקח ל-{r.sits.took}</Field>
+            <Field name="צפיות בסיטים">צפה: {r.sits.watched} סיטים · לקח הלפרים: {r.sits.took} סיטים</Field>
             <Field name="צריכים שיחה">
               {r.talkNeed ? <Link to="/admin/talks">#{r.talkNeed.number}{r.talkNeed.serious ? " · חמור" : ""} · {r.talkNeed.reason}</Link> : "לא ממתין"}
               {r.talksDone > 0 && <span className="hint"> · {r.talksDone === 1 ? "שיחה אחת" : `${r.talksDone} שיחות`} בעבר</span>}
