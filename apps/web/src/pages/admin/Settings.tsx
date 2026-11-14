@@ -16,6 +16,7 @@ interface Settings {
   alertWeightThreshold: number; expiryReminderDays: number;
   activityThresholds: { active: number; partial: number };
   activityStreak: { enabled: boolean; weeks: number };
+  talkNeeds: { enabled: boolean; seriousWeeks: number };
   mgmt: { adminRoleId: string | null; ignoredRoleIds?: string[]; excludedRoleIds: string[] };
   promoActiveWeeks: number;
   secondGuild: { guildId: string | null };
@@ -170,7 +171,7 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
   return (
     <div className="grid-2 mt">
       <Card tone="info" title="ערוצים ורולים">
-        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityChannelId: s.activityChannelId, archiveCategoryId: s.archiveCategoryId, staffBaseRoleIds: s.staffBaseRoleIds, channelAccessRoleIds: s.channelAccessRoleIds, approvalRoleId: s.approvalRoleId, exceptionsChannelId: s.exceptionsChannelId, exceptionsRoleId: s.exceptionsRoleId, talkBoardChannelId: s.talkBoardChannelId }, "ההגדרות נשמרו."); }}>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ activityChannelId: s.activityChannelId, archiveCategoryId: s.archiveCategoryId, staffBaseRoleIds: s.staffBaseRoleIds, channelAccessRoleIds: s.channelAccessRoleIds, approvalRoleId: s.approvalRoleId, exceptionsChannelId: s.exceptionsChannelId, exceptionsRoleId: s.exceptionsRoleId }, "ההגדרות נשמרו."); }}>
           <label className="lbl">ערוץ טבלאות הפעילות<Pick value={s.activityChannelId} onChange={(v) => setS({ ...s, activityChannelId: v })} items={textItems} /></label>
           <label className="lbl">קטגוריית ארכיון לחדרים<Pick value={s.archiveCategoryId} onChange={(v) => setS({ ...s, archiveCategoryId: v })} items={props.cats} /></label>
           <label className="lbl">רול שכל חבר צוות מקבל<Pick value={s.staffBaseRoleIds[0] ?? null} onChange={(v) => setS({ ...s, staffBaseRoleIds: v ? [v] : [] })} items={props.roles} /></label>
@@ -178,7 +179,6 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
           <label className="lbl">רול שמתויג בכל מה שמחכה לאישור הנהלה<Pick value={s.approvalRoleId} onChange={(v) => setS({ ...s, approvalRoleId: v })} items={props.roles} empty="בלי תיוג" /></label>
           <label className="lbl">ערוץ חריגים (רשימה שחורה, עיכובים, קידום מוקדם)<Pick value={s.exceptionsChannelId} onChange={(v) => setS({ ...s, exceptionsChannelId: v })} items={textItems} empty="בלי ערוץ חריגים" /></label>
           <label className="lbl">רול שמתויג בערוץ החריגים<Pick value={s.exceptionsRoleId} onChange={(v) => setS({ ...s, exceptionsRoleId: v })} items={props.roles} empty="בלי תיוג" /></label>
-          <label className="lbl">ערוץ "צריכים שיחה" (ההודעה עם תפריט הסימון, בלי התראות)<Pick value={s.talkBoardChannelId} onChange={(v) => setS({ ...s, talkBoardChannelId: v })} items={textItems} empty="בלי הודעה בדיסקורד" /></label>
           <div className="btns"><button className="btn primary">שמירה</button></div>
         </form>
       </Card>
@@ -241,6 +241,18 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
           </div>
           <label className="lbl">קידום: אזהרה אם לא היה פעיל ב-X השבועות האחרונים (0 = בלי בדיקה)<input type="number" min={0} max={12} value={s.promoActiveWeeks} onChange={(e) => setS({ ...s, promoActiveWeeks: Number(e.target.value) })} /></label>
           <p className="hint">ההתראה על שבועות ברצף נשלחת לערוץ ההתראות כשמתחיל שבוע חדש. בקידום של מי שלא היה פעיל מופיעה אזהרה עם אפשרות לקדם בכל זאת, ומי שקידם ידנית בדיסקורד מקבל הודעה פרטית.</p>
+          <div className="btns"><button className="btn primary">שמירה</button></div>
+        </form>
+      </Card>
+
+      <Card tone="warning" title="🗣️ צריכים שיחה" desc="אחרי כל איפוס, כל מי שלא עבר את המינימום באותו שבוע נכנס לבד לרשימה. מי שבהיעדרות, לא סלוט או הוסר לא נכנס.">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save({ talkNeeds: s.talkNeeds, talkBoardChannelId: s.talkBoardChannelId }, "ההגדרות נשמרו."); }}>
+          <label className="check"><input type="checkbox" checked={s.talkNeeds.enabled} onChange={(e) => setS({ ...s, talkNeeds: { ...s.talkNeeds, enabled: e.target.checked } })} /> להוסיף אוטומטית את מי שלא עבר מינימום</label>
+          <label className="lbl">"חמור" (למעלה ברשימה) אחרי X שבועות ברצף בלי מינימום
+            <input type="number" min={2} max={12} value={s.talkNeeds.seriousWeeks} onChange={(e) => setS({ ...s, talkNeeds: { ...s.talkNeeds, seriousWeeks: Number(e.target.value) } })} />
+          </label>
+          <p className="hint">"חמור" גם כשיש אזהרות פעילות במשקל 2 ומעלה, או אזהרת "לפני הסרה" פעילה. כיבוי והפעלה מחדש: ההוספה מתחילה מהאיפוס הבא, ולא מהשבועות שעברו בינתיים.</p>
+          <label className="lbl">ערוץ ההודעה בדיסקורד (עם תפריט הסימון, בלי התראות)<Pick value={s.talkBoardChannelId} onChange={(v) => setS({ ...s, talkBoardChannelId: v })} items={textItems} empty="בלי הודעה בדיסקורד" /></label>
           <div className="btns"><button className="btn primary">שמירה</button></div>
         </form>
       </Card>

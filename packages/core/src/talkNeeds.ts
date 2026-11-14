@@ -12,7 +12,7 @@ import { NgError, type Actor } from "./types.js";
 /**
  * "צריכים שיחה": חברי צוות שההנהלה צריכה לדבר איתם.
  * אחרי שנסגר שבוע, כל מי שלא עבר מינימום נוסף לבד. אפשר גם להוסיף ידנית.
- * "חמור" (למעלה ברשימה): שבועיים ברצף ומעלה בלי מינימום, אזהרות פעילות במשקל 2 ומעלה, או אזהרת "לפני הסרה" פעילה.
+ * "חמור" (למעלה ברשימה): X שבועות ברצף בלי מינימום (בהגדרות, בהתחלה 2), אזהרות פעילות במשקל 2 ומעלה, או אזהרת "לפני הסרה" פעילה.
  * רק אזהרות פעילות נספרות: אזהרה שפגה או שהוסרה לא נחשבת. שום רשומה לא נמחקת: שיחה שהתקיימה נשמרת, וביטול רק מסתיר.
  */
 
@@ -81,7 +81,7 @@ export async function queueWeek(weekStart: Date, now = new Date()) {
     }
     const active = w.staff.warnings.filter((x) => isActiveWarning(x, now));
     const preRemoval = active.some((x) => x.type === "PRE_REMOVAL");
-    const serious = streak >= 2 || warningWeight(active, settings, now) >= SERIOUS_WEIGHT || preRemoval;
+    const serious = streak >= settings.talkNeeds.seriousWeeks || warningWeight(active, settings, now) >= SERIOUS_WEIGHT || preRemoval;
     return { discordId: w.staff.discordId, serious, reason: autoReason(w, streak, active.length, preRemoval) };
   });
 
@@ -94,7 +94,7 @@ export async function queueWeek(weekStart: Date, now = new Date()) {
       for (const c of candidates) {
         const cur = await tx.talkNeed.findFirst({ where: { discordId: c.discordId, status: "OPEN" } });
         if (cur) {
-          // מה שהמנהל כתב ידנית נשאר, והסיבה של השבוע נוספת אחריו
+          // סיבה אוטומטית שאף אחד לא ערך מתחלפת. מה שמנהל כתב (בהוספה ידנית או בעריכה) נשאר, והסיבה של השבוע נוספת אחריו
           const reason = (cur.auto ? c.reason : `${cur.reason} · ${c.reason}`).slice(0, TALK_REASON_MAX);
           await tx.talkNeed.update({ where: { id: cur.id }, data: { reason, serious: cur.serious || c.serious, updatedBy: "system" } });
           updated++;
@@ -119,9 +119,15 @@ export async function queueWeek(weekStart: Date, now = new Date()) {
  * נקרא מהבוט כל כמה דקות: אם נסגר שבוע שעוד לא טופל, מוסיף.
  * שבוע שנסגר = השבוע האחרון שיש בו נתוני פעילות, לפני השבוע שרץ עכשיו (מאיפוס לאיפוס, או מיום ראשון).
  * בפעם הראשונה נשמר השבוע שרץ, ושבועות שנסגרו לפניו לא נוספים.
+ * כבוי בהגדרות: לא מוסיפים, ונקודת ההתחלה זזה לשבוע שרץ. כשמפעילים שוב, מתחילים מהאיפוס הבא ולא מהשבועות שעברו בינתיים.
  */
 export async function runClosedWeek(now = new Date()) {
   const current = await currentSitWeek(now);
+  if (!(await getSettings()).talkNeeds.enabled) {
+    const value = current.toISOString();
+    await prisma.setting.upsert({ where: { key: FROM_KEY }, create: { key: FROM_KEY, value }, update: { value } });
+    return null;
+  }
   await prisma.setting.createMany({ data: [{ key: FROM_KEY, value: current.toISOString() }], skipDuplicates: true });
   const from = new Date(String((await prisma.setting.findUniqueOrThrow({ where: { key: FROM_KEY } })).value));
   const closed = await prisma.activityWeek.findFirst({ where: { weekStart: { lt: current, gte: from } }, orderBy: { weekStart: "desc" }, select: { weekStart: true } });
@@ -179,7 +185,8 @@ export async function updateTalkNeed(actor: Actor, id: string, patch: { reason?:
   const changed = Object.keys(data).filter((k) => data[k as keyof typeof data] !== t[k as keyof typeof data]);
   if (!changed.length) return t;
   return prisma.$transaction(async (tx) => {
-    const u = await tx.talkNeed.update({ where: { id }, data: { ...data, updatedBy: actor.id } });
+    // סיבה שמנהל ערך כבר לא "אוטומטית": בשבוע הבא היא נשמרת, והסיבה החדשה נוספת אחריה
+    const u = await tx.talkNeed.update({ where: { id }, data: { ...data, ...(changed.includes("reason") ? { auto: false } : {}), updatedBy: actor.id } });
     await audit(actor, "talkneed.update", t.discordId, { number: t.number, changed }, tx);
     await refreshBoard(tx);
     return u;

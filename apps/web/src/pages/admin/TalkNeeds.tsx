@@ -103,7 +103,7 @@ function Group({ title, items, d, withRank, onDone, onCancel, onEdit }: {
               <div className="title"><Person t={t} />{withRank && t.rankName ? ` · ${t.rankName}` : ""} {t.serious && <Tag tone="danger">חמור</Tag>}</div>
               <div className="meta">{t.reason}</div>
               {t.plan ? <div className="meta">תוכנית: {t.plan}</div> : d.canEdit && <div className="hint">אין עדיין תוכנית לשיחה.</div>}
-              <div className="hint">#{t.number} · {t.auto ? "נוסף אוטומטית" : <>נוסף על ידי <bdi>{d.names[t.createdBy] ?? t.createdBy}</bdi></>} · {day(t.createdAt)}</div>
+              <div className="hint">#{t.number} · {t.weekStart ? "נוסף אוטומטית" : <>נוסף על ידי <bdi>{d.names[t.createdBy] ?? t.createdBy}</bdi></>} · {day(t.createdAt)}</div>
             </div>
             {d.canEdit && (
               <div className="btns">

@@ -213,6 +213,17 @@ describe("the settings", () => {
     const s = await (await get("/admin/config", C.manager)).json() as { settings: { talkBoardChannelId: string } };
     expect(s.settings.talkBoardChannelId).toBe(BOARD);
   });
+
+  it("turning the automatic adding off and on, and the weeks for 'serious' (2 to 12)", async () => {
+    await updateSettings({ permissions: { view: [R.manager, R.viewer], talks: [R.manager], settings: [R.manager] } });
+    for (const seriousWeeks of [0, 1, 13, 2.5]) {
+      expect((await send("PATCH", "/admin/config/settings", C.manager, { talkNeeds: { seriousWeeks } })).status).toBe(400);
+    }
+    expect((await send("PATCH", "/admin/config/settings", C.manager, { talkNeeds: { enabled: false, seriousWeeks: 3 } })).status).toBe(200);
+    const s = await (await get("/admin/config", C.manager)).json() as { settings: { talkNeeds: unknown } };
+    expect(s.settings.talkNeeds).toEqual({ enabled: false, seriousWeeks: 3 });
+    expect((await send("PATCH", "/admin/config/settings", C.viewer, { talkNeeds: { enabled: true } })).status).toBe(403);
+  });
 });
 
 describe("ID lookup", () => {
