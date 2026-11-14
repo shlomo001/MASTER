@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { searchMembers } from "../src/lib/memberSearch";
 
 const members = [
-  { discordId: "123456789012345678", niceName: "דני", rankName: "הלפר" },
-  { discordId: "223456789012345678", niceName: "Danny", rankName: "אדמין" },
-  { discordId: "323456789012345678", niceName: "אורי", rankName: "מודרייטור" },
+  { discordId: "160000000000000001", niceName: "דני", rankName: "הלפר" },
+  { discordId: "160000000000000002", niceName: "Danny", rankName: "אדמין" },
+  { discordId: "160000000000000003", niceName: "אורי", rankName: "מודרייטור" },
 ];
 
 describe("finding a staff member to add", () => {
@@ -18,8 +18,8 @@ describe("finding a staff member to add", () => {
   });
 
   it("a full Discord ID, a mention or a profile link picks the member right away", () => {
-    for (const q of ["323456789012345678", "<@323456789012345678>", "https://discord.com/users/323456789012345678"]) {
-      expect(searchMembers(members, q)).toEqual({ list: [members[2]], pick: "323456789012345678" });
+    for (const q of ["160000000000000003", "<@160000000000000003>", "https://discord.com/users/160000000000000003"]) {
+      expect(searchMembers(members, q)).toEqual({ list: [members[2]], pick: "160000000000000003" });
     }
   });
 
@@ -28,6 +28,6 @@ describe("finding a staff member to add", () => {
   });
 
   it("part of an ID narrows the list", () => {
-    expect(searchMembers(members, "22345").list.map((m) => m.niceName)).toEqual(["Danny"]);
+    expect(searchMembers(members, "0000002").list.map((m) => m.niceName)).toEqual(["Danny"]);
   });
 });
