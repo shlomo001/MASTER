@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ng/db";
-import { addStaff, createSession, seedContent, seedRanks, syncMgmtMembers, updateSettings, type Actor } from "@ng/core";
+import { addStaff, addTalkNeed, createSession, seedContent, seedRanks, syncMgmtMembers, updateSettings, type Actor } from "@ng/core";
 import { createApp } from "../src/app.js";
 import type { DiscordApi } from "../src/discord.js";
 
 /**
- * מה צוות רגיל לא אמור לראות או לשנות: בונה הרשימות, ההדרכות, עריכת הפקודות וההדרכות, צפיות בסיטים ושאר אזור הניהול.
+ * מה צוות רגיל לא אמור לראות או לשנות: בונה הרשימות, ההדרכות, עריכת הפקודות וההדרכות, צפיות בסיטים,
+ * "צריכים שיחה", בדיקת ID, "מה מחכה לך" ושאר אזור הניהול.
  * כל דרגה בצוות (בלי תפקיד מנהל בדיסקורד) נבדקת מול כל נתיב, וגם שאחרי כל הניסיונות שום דבר במסד לא השתנה.
  */
 const ORIGIN = "https://ng-staff-manager.netlify.app";
@@ -36,16 +37,16 @@ process.env.MANAGER_ROLE_ID = R.manager;
 const sys: Actor = { id: "system", source: "SYSTEM" };
 const as = async (who: string) => `ng_session=${await createSession({ discordId: who, name: "x", avatar: null })}`;
 const get = (path: string, cookie?: string) => app.request(`/api${path}`, { headers: cookie ? { cookie } : {} });
-const post = (path: string, cookie: string | undefined, b: unknown = {}) => app.request(`/api${path}`, {
-  method: "POST", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(b),
+const post = (path: string, cookie: string | undefined, b: unknown = {}, method = "POST") => app.request(`/api${path}`, {
+  method, headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(b),
 });
 
 const newCmd = { section: "game", rankKey: "helper", group: "כללי", cmd: "/new {id}", alt: null, description: "חדשה", note: null, limits: null, options: null };
 const LEVEL: Record<string, number> = { helper: 1, moderator: 2, admin: 3, senior_admin: 4 };
-let cmdId = "", chapterId = "";
+let cmdId = "", chapterId = "", talkId = "";
 
 /** כל נתיבי העריכה של הפקודות וההדרכות, עם גוף תקין, כדי שהחסימה תהיה בגלל ההרשאה ולא בגלל קלט */
-const editRoutes = (): [string, unknown][] => [
+const editRoutes = (): [path: string, body: unknown, method?: string][] => [
   ["/admin/content/commands", newCmd],
   [`/admin/content/commands/${cmdId}`, { ...newCmd, description: "שונתה" }],
   [`/admin/content/commands/${cmdId}/hide`, {}],
@@ -59,23 +60,30 @@ const editRoutes = (): [string, unknown][] => [
   [`/admin/content/chapters/${chapterId}/restore`, {}],
   [`/admin/content/chapters/${chapterId}/move`, { dir: 1 }],
   ["/admin/sits/whatever/hide", {}],
+  ["/admin/talk-needs", { discordId: U.mod, reason: "x" }],
+  [`/admin/talk-needs/${talkId}`, { plan: "x" }, "PATCH"],
+  [`/admin/talk-needs/${talkId}/done`, { outcome: "x" }],
+  [`/admin/talk-needs/${talkId}/cancel`, { why: "x" }],
+  ["/admin/talk-needs/board", {}],
 ];
 const adminReads = [
   "/admin/lists", "/admin/lists?period=last", "/admin/lists?period=rank", "/admin/content/hidden", "/admin/sits",
   "/admin/staff", `/admin/staff/${U.helper}`, "/admin/warnings", "/admin/activity", "/admin/promo", "/admin/log",
+  "/admin/talk-needs", `/admin/lookup/${U.helper}`, "/admin/waiting",
 ];
 
 async function snapshot() {
-  const [commands, params, guides, chapters, audit] = await Promise.all([
+  const [commands, params, guides, chapters, audit, talkNeeds, boards] = await Promise.all([
     prisma.gameCommand.findMany({ orderBy: { id: "asc" } }), prisma.commandParam.findMany({ orderBy: { name: "asc" } }),
     prisma.trainingGuide.findMany({ orderBy: { rankKey: "asc" } }), prisma.trainingChapter.findMany({ orderBy: { id: "asc" } }),
     prisma.auditLog.count({ where: { action: { startsWith: "content." } } }),
+    prisma.talkNeed.findMany({ orderBy: { id: "asc" } }), prisma.pendingAction.count({ where: { kind: "talk_board" } }),
   ]);
-  return JSON.stringify({ commands, params, guides, chapters, audit });
+  return JSON.stringify({ commands, params, guides, chapters, audit, talkNeeds, boards });
 }
 
 beforeAll(async () => {
-  for (const t of ["gameCommand", "commandParam", "trainingChapter", "trainingGuide", "sitWatch", "pendingAction", "webSession", "auditLog", "notificationLog", "mgmtMember", "staffMember", "setting"] as const) {
+  for (const t of ["gameCommand", "commandParam", "trainingChapter", "trainingGuide", "sitWatch", "talkNeed", "pendingAction", "webSession", "auditLog", "notificationLog", "mgmtMember", "staffMember", "setting"] as const) {
     await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
   }
   await seedRanks();
@@ -92,6 +100,9 @@ beforeAll(async () => {
   chapterId = (await prisma.trainingChapter.findFirstOrThrow({ where: { rankKey: "helper" } })).id;
   // פקודה אחת של הלפר מוסתרת: אף אחד מהצוות לא אמור לראות אותה
   await prisma.gameCommand.update({ where: { id: cmdId }, data: { hiddenAt: new Date(), hiddenBy: U.manager } });
+  // מישהו שממתין לשיחה, עם סיבה שאף אחד מהצוות לא אמור לראות
+  talkId = (await addTalkNeed(sys, { discordId: U.helper, reason: "סיבה פנימית של ההנהלה" })).id;
+  await updateSettings({ talkBoardChannelId: "900000000000000150" });
 });
 afterAll(async () => { await prisma.$disconnect(); });
 
@@ -113,6 +124,12 @@ describe.each(STAFF)("a %s on the staff (no manager role in Discord)", (_label, 
     expect(d.canEdit).toBe(false);
   });
 
+  it("their own page never shows that they're waiting for a talk, or why", async () => {
+    const raw = await (await get("/me/profile", await as(who))).text();
+    expect(raw).not.toContain("סיבה פנימית של ההנהלה");
+    expect(raw).not.toMatch(/talkNeed/i);
+  });
+
   it("can't open the trainings, the list builder, the hidden items, the sits or any other management page", async () => {
     const cookie = await as(who);
     expect((await get("/me/trainings", cookie)).status).toBe(403);
@@ -122,7 +139,7 @@ describe.each(STAFF)("a %s on the staff (no manager role in Discord)", (_label, 
   it("can't change any command, field, guide or chapter, and nothing changed in the database", async () => {
     const cookie = await as(who);
     const before = await snapshot();
-    for (const [path, b] of editRoutes()) expect([path, (await post(path, cookie, b)).status]).toEqual([path, 403]);
+    for (const [path, b, method] of editRoutes()) expect([path, (await post(path, cookie, b, method)).status]).toEqual([path, 403]);
     expect(await snapshot()).toBe(before);
   });
 });
@@ -139,14 +156,14 @@ describe("others who shouldn't get in", () => {
     const cookie = await as(U.stranger);
     for (const path of ["/me/commands", "/me/trainings", ...adminReads]) expect([path, (await get(path, cookie)).status]).toEqual([path, 403]);
     const before = await snapshot();
-    for (const [path, b] of editRoutes()) expect([path, (await post(path, cookie, b)).status]).toEqual([path, 403]);
+    for (const [path, b, method] of editRoutes()) expect([path, (await post(path, cookie, b, method)).status]).toEqual([path, 403]);
     expect(await snapshot()).toBe(before);
   });
 
   it("not signed in: nothing at all", async () => {
     for (const path of ["/me/commands", "/me/trainings", ...adminReads]) expect([path, (await get(path)).status]).toEqual([path, 401]);
     const before = await snapshot();
-    for (const [path, b] of editRoutes()) expect([path, (await post(path, undefined, b)).status]).toEqual([path, 401]);
+    for (const [path, b, method] of editRoutes()) expect([path, (await post(path, undefined, b, method)).status]).toEqual([path, 401]);
     expect(await snapshot()).toBe(before);
   });
 
@@ -154,7 +171,7 @@ describe("others who shouldn't get in", () => {
     const cookie = await as(U.mgmt);
     expect((await get("/me/trainings", cookie)).status).toBe(200);
     const before = await snapshot();
-    for (const [path, b] of editRoutes()) expect([path, (await post(path, cookie, b)).status]).toEqual([path, 403]);
+    for (const [path, b, method] of editRoutes()) expect([path, (await post(path, cookie, b, method)).status]).toEqual([path, 403]);
     expect(await snapshot()).toBe(before);
   });
 });
@@ -167,5 +184,8 @@ describe("control: the same requests work for a manager", () => {
     expect((await get("/admin/content/hidden", cookie)).status).toBe(200);
     expect((await post(`/admin/content/commands/${cmdId}/restore`, cookie)).status).toBe(200);
     expect((await post(`/admin/content/chapters/${chapterId}/move`, cookie, { dir: 1 })).status).toBe(200);
+    for (const path of ["/admin/talk-needs", `/admin/lookup/${U.helper}`, "/admin/waiting"]) expect([path, (await get(path, cookie)).status]).toEqual([path, 200]);
+    expect((await post(`/admin/talk-needs/${talkId}`, cookie, { plan: "לדבר" }, "PATCH")).status).toBe(200);
+    expect((await post("/admin/talk-needs/board", cookie)).status).toBe(200);
   });
 });

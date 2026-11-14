@@ -12,6 +12,7 @@ import { postLeaveRequest, refreshRequestMessage } from "./leaveRequests.js";
 import { expelMember } from "./removal.js";
 import { reconcileRank } from "./reconcile.js";
 import { syncMgmt } from "./mgmt.js";
+import { refreshTalkBoard } from "./talkBoard.js";
 
 /** תור הפעולות שהאתר רושם (packages/core/src/queue.ts), והבוט מבצע בדיסקורד. */
 
@@ -94,6 +95,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     refresh_leave_request: async (p) => {
       const req = await loadRequest(str(p, "requestId"));
       if (req) await refreshRequestMessage(client, req);
+    },
+    talk_board: async (p) => {
+      await refreshTalkBoard(client, gw, { repost: p.repost === true });
     },
     import_message: async (p) => {
       const ch = await client.channels.fetch(str(p, "channelId")).catch(() => null);

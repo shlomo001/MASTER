@@ -3,6 +3,10 @@ import type { Settings } from "./settings.js";
 
 export type ActiveWarning = Pick<Warning, "type" | "active" | "expiresAt">;
 
+/** אזהרה פעילה: לא הוסרה, ועוד לא פגה (נכון לרגע now). */
+export const isActiveWarning = (w: Pick<Warning, "active" | "expiresAt">, now = new Date()) =>
+  w.active && (!w.expiresAt || w.expiresAt > now);
+
 /** סכום משקלי האזהרות הפעילות (נכון לרגע now). */
 export function warningWeight(
   warnings: ActiveWarning[],
@@ -10,7 +14,7 @@ export function warningWeight(
   now = new Date(),
 ): number {
   return warnings
-    .filter((w) => w.active && (!w.expiresAt || w.expiresAt > now))
+    .filter((w) => isActiveWarning(w, now))
     .reduce((sum, w) => sum + settings.warnWeight[w.type as WarningType], 0);
 }
 

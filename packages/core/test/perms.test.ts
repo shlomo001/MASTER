@@ -40,6 +40,15 @@ describe("permission matrix", () => {
     expect(permsFor([MGR], false, m, MGR).has("rankhold.lock")).toBe(false);
   });
 
+  it('"needs a talk": until set, everyone who sees the management area; can be narrowed on its own', () => {
+    expect(permsFor([MGR], false, {}, MGR).has("talks")).toBe(true);
+    expect(permsFor([SUP], false, { view: [SUP] }, MGR).has("talks")).toBe(true);
+    expect(permsFor([MGR], false, { view: [SUP] }, MGR).has("talks")).toBe(false);
+    const m = { view: [SUP, MGR], talks: [SUP] };
+    expect(permsFor([MGR], false, m, MGR).has("talks")).toBe(false);
+    expect(permsFor([SUP], false, m, MGR).has("talks")).toBe(true);
+  });
+
   it("not in the server: nothing", () => {
     expect(permsFor(null, false, {}, MGR).size).toBe(0);
   });
