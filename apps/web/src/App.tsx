@@ -71,10 +71,10 @@ function LogoutButton() {
   const qc = useQueryClient();
   const out = async (path: string) => { await post(path); qc.clear(); location.href = "/"; };
   return (
-    <>
+    <div className="logout">
       <button className="btn small" onClick={() => void out("/auth/logout")}>יציאה</button>
       <button className="linklike hint" onClick={() => void out("/auth/logout-all")}>ניתוק מכל המכשירים</button>
-    </>
+    </div>
   );
 }
 
@@ -142,7 +142,7 @@ function Shell({ me }: { me: Me }) {
           </nav>
           <div className="me-chip">
             {me.user.avatar ? <img src={me.user.avatar} alt="" /> : <span className="avatar" />}
-            <div className="who">{me.user.name}<small>{me.owner ? "בעלים" : manager ? "הנהלה" : "חבר צוות"}</small></div>
+            <div className="who"><span className="who-name" dir="auto" title={me.user.name}>{me.user.name}</span><small>{me.owner ? "בעלים" : manager ? "הנהלה" : "חבר צוות"}</small></div>
             <LogoutButton />
           </div>
         </aside>
