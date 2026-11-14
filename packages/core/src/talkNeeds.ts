@@ -6,6 +6,7 @@ import { enqueue } from "./queue.js";
 import { isActiveWarning, warningWeight } from "./score.js";
 import { getSettings } from "./settings.js";
 import { currentSitWeek } from "./sits.js";
+import { addTalk } from "./talks.js";
 import { NgError, type Actor } from "./types.js";
 
 /**
@@ -185,9 +186,21 @@ export async function updateTalkNeed(actor: Actor, id: string, patch: { reason?:
   });
 }
 
-/** השיחה התקיימה: מה יצא ממנה (חובה). פעם אחת בלבד, גם כששניים מסמנים בו זמנית */
-export async function completeTalkNeed(actor: Actor, id: string, outcome: string, via: TalkVia) {
+/** עד כמה אנשים מההנהלה נכחו (כמו ב-/talk add) */
+export const TALK_ATTENDEES_MAX = 30;
+/** נושא ההתפקדות: הסיבה, עד האורך של /talk add */
+const SUBJECT_MAX = 300;
+
+/**
+ * השיחה התקיימה: מה יצא ממנה (חובה). פעם אחת בלבד, גם כששניים מסמנים בו זמנית.
+ * נרשמת גם התפקדות שיחה, כמו /talk add (עמוד ההתפקדויות והשרת השני): הנושא הוא הסיבה, וההערות הן מה שיצא.
+ * attendees: מי מההנהלה נכח. ריק = רק מי שסימן.
+ */
+export async function completeTalkNeed(actor: Actor, id: string, outcome: string, via: TalkVia, attendees: string[] = []) {
   const text = required(outcome, TALK_OUTCOME_MAX, "מה יצא מהשיחה");
+  const present = [...new Set(attendees.length ? attendees : [actor.id])];
+  if (present.length > TALK_ATTENDEES_MAX) throw new NgError(`אפשר לציין עד ${TALK_ATTENDEES_MAX} אנשים שנכחו`);
+  if (present.some((p) => !/^\d{17,20}$/.test(p))) throw new NgError("מי שנכח: צריך תיוגים או מזהים של דיסקורד");
   const t = await requireOpen(id);
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.talkNeed.updateMany({
@@ -195,9 +208,10 @@ export async function completeTalkNeed(actor: Actor, id: string, outcome: string
       data: { status: "DONE", outcome: text, doneBy: actor.id, doneAt: new Date(), doneVia: via, updatedBy: actor.id },
     });
     if (!count) throw new NgError(`כבר סומן שהשיחה התקיימה (#${t.number})`, "CONFLICT");
-    await audit(actor, "talkneed.done", t.discordId, { number: t.number, via }, tx);
+    const talk = await addTalk(actor, { discordId: t.discordId, subject: t.reason.slice(0, SUBJECT_MAX), attendees: present, notes: text }, tx);
+    await audit(actor, "talkneed.done", t.discordId, { number: t.number, via, talk: talk.number }, tx);
     await refreshBoard(tx);
-    return tx.talkNeed.findUniqueOrThrow({ where: { id } });
+    return { ...(await tx.talkNeed.findUniqueOrThrow({ where: { id } })), talkNumber: talk.number };
   });
 }
 

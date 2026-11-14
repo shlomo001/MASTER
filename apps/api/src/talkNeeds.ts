@@ -1,7 +1,8 @@
 import type { Hono } from "hono";
 import { z } from "zod";
+import { prisma } from "@ng/db";
 import {
-  addTalkNeed, cancelTalkNeed, completeTalkNeed, getSettings, getTalkBoardRef, lookupMember, repostTalkBoard, talkNeedList,
+  addTalkNeed, cancelTalkNeed, NgError, parseUserIds, TALK_ATTENDEES_MAX, completeTalkNeed, getSettings, getTalkBoardRef, lookupMember, repostTalkBoard, talkNeedList,
   TALK_CANCEL_MAX, TALK_OUTCOME_MAX, TALK_PLAN_MAX, TALK_REASON_MAX, updateTalkNeed, waitingSummary,
 } from "@ng/core";
 import { displayNames } from "./admin.js";
@@ -14,10 +15,18 @@ import { body, discordId, text, type Env } from "./http.js";
  */
 export function registerTalkNeeds(app: Hono<Env>, deps: Deps) {
   app.get("/admin/talk-needs", async (c) => {
-    const [list, { talkBoardChannelId }, board] = await Promise.all([talkNeedList(), getSettings(), getTalkBoardRef()]);
+    const canEdit = c.get("perms").has("talks");
+    const [list, { talkBoardChannelId }, board, members] = await Promise.all([
+      talkNeedList(), getSettings(), getTalkBoardRef(),
+      // לבחירה בהוספה ידנית: מי שיש לו רק "צריכים שיחה" לא רואה את רשימת הצוות של אזור ההנהלה
+      canEdit ? prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, include: { rank: true }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }] }) : null,
+    ]);
     // מי סימן ומי הוסיף (system = אוטומטי, בלי שם)
     const names = await displayNames(deps, [...list.open, ...list.done].flatMap((t) => [t.createdBy, t.doneBy ?? ""]));
-    return c.json({ ...list, canEdit: c.get("perms").has("talks"), channelSet: !!talkBoardChannelId, board, names: Object.fromEntries(names) });
+    return c.json({
+      ...list, canEdit, channelSet: !!talkBoardChannelId, board, names: Object.fromEntries(names),
+      ...(members ? { members: members.map((m) => ({ discordId: m.discordId, niceName: m.niceName, rankName: m.rank.displayName })) } : {}),
+    });
   });
 
   app.post("/admin/talk-needs", async (c) => {
@@ -34,9 +43,15 @@ export function registerTalkNeeds(app: Hono<Env>, deps: Deps) {
     return c.json(await updateTalkNeed(c.get("actor"), c.req.param("id"), b));
   });
 
+  // נרשמת גם התפקדות שיחה. מי שנכח: תיוגים או מזהים, וכל אחד חייב להיות משתמש בדיסקורד. ריק = מי שסימן
   app.post("/admin/talk-needs/:id/done", async (c) => {
-    const b = await body(c, z.object({ outcome: text(TALK_OUTCOME_MAX) }).strict());
-    return c.json(await completeTalkNeed(c.get("actor"), c.req.param("id"), b.outcome, "web"));
+    const b = await body(c, z.object({ outcome: text(TALK_OUTCOME_MAX), attendees: z.string().max(2000).optional() }).strict());
+    const present = parseUserIds(b.attendees ?? "");
+    if (present.length > TALK_ATTENDEES_MAX) throw new NgError(`אפשר לציין עד ${TALK_ATTENDEES_MAX} אנשים שנכחו`);
+    for (const id of present) {
+      if (!(await deps.discord.user(id).catch(() => null))) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${id}`);
+    }
+    return c.json(await completeTalkNeed(c.get("actor"), c.req.param("id"), b.outcome, "web", present));
   });
 
   app.post("/admin/talk-needs/:id/cancel", async (c) => {

@@ -3,7 +3,7 @@ import {
   type Client, type GuildTextBasedChannel, type MessageCreateOptions, type ModalSubmitInteraction, type StringSelectMenuInteraction,
 } from "discord.js";
 import {
-  completeTalkNeed, getSettings, getTalkBoardRef, NgError, openTalkNeed, saveTalkBoardRef, talkNeedList, TALK_OUTCOME_MAX,
+  completeTalkNeed, getSettings, getTalkBoardRef, NgError, openTalkNeed, parseUserIds, saveTalkBoardRef, talkNeedList, TALK_ATTENDEES_MAX, TALK_OUTCOME_MAX,
   type Actor, type DiscordGateway, type TalkNeedList, type TalkNeedView,
 } from "@ng/core";
 import { prisma } from "@ng/db";
@@ -145,23 +145,38 @@ export async function handleTalkPick(i: StringSelectMenuInteraction) {
   if (!t) return i.reply({ ...card("⚠️ השיחה הזו כבר סומנה או בוטלה."), ...ephemeral });
   const m = await prisma.staffMember.findUnique({ where: { discordId: t.discordId }, select: { niceName: true } });
   return i.showModal(new ModalBuilder().setCustomId(`${TALK_DONE}${t.id}`).setTitle(cut(`שיחה עם ${m?.niceName ?? t.discordId}`, 45))
-    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-      new TextInputBuilder().setCustomId("outcome").setLabel("מה יצא מהשיחה").setStyle(TextInputStyle.Paragraph)
-        .setRequired(true).setMaxLength(TALK_OUTCOME_MAX).setPlaceholder("מה סוכם, ומה הוא אמר"))));
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId("outcome").setLabel("מה יצא מהשיחה").setStyle(TextInputStyle.Paragraph)
+          .setRequired(true).setMaxLength(TALK_OUTCOME_MAX).setPlaceholder("מה סוכם, ומה הוא אמר")),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId("attendees").setLabel("מי מההנהלה נכח (ריק = רק אתה)").setStyle(TextInputStyle.Short)
+          .setRequired(false).setMaxLength(1000).setPlaceholder("תיוגים או מזהים, מופרדים ברווח")),
+    ));
 }
 
-/** החלון: השיחה מסומנת, וההודעה מתעדכנת (דרך התור) */
+/**
+ * החלון: השיחה מסומנת, נרשמת התפקדות שיחה (כמו /talk add), וההודעה מתעדכנת (דרך התור).
+ * מי שנכח: תיוגים או מזהים של משתמשים שקיימים בדיסקורד. ריק = רק מי שסימן.
+ */
 export async function handleTalkDoneModal(i: ModalSubmitInteraction) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   if (!(await can(await mainMember(i), "talks"))) return i.editReply(card("⛔ אין לך הרשאה לסמן שיחות."));
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   const outcome = i.fields.getTextInputValue("outcome");
+  const attendeesText = i.fields.getTextInputValue("attendees") ?? "";
   try {
-    const t = await completeTalkNeed(actor, i.customId.slice(TALK_DONE.length), outcome, "discord");
-    return i.editReply(card(`✅ סומן: התקיימה שיחה עם <@${t.discordId}>.`));
+    const present = parseUserIds(attendeesText);
+    if (present.length > TALK_ATTENDEES_MAX) throw new NgError(`אפשר לציין עד ${TALK_ATTENDEES_MAX} אנשים שנכחו`);
+    for (const id of present) {
+      if (!(await i.client.users.fetch(id).catch(() => null))) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${id}`);
+    }
+    const t = await completeTalkNeed(actor, i.customId.slice(TALK_DONE.length), outcome, "discord", present);
+    return i.editReply(card(`✅ סומן: התקיימה שיחה עם <@${t.discordId}>, ונרשמה התפקדות שיחה #${t.talkNumber}.`));
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`סימון שיחה · <@${i.user.id}>`, e);
     // מה שהקליד חוזר אליו, כדי שיוכל להעתיק ולנסות שוב
-    return i.editReply(card(`❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}\n\nמה שכתבת:\n${outcome}`.slice(0, 4000)));
+    const typed = `\n\nמה שכתבת:\n${outcome}${attendeesText ? `\nמי שנכח: ${attendeesText}` : ""}`;
+    return i.editReply(card(`❌ ${e instanceof NgError ? e.message : "שגיאה פנימית"}${typed}`.slice(0, 4000)));
   }
 }

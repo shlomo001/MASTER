@@ -166,7 +166,10 @@ export function describeAudit(
     case "talkneed.auto": title = `🗣️ "צריכים שיחה": נוספו מי שלא עברו מינימום`;
       fields.push({ name: "נוספו", value: String(p.added ?? 0), inline: true }, { name: "עודכנו", value: String(p.updated ?? 0), inline: true }); break;
     case "talkneed.update": title = `✏️ "צריכים שיחה" ${num} עודכן`; break;
-    case "talkneed.done": title = `✅ התקיימה שיחה ${num}`; fields.push({ name: "סומן", value: p.via === "discord" ? "בדיסקורד" : "באתר", inline: true }); break;
+    case "talkneed.done": title = `✅ התקיימה שיחה ${num}`;
+      fields.push({ name: "סומן", value: p.via === "discord" ? "בדיסקורד" : "באתר", inline: true });
+      if (p.talk) fields.push({ name: "התפקדות שיחה", value: `#${p.talk}`, inline: true });
+      break;
     case "talkneed.cancel": title = `🚫 "צריכים שיחה" ${num} בוטל`; break;
     case "talkneed.board": title = `🗣️ הודעת "צריכים שיחה" פורסמה מחדש`; break;
     default: {

@@ -26,6 +26,7 @@ const during = (w: Date) => new Date(+w + 3 * DAY);
 
 async function reset() {
   await prisma.talkNeed.deleteMany();
+  await prisma.staffTalk.deleteMany();
   await prisma.activityWeek.deleteMany();
   await prisma.warning.deleteMany();
   await prisma.pendingAction.deleteMany();
@@ -257,6 +258,37 @@ describe("by hand: add, plan, talk, cancel. Nothing is deleted", () => {
       expect(routeMirror(r, {})).toBeNull();
       expect(describeAudit(r, null, {}).title).toMatch(/שיחה/);
     }
+  });
+});
+
+describe("a talk that took place is also recorded as a talk roll call", () => {
+  it("subject = the reason, present = whoever marked it, notes = what came out of it; sent to the second server like /talk add", async () => {
+    const t = await addTalkNeed(mgr, { discordId: U.helper, reason: "לא עבר מינימום: 12/30 טיקטים" });
+    const res = await completeTalkNeed(mgr, t.id, "הבטיח לשפר", "web");
+    const talks = await prisma.staffTalk.findMany();
+    expect(talks).toMatchObject([{ discordId: U.helper, subject: "לא עבר מינימום: 12/30 טיקטים", attendees: [mgr.id], notes: "הבטיח לשפר", by: mgr.id }]);
+    expect(res.talkNumber).toBe(talks[0]!.number);
+    const row = await prisma.auditLog.findFirstOrThrow({ where: { action: "talk.add" } });
+    expect(routeMirror(row, {})).toBe("talks");
+  });
+
+  it("whoever was there from management, when given", async () => {
+    const t = await addTalkNeed(mgr, { discordId: U.helper, reason: "x" });
+    await completeTalkNeed(mgr, t.id, "y", "discord", [U.admin, mgr.id, U.admin]);
+    expect((await prisma.staffTalk.findFirstOrThrow()).attendees).toEqual([U.admin, mgr.id]);
+    const t2 = await addTalkNeed(mgr, { discordId: U.helper2, reason: "x" });
+    await expect(completeTalkNeed(mgr, t2.id, "y", "web", Array.from({ length: 31 }, (_, k) => `2100000000000001${String(k).padStart(2, "0")}`))).rejects.toThrow();
+  });
+
+  it("one roll call per talk: marking twice, cancelling, or failing records nothing more", async () => {
+    const t = await addTalkNeed(mgr, { discordId: U.helper, reason: "x" });
+    await completeTalkNeed(mgr, t.id, "y", "web");
+    await expect(completeTalkNeed(mgr, t.id, "שוב", "web")).rejects.toMatchObject({ code: "CONFLICT" });
+    const c = await addTalkNeed(mgr, { discordId: U.helper2, reason: "בטעות" });
+    await cancelTalkNeed(mgr, c.id, "נוסף בטעות");
+    const e = await addTalkNeed(mgr, { discordId: U.mod, reason: "x" });
+    await expect(completeTalkNeed(mgr, e.id, "  ", "web")).rejects.toThrow();
+    expect(await prisma.staffTalk.count()).toBe(1);
   });
 });
 

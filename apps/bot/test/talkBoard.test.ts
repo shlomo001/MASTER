@@ -67,6 +67,7 @@ const member = (manager: boolean) => ({ id: "x", roles: { cache: new Map(manager
 
 beforeEach(async () => {
   await prisma.talkNeed.deleteMany();
+  await prisma.staffTalk.deleteMany();
   await prisma.pendingAction.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.staffMember.deleteMany();
@@ -90,10 +91,12 @@ function pick(manager: boolean, value: string, messageId = "board1") {
     reply: vi.fn(async () => undefined), showModal: vi.fn(async (_m: unknown) => undefined),
   };
 }
-function done(manager: boolean, id: string, outcome: string) {
+const known = new Set([U.mgr, U.admin, U.nobody]);
+function done(manager: boolean, id: string, outcome: string, attendees = "") {
   return {
     user: { id: manager ? U.mgr : U.nobody }, guildId: MAIN, member: member(manager), customId: `${TALK_DONE}${id}`,
-    fields: { getTextInputValue: () => outcome },
+    client: { users: { fetch: vi.fn(async (u: string) => { if (!known.has(u)) throw new Error("Unknown User"); return { id: u }; }) } },
+    fields: { getTextInputValue: (k: string) => (k === "outcome" ? outcome : attendees) },
     deferReply: vi.fn(async () => undefined), editReply: vi.fn(async (_m: unknown) => undefined),
   };
 }
@@ -137,6 +140,27 @@ describe("marking a talk from the menu", () => {
     expect(await prisma.talkNeed.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ status: "DONE", outcome: "הבטיח לשפר", doneBy: U.mgr, doneVia: "discord" });
     expect(await prisma.pendingAction.count({ where: { kind: "talk_board" } })).toBe(1);
     expect(text(i)).toContain("סומן: התקיימה שיחה");
+  });
+
+  it("the window has who was there from management, and records a talk roll call", async () => {
+    const t = await addTalkNeed(sys, { discordId: U.helper, reason: "לא עבר מינימום" });
+    const pickI = pick(true, t.id);
+    await saveTalkBoardRef({ channelId: CH, messageId: "board1", postedAt: "" });
+    await handleTalkPick(pickI as never);
+    const modal = (pickI.showModal.mock.calls[0]![0] as { toJSON(): { components: { components: { custom_id: string; required: boolean }[] }[] } }).toJSON();
+    expect(modal.components.map((r) => [r.components[0]!.custom_id, r.components[0]!.required])).toEqual([["outcome", true], ["attendees", false]]);
+    await handleTalkDoneModal(done(true, t.id, "הבטיח לשפר", `<@${U.admin}>`) as never);
+    expect(await prisma.staffTalk.findFirstOrThrow({ where: { discordId: U.helper } })).toMatchObject({ subject: "לא עבר מינימום", attendees: [U.admin], notes: "הבטיח לשפר", by: U.mgr });
+  });
+
+  it("empty = only whoever marked it. Someone Discord doesn't know: nothing is marked, and what was written comes back", async () => {
+    const t = await addTalkNeed(sys, { discordId: U.helper, reason: "x" });
+    const bad = done(true, t.id, "דיברנו", "310000000000000777");
+    await handleTalkDoneModal(bad as never);
+    expect((await prisma.talkNeed.findUniqueOrThrow({ where: { id: t.id } })).status).toBe("OPEN");
+    expect(text(bad)).toContain("דיברנו");
+    await handleTalkDoneModal(done(true, t.id, "דיברנו") as never);
+    expect((await prisma.staffTalk.findFirstOrThrow({ where: { discordId: U.helper } })).attendees).toEqual([U.mgr]);
   });
 
   it("without permission the window marks nothing", async () => {

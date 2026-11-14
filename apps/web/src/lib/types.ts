@@ -114,6 +114,8 @@ export interface TalkNeedsData {
   board: { channelId: string; messageId: string; postedAt: string } | null;
   /** שמות של מי שסימן והוסיף */
   names: Record<string, string>;
+  /** חברי הצוות לבחירה בהוספה ידנית (רק למי שיכול להוסיף) */
+  members?: { discordId: string; niceName: string; rankName: string }[];
 }
 
 /** בדיקת ID (packages/core/src/lookup.ts) */

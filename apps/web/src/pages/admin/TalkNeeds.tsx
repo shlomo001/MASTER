@@ -4,13 +4,14 @@ import { Link } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { day, moment } from "../../lib/format";
 import type { TalkNeed, TalkNeedsData } from "../../lib/types";
-import { Card, ConfirmDialog, Empty, errText, MemberSelect, PageHead, Tag, useAction } from "../../ui";
+import { Card, ConfirmDialog, Empty, errText, PageHead, Tag, useAction, useCan } from "../../ui";
 
 /**
  * "צריכים שיחה": מי שההנהלה צריכה לדבר איתו. אחרי כל איפוס נוספים לבד מי שלא עברו מינימום.
  * החמורים למעלה, אחריהם לפי דרגה, ובסוף מי שעבר שיחה השבוע. כל שינוי מעדכן גם את ההודעה בדיסקורד.
  */
 export function TalkNeedsPage() {
+  const can = useCan();
   const q = useQuery({ queryKey: ["talk-needs"], queryFn: () => api<TalkNeedsData>("/admin/talk-needs") });
   const act = useAction();
   const [done, setDone] = useState<TalkNeed | null>(null);
@@ -32,7 +33,7 @@ export function TalkNeedsPage() {
       {!d ? <Card desc={q.isLoading ? "טוען..." : errText(q.error)} /> : (
         <>
           {d.canEdit && !d.channelSet && (
-            <Card tone="neutral" desc={<>עוד לא נבחר ערוץ להודעה בדיסקורד, ולכן הרשימה מופיעה רק כאן. בוחרים ערוץ ב<Link to="/admin/settings">הגדרות</Link>.</>} />
+            <Card tone="neutral" desc={<>עוד לא נבחר ערוץ להודעה בדיסקורד, ולכן הרשימה מופיעה רק כאן. בוחרים ערוץ {can("settings") ? <Link to="/admin/settings">בעמוד ההגדרות</Link> : "בעמוד ההגדרות"}.</>} />
           )}
           <div className="grid-2">
             <Card tone={serious.length ? "danger" : d.open.length ? "warning" : "success"} title={`🗣️ ממתינים לשיחה (${d.open.length})`}>
@@ -46,7 +47,7 @@ export function TalkNeedsPage() {
               )}
             </Card>
             <div className="stack">
-              {d.canEdit && <AddCard />}
+              {d.canEdit && <AddCard members={d.members ?? []} />}
               <Card tone="success" title={`✅ עברו שיחה השבוע (${d.done.length})`} desc={`מאז ${day(d.since)}. כל השיחות של אדם מופיעות בעמוד שלו.`}>
                 {d.done.length ? (
                   <ul className="rows">
@@ -66,11 +67,7 @@ export function TalkNeedsPage() {
           </div>
         </>
       )}
-      <ConfirmDialog open={!!done} tone="success" title={`הייתה שיחה עם ${done?.niceName ?? ""}`} confirm="סימון שהתקיימה"
-        body={<p>הרשומה נשמרת עם מה שיצא מהשיחה, ועוברת ל"עברו שיחה השבוע".</p>}
-        reasonLabel="מה יצא מהשיחה" reasonRequired reasonMax={1000}
-        onClose={() => setDone(null)}
-        onConfirm={(outcome) => act(() => post(`/admin/talk-needs/${done!.id}/done`, { outcome }), "סומן שהשיחה התקיימה.")} />
+      <DoneDialog t={done} onClose={() => setDone(null)} />
       <ConfirmDialog open={!!cancel} tone="danger" title={`ביטול: ${cancel?.niceName ?? ""}`} confirm="ביטול הרשומה"
         body={<p>לרשומה שנוספה בטעות. היא יורדת מהרשימה, ונשמרת במערכת עם הסיבה.</p>}
         reasonLabel="למה מבטלים" reasonRequired reasonMax={300}
@@ -85,7 +82,12 @@ export function TalkNeedsPage() {
   );
 }
 
-const Person = ({ t }: { t: TalkNeed }) => <Link to={`/admin/staff/${t.discordId}`}><bdi>{t.niceName ?? t.discordId}</bdi></Link>;
+/** קישור לעמוד חבר הצוות, רק למי שרואה את אזור ההנהלה (לאחראי צוות: רק השם) */
+function Person({ t }: { t: TalkNeed }) {
+  const can = useCan();
+  const name = <bdi>{t.niceName ?? t.discordId}</bdi>;
+  return can("view") ? <Link to={`/admin/staff/${t.discordId}`}>{name}</Link> : name;
+}
 
 function Group({ title, items, d, withRank, onDone, onCancel, onEdit }: {
   title: string; items: TalkNeed[]; d: TalkNeedsData; withRank?: boolean;
@@ -117,8 +119,47 @@ function Group({ title, items, d, withRank, onDone, onCancel, onEdit }: {
   );
 }
 
-/** הוספה ידנית: חבר צוות, סיבה, ואם רוצים גם תוכנית ו"חמור" */
-function AddCard() {
+/**
+ * השיחה התקיימה: מה יצא ממנה, ומי מההנהלה נכח. נרשמת גם התפקדות שיחה (כמו /talk add),
+ * שמופיעה בעמוד ההתפקדויות ונשלחת לשרת השני.
+ */
+function DoneDialog({ t, onClose }: { t: TalkNeed | null; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const act = useAction();
+  const [outcome, setOutcome] = useState("");
+  const [attendees, setAttendees] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (t && !ref.current?.open) { setOutcome(""); setAttendees(""); ref.current?.showModal(); }
+    if (!t && ref.current?.open) ref.current.close();
+  }, [t]);
+  return (
+    <dialog ref={ref} className="tone-success" onClose={onClose}>
+      <form className="form" method="dialog" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          if (await act(() => post(`/admin/talk-needs/${t!.id}/done`, { outcome, attendees }), "סומן שהשיחה התקיימה, ונרשמה התפקדות שיחה.")) onClose();
+        } finally { setBusy(false); }
+      }}>
+        <h2 className="card-title">הייתה שיחה עם {t?.niceName}</h2>
+        <p>הרשומה עוברת ל"עברו שיחה השבוע", ונרשמת גם התפקדות שיחה: בעמוד ההתפקדויות ובשרת השני, כמו /talk add.</p>
+        <label className="lbl">מה יצא מהשיחה<textarea value={outcome} onChange={(e) => setOutcome(e.target.value)} required maxLength={1000} /></label>
+        <label className="lbl">מי מההנהלה נכח
+          <input dir="ltr" value={attendees} onChange={(e) => setAttendees(e.target.value)} maxLength={2000} placeholder="Discord ID או תיוגים, מופרדים ברווח" />
+        </label>
+        <p className="hint">ריק = רק אתה.</p>
+        <div className="btns">
+          <button className="btn primary" disabled={busy}>{busy ? "רגע..." : "סימון שהתקיימה"}</button>
+          <button type="button" className="btn" onClick={onClose}>ביטול</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+/** הוספה ידנית: חבר צוות, סיבה, ואם רוצים גם תוכנית ו"חמור". הרשימה מגיעה עם העמוד, גם למי שאין לו את אזור ההנהלה */
+function AddCard({ members }: { members: NonNullable<TalkNeedsData["members"]> }) {
   const act = useAction();
   const [who, setWho] = useState("");
   const [reason, setReason] = useState("");
@@ -132,7 +173,12 @@ function AddCard() {
           setWho(""); setReason(""); setPlan(""); setSerious(false);
         }
       }}>
-        <label className="lbl">חבר צוות<MemberSelect value={who} onChange={setWho} required /></label>
+        <label className="lbl">חבר צוות
+          <select value={who} onChange={(e) => setWho(e.target.value)} required>
+            <option value="">בחר חבר צוות</option>
+            {members.map((m) => <option key={m.discordId} value={m.discordId}>{m.niceName} · {m.rankName}</option>)}
+          </select>
+        </label>
         <label className="lbl">סיבה<textarea value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} /></label>
         <label className="lbl">תוכנית לשיחה (לא חובה)<textarea value={plan} onChange={(e) => setPlan(e.target.value)} maxLength={1000} /></label>
         <label className="check"><input type="checkbox" checked={serious} onChange={(e) => setSerious(e.target.checked)} /> חמור (למעלה ברשימה)</label>

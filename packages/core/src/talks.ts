@@ -6,13 +6,14 @@ import { NgError, type Actor } from "./types.js";
 
 export interface TalkInput { discordId: string; subject: string; attendees: string[]; notes: string }
 
-export async function addTalk(actor: Actor, input: TalkInput) {
+export async function addTalk(actor: Actor, input: TalkInput, db?: Prisma.TransactionClient) {
   if (!input.attendees.length) throw new NgError("צריך לציין מי מההנהלה נכח בשיחה");
-  return prisma.$transaction(async (tx) => {
+  const write = async (tx: Prisma.TransactionClient) => {
     const talk = await tx.staffTalk.create({ data: { ...input, by: actor.id } });
     await audit(actor, "talk.add", input.discordId, { number: talk.number, subject: input.subject, attendees: input.attendees, notes: input.notes }, tx);
     return talk;
-  });
+  };
+  return db ? write(db) : prisma.$transaction(write);
 }
 
 export interface TrainingInput { trainerId: string; trainees: string[]; subject: string; notes: string }
