@@ -21,7 +21,8 @@ export interface Me {
 
 export type Perm =
   | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold" | "rankhold.lock"
-  | "blacklist" | "blacklist.lock" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system" | "content";
+  | "blacklist" | "blacklist.lock" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system" | "content"
+  | "talks";
 
 export interface Warning {
   id: string; number: number; type: "SINGLE" | "DOUBLE" | "PRE_REMOVAL"; typeLabel: string;
@@ -92,7 +93,57 @@ export interface StaffProfile extends Omit<MyProfile, "hold" | "absences" | "tim
   notes: { text: string; by: string; createdAt: string }[];
   hold: ({ number: number; reason: string; by: string; createdAt: string; expiresAt: string | null; daysLeft: number | null } & LockInfo) | null;
   absences: { pending: { id: string; number: number; fromDate: string; toDate: string; reason: string }[]; leaves: { fromDate: string; toDate: string; reason: string | null }[] };
-  timeline: Timeline;
+  timeline: Timeline;  /** "צריכים שיחה" שנדרשו איתו (בלי מה שבוטל), מהחדש לישן */
+  talkNeeds: TalkNeed[];
+}
+
+/** "צריכים שיחה" (packages/core/src/talkNeeds.ts) */
+export interface TalkNeed {
+  id: string; number: number; discordId: string;
+  niceName: string | null; rankKey: string | null; rankName: string | null; rankLevel: number;
+  serious: boolean; auto: boolean; weekStart: string | null; reason: string; plan: string;
+  status: "OPEN" | "DONE" | "CANCELLED"; outcome: string | null; doneBy: string | null; doneAt: string | null; doneVia: "web" | "discord" | null;
+  createdBy: string; createdAt: string;
+}
+export interface TalkNeedsData {
+  open: TalkNeed[]; done: TalkNeed[]; since: string;
+  /** "ניהול שיחות": הוספה, סימון וביטול */
+  canEdit: boolean;
+  /** נבחר ערוץ להודעה בדיסקורד */
+  channelSet: boolean;
+  board: { channelId: string; messageId: string; postedAt: string } | null;
+  /** שמות של מי שסימן והוסיף */
+  names: Record<string, string>;
+}
+
+/** בדיקת ID (packages/core/src/lookup.ts) */
+export interface Lookup {
+  discordId: string; state: "staff" | "removed" | "never";
+  discordName: string | null; serverName: string | null; inServer: boolean;
+  staff: {
+    niceName: string; rankKey: string; rankName: string; status: string; joinedAt: string; rankSince: string;
+    daysInTeam: number; daysInRank: number; activity: Activity; activityPct: number | null; notSlot: boolean; notSlotReason: string | null;
+  } | null;
+  warnings: { number: number; type: Warning["type"]; typeLabel: string; reason: string; issuedAt: string; expiresAt: string | null }[];
+  leave: { fromDate: string; toDate: string; current: boolean } | null;
+  rankHold: { number: number; reason: string; expiresAt: string | null; daysLeft: number | null } | null;
+  blacklist: { active: { number: number; reason: string; expiresAt: string | null; daysLeft: number | null } | null; count: number };
+  removals: { at: string; by: string; rank: string | null; reason: string | null }[];
+  sits: { watched: number; took: number };
+  talkNeed: { number: number; serious: boolean; reason: string; createdAt: string } | null;
+  talksDone: number;
+  /** רק למי שרואה את עמוד ההתפקדויות */
+  records: { talks: number; trainings: number } | null;
+  /** רק למי שרואה את עמוד ההנהלה */
+  mgmt: { role: string | null; status: string; activeWarnings: number } | null;
+}
+
+/** "מה מחכה לך" בעמוד הסקירה */
+export interface Waiting {
+  talks: { open: number; serious: number };
+  holdsEnding: { number: number; discordId: string; niceName: string; reason: string; expiresAt: string }[];
+  warningsExpiring: { number: number; discordId: string; niceName: string; typeLabel: string; reason: string; expiresAt: string }[];
+  promoEligible: number;
 }
 
 export interface Rank {

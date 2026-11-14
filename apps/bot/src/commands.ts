@@ -1,6 +1,6 @@
 import {
-  AttachmentBuilder, ChannelType, SlashCommandBuilder, EmbedBuilder, MessageFlags, REST, Routes,
-  type ChatInputCommandInteraction, type AutocompleteInteraction, type Guild, type GuildMember,
+  ApplicationCommandType, AttachmentBuilder, ChannelType, ContextMenuCommandBuilder, SlashCommandBuilder, EmbedBuilder, MessageFlags, REST, Routes,
+  type ChatInputCommandInteraction, type AutocompleteInteraction, type Guild, type GuildMember, type UserContextMenuCommandInteraction,
 } from "discord.js";
 import { prisma, type RankConfig } from "@ng/db";
 import {
@@ -38,6 +38,9 @@ const ACTIVITY_CHOICES = [
   { name: "פעיל חלקית", value: "PARTIAL" },
   { name: "לא פעיל", value: "INACTIVE" },
 ];
+
+/** השם של הפקודה בקליק הימני על משתמש */
+export const STAFF_STATUS_MENU = "סטטוס צוות";
 
 /** הפקודות, עם רשימת הדרגות מההגדרות (מהבכירה לזוטרה). דיסקורד מגביל ל-25 אפשרויות. */
 export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" | "level">[]) {
@@ -192,7 +195,27 @@ export function buildCommandData(ranks: Pick<RankConfig, "key" | "displayName" |
   new SlashCommandBuilder().setName("report").setDescription("דוח שבועי עכשיו"),
   new SlashCommandBuilder().setName("status").setDescription("בדיקת תקינות הבוט"),
   new SlashCommandBuilder().setName("help").setDescription("כל הפקודות של בוט הצוות והסבר עליהן"),
+  // קליק ימני על משתמש ← Apps ← "סטטוס צוות": מה ש-/staff view מראה
+  new ContextMenuCommandBuilder().setName(STAFF_STATUS_MENU).setType(ApplicationCommandType.User),
   ].map((c) => c.toJSON());
+}
+
+
+/** "סטטוס צוות" מהקליק הימני: כמו /staff view, באותה הרשאה, בתשובה פרטית */
+export async function handleStaffStatusMenu(i: UserContextMenuCommandInteraction) {
+  const ephemeral = { flags: MessageFlags.Ephemeral } as const;
+  if (!(await guildScope(i.guildId))) return i.reply({ ...withBrandFiles({ embeds: [replyEmbed("permission", "❌ הבוט לא פועל בשרת הזה.")] }), ...ephemeral });
+  if (!(await can(await mainMember(i), commandPerm("staff", "view")!))) {
+    return i.reply({ ...withBrandFiles({ embeds: [replyEmbed("permission", "❌ אין לך הרשאה לפקודה הזו.")] }), ...ephemeral });
+  }
+  await i.deferReply(ephemeral);
+  try {
+    await i.editReply(replyPayload("staff.view", await staffView(i.targetUser.id)));
+  } catch (e) {
+    if (e instanceof NgError && e.code === "NOT_FOUND") return i.editReply(replyPayload("staff.view", `❌ <@${i.targetUser.id}> לא בצוות.`));
+    if (!(e instanceof NgError)) await reportError(`סטטוס צוות · <@${i.targetUser.id}> · על ידי <@${i.user.id}>`, e);
+    await i.editReply(replyPayload("staff.view", `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית (נשלחה לערוץ השגיאות)"}`));
+  }
 }
 
 /** רושם את הפקודות בשרת לפי הדרגות הנוכחיות. נקרא בעלייה ואחרי שינוי שם של דרגה. */
@@ -785,7 +808,7 @@ export function helpCmd(): Reply {
     embeds: [
       section("👥 ניהול צוות", [
         ["/staff list [rank] [activity]", "רשימת הצוות לפי דרגות. 🟢 פעיל · 🟡 חלקית · 🔴 לא פעיל"],
-        ["/staff view user", "מצב מלא: דרגה, פעילות, ציון אזהרות, כניסה, היסטוריית דרגות והערות"],
+        ["/staff view user", "מצב מלא: דרגה, פעילות, ציון אזהרות, כניסה, היסטוריית דרגות והערות. גם בקליק ימני על משתמש ← Apps ← סטטוס צוות"],
         ["/staff add user rank", "הוספה לצוות. השם נלקח מהשם שלו בשרת והתאריך נקבע אוטומטית. נותן רול, כינוי `• קידומת | שם •` וחדר אישי `שם-דרגה`"],
         ["/staff setrank user rank reason notes", "שינוי דרגה. מעדכן רול וכינוי, מעביר את החדר לקטגוריה החדשה ושולח הודעה פרטית"],
         ["/staff name user name", "שינוי השם היפה. מעדכן כינוי ושם חדר"],

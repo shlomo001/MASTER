@@ -444,6 +444,40 @@ model SitWatch {
   @@index([helperId])
 }
 
+enum TalkNeedStatus {
+  OPEN // ממתין לשיחה
+  DONE // השיחה התקיימה
+  CANCELLED // בוטל (נוסף בטעות). מוסתר, ולא נמחק
+}
+
+/** חבר צוות שצריך שיחה עם ההנהלה: נוסף אוטומטית אחרי איפוס (לא עבר מינימום), או ידנית. גלוי רק להנהלה. לא נמחק */
+model TalkNeed {
+  id          String         @id @default(cuid())
+  number      Int            @unique @default(autoincrement())
+  discordId   String // חבר הצוות. מזהה ולא קשר, כדי שהרישום יישאר גם אחרי שעזב
+  weekStart   DateTime? // השבוע שהוסיף אותו. null = נוסף ידנית
+  auto        Boolean        @default(false)
+  serious     Boolean        @default(false) // "חמור": למעלה ברשימה
+  reason      String
+  plan        String         @default("")
+  status      TalkNeedStatus @default(OPEN)
+  outcome     String? // מה יצא מהשיחה
+  doneBy      String?
+  doneAt      DateTime?
+  doneVia     String? // "web" | "discord"
+  cancelledBy String?
+  cancelledAt DateTime?
+  cancelWhy   String?
+  createdBy   String
+  createdAt   DateTime       @default(now())
+  updatedBy   String
+  updatedAt   DateTime       @updatedAt
+
+  @@index([status])
+  @@index([discordId])
+  @@index([doneAt])
+}
+
 /** פקודה בעמוד הפקודות. כל חבר צוות רואה את הפקודות של הדרגה שלו ומתחתיה. נערך באתר, ולא נמחק: רק מוסתר */
 model GameCommand {
   id          String    @id @default(cuid())

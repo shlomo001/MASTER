@@ -16,6 +16,7 @@ import { mgmtSiteEnabled, mgmtStanding, registerMgmt } from "./mgmt.js";
 import { registerMgmtLog } from "./mgmtLog.js";
 import { registerSits, sitProfile } from "./sits.js";
 import { registerLists } from "./lists.js";
+import { registerTalkNeeds } from "./talkNeeds.js";
 import { registerContent } from "./content.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
@@ -296,6 +297,7 @@ export function createApp(deps: Deps) {
   registerAdmin(app, deps, gw);
   registerSits(app, deps);
   registerLists(app);
+  registerTalkNeeds(app, deps);
   registerContent(app);
   registerMgmt(app, deps, gw, auth);
   registerMgmtLog(app, deps, auth);

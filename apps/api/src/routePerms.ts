@@ -25,6 +25,14 @@ const TABLE: [method: string, path: RegExp, need: Need][] = [
   ["POST", /^\/api\/admin\/sits\/[^/]+\/hide$/, "view"],
   // בונה רשימות: רק קריאה. הרשימה מועתקת, לא נשלחת
   ["GET", /^\/api\/admin\/lists$/, "view"],
+  // "צריכים שיחה": רואים עם צפייה, משנים רק עם "ניהול שיחות"
+  ["GET", /^\/api\/admin\/talk-needs$/, "view"],
+  ["POST", /^\/api\/admin\/talk-needs(\/board)?$/, "talks"],
+  ["PATCH", /^\/api\/admin\/talk-needs\/[^/]+$/, "talks"],
+  ["POST", /^\/api\/admin\/talk-needs\/[^/]+\/(done|cancel)$/, "talks"],
+  // בדיקת ID ו"מה מחכה לך": רק קריאה
+  ["GET", /^\/api\/admin\/lookup\/\d{17,20}$/, "view"],
+  ["GET", /^\/api\/admin\/waiting$/, "view"],
   // עריכת עמוד הפקודות ומדריכי ההדרכה. הקריאה עצמה תחת /me (מחובר בלבד, ומסונן לפי הדרגה)
   ["GET", /^\/api\/admin\/content\/hidden$/, "content"],
   ["POST", /^\/api\/admin\/content\/(commands|chapters)(\/[^/]+(\/(hide|restore|move))?)?$/, "content"],

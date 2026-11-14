@@ -30,6 +30,8 @@ export * from "./perms.js";
 export * from "./auditText.js";
 export * from "./mirror.js";
 export * from "./talks.js";
+export * from "./talkNeeds.js";
+export * from "./lookup.js";
 export * from "./sits.js";
 export * from "./lists.js";
 export * from "./content.js";

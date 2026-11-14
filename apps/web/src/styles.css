@@ -441,3 +441,11 @@ dialog::backdrop { background: rgba(5, 7, 12, 0.7); }
 .tr-check { font-size: 18px; }
 .tr-chapter.done .tr-body { opacity: 0.55; }
 .tr-preview { border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
+
+/* ---------- צריכים שיחה וזמן לדיסקורד ---------- */
+.talk-row { align-items: flex-start; flex-wrap: wrap; }
+.talk-row .btns { flex: none; }
+@media (max-width: 640px) {
+  .talk-row .btns { flex-basis: 100%; }
+}
+.time-row code { font-size: 13px; color: var(--muted); }

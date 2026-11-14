@@ -24,6 +24,9 @@ import { SystemPage } from "./pages/admin/System";
 import { PermissionsPage } from "./pages/admin/Permissions";
 import { LogPage } from "./pages/admin/Log";
 import { ReportsPage } from "./pages/admin/Reports";
+import { TalkNeedsPage } from "./pages/admin/TalkNeeds";
+import { LookupPage } from "./pages/admin/Lookup";
+import { DiscordTimePage } from "./pages/admin/DiscordTime";
 import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
 
@@ -85,6 +88,7 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/absences", label: "היעדרויות", icon: "🗓️", need: "view" },
   { to: "/admin/warnings", label: "אזהרות", icon: "⚠️", need: "view" },
   { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
+  { to: "/admin/talks", label: "צריכים שיחה", icon: "🗣️", need: "view" },
   { to: "/admin/sits", label: "צפיות בסיטים", icon: "👀", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
   { to: "/admin/lists", label: "בונה רשימות", icon: "📝", need: "view" },
@@ -93,6 +97,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/blacklist", label: "רשימה שחורה", icon: "⛔", need: "view" },
   { to: "/admin/reports", label: "דוחות וגרפים", icon: "📚", need: "reports" },
   { to: "/admin/log", label: "יומן פעולות", icon: "📜", need: "log" },
+  { to: "/admin/lookup", label: "בדיקת ID", icon: "🔎", group: "כלים", need: "view" },
+  { to: "/admin/discord-time", label: "זמן לדיסקורד", icon: "🕒", need: "view" },
   { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
   { to: "/admin/system", label: "מצב המערכת", icon: "🩺", need: "system" },
   { to: "/admin/permissions", label: "הרשאות", icon: "🔐", need: "owner" },
@@ -169,6 +175,9 @@ function Shell({ me }: { me: Me }) {
                 {allowed("/admin/absences") && <Route path="/admin/absences" element={<AbsencesPage />} />}
                 {allowed("/admin/warnings") && <Route path="/admin/warnings" element={<WarningsPage />} />}
                 {allowed("/admin/activity") && <Route path="/admin/activity" element={<ActivityPage />} />}
+                {allowed("/admin/talks") && <Route path="/admin/talks" element={<TalkNeedsPage />} />}
+                {allowed("/admin/lookup") && <Route path="/admin/lookup" element={<LookupPage />} />}
+                {allowed("/admin/discord-time") && <Route path="/admin/discord-time" element={<DiscordTimePage />} />}
                 {allowed("/admin/sits") && <Route path="/admin/sits" element={<SitsPage />} />}
                 {allowed("/admin/promo") && <Route path="/admin/promo" element={<PromoPage />} />}
                 {allowed("/admin/lists") && <Route path="/admin/lists" element={<ListsPage />} />}
