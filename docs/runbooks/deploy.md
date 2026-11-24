@@ -76,3 +76,4 @@ ssh -i ~/.ssh/family_bot deploy@2.28.15.125 '~/bin/ng-deploy status'
 7. בייצור: מוחקים את `dev--` מ-`WEB_ORIGINS` ב-`.env`.
 8. ב-cron של `deploy`: `45 4 * * 0 $HOME/newgamers-staff/deploy/restore-drill.sh >> $HOME/backups/backup.log 2>&1`.
 9. משתמש מסד מוגבל, קודם בבדיקות ואז בייצור: `bash deploy/server/create-app-role.sh staging`.
+10. עוזר ה-AI (לא חובה): `bash deploy/server/create-ai-role.sh <prod|staging>` ו-`ANTHROPIC_API_KEY` ב-`.env`. ראו [deploy/README.md](../../deploy/README.md#עוזר-ה-ai-עמוד-עוזר-ai-באתר).

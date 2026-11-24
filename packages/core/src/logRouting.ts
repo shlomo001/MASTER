@@ -21,6 +21,8 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   if (group === "sit") return null;
   // עריכת פקודות והדרכות: נשמרת ביומן הפעולות באתר בלבד
   if (group === "content") return null;
+  // שאלות לעוזר ה-AI: ביומן הפעולות באתר בלבד
+  if (group === "ai") return null;
   switch (row.action) {
     case "staff.add":
       return "join";

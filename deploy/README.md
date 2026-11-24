@@ -43,6 +43,17 @@ INSTANCE_NAME=server
 ```
 `deploy/server/split-env.sh` מפצל אותו לקובץ לכל שירות (`.env.postgres`, `.env.migrate`, `.env.bot`, `.env.api`), כך שכל שירות מקבל רק את הסודות שלו. מריצים אותו אחרי כל שינוי, ראו [החלפת סודות](../docs/runbooks/secrets.md).
 
+## עוזר ה-AI (עמוד "עוזר AI" באתר)
+שאלות בעברית על הנתונים, ותשובות מ-Claude. **קריאה בלבד:** משתמש מסד נפרד (`ng_ai`) שרואה רק תצוגות בסכמה `ai`, בלי שום גישה לטבלאות.
+כל אחד רואה רק את מי שבדרגה נמוכה ממנו. בלי שתי השורות האלה העוזר כבוי, ושום דבר אחר לא משתנה.
+1. **מפתח API:** ב-[platform.claude.com](https://platform.claude.com) ← API keys. באותו מקום מגדירים **מגבלת הוצאה חודשית** (גיבוי לתקרה שבאתר).
+   מוסיפים ל-`.env` בשרת: `ANTHROPIC_API_KEY=...`. לא בצ'אט ולא בגיט.
+2. **משתמש המסד** (פעם אחת, אחרי העלאה של הגרסה עם העוזר): `bash deploy/server/create-ai-role.sh prod`. הוא מוסיף ל-`.env` את `AI_DATABASE_URL`.
+3. `bash deploy/server/split-env.sh . && docker compose -f deploy/docker-compose.yml up -d` (המפתח מגיע רק ל-API, לא לבוט).
+4. באתר: **הרשאות** ← "עוזר AI" (בהתחלה רק הבעלים). **הגדרות** ← תקרה חודשית (ברירת מחדל $50), מודל ומגבלת שאלות ביום. ההוצאה החודשית: **מצב המערכת**.
+
+כיבוי מיידי: בהגדרות, או מחיקת `ANTHROPIC_API_KEY` מ-`.env` והעלאה מחדש. התצוגות (`packages/db/prisma/ai/views.sql`) נוצרות מחדש בכל עדכון מבנה.
+
 ## גיבויים
 `deploy/backup.sh` רץ כל לילה ב-04:25 (crontab של `deploy`), ושומר 90 ימים ב-`~/backups/newgamers-*.dump`. כישלון או דיסק מלא שולחים התראה (`ALERT_WEBHOOK_URL`). `deploy/restore-drill.sh` בודק פעם בשבוע שהגיבוי באמת משתחזר.
 

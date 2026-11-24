@@ -9,6 +9,8 @@ export interface Status {
   bot: { alive: boolean; instance: string | null; leaseUntil: string | null };
   queue: { pending: number; failed: { id: string; kind: string; error: string | null; createdAt: string }[] };
   logs: { waiting: number; lastPostedAt: string | null };
+  /** עוזר ה-AI. חסר בשרת בגרסה ישנה */
+  ai?: { configured: boolean; enabled: boolean; model: string; monthlyUsd: number; usd: number; questions: number };
 }
 
 const KIND: Record<string, string> = {
@@ -56,6 +58,23 @@ export function SystemPage() {
           ) : <Empty>אין פעולות שנכשלו.</Empty>}
         </Card>
       </div>
+
+      {s?.ai && (
+        <Card className="mt" tone={!s.ai.configured ? "neutral" : s.ai.usd >= s.ai.monthlyUsd ? "danger" : "info"} title="🤖 עוזר AI"
+          desc={!s.ai.configured ? "לא מוגדר בשרת: חסרים ANTHROPIC_API_KEY או AI_DATABASE_URL ב-.env." : "התקרה מתאפסת ב-1 לחודש. ההגדרות (תקרה, מודל, מגבלה יומית) בעמוד ההגדרות."}>
+          <div className="fields">
+            <Field name="החודש">
+              <span className="num">${s.ai.usd.toFixed(2)}</span> מתוך <span className="num">${s.ai.monthlyUsd}</span>
+              <span className="bar-track" style={{ display: "block", marginTop: 6 }}>
+                <span className={`bar-fill ${s.ai.usd >= s.ai.monthlyUsd * 0.8 ? "danger" : "success"}`} style={{ width: `${Math.min(100, s.ai.monthlyUsd ? (s.ai.usd / s.ai.monthlyUsd) * 100 : 100)}%` }} />
+              </span>
+            </Field>
+            <Field name="שאלות החודש"><span className="num">{s.ai.questions}</span></Field>
+            <Field name="מצב">{!s.ai.configured ? "לא מוגדר" : s.ai.enabled ? "פעיל" : "כבוי בהגדרות"}</Field>
+            <Field name="מודל"><span dir="ltr">{s.ai.model}</span></Field>
+          </div>
+        </Card>
+      )}
 
       {can && <Card className="mt" tone="gold" title="פעולות"
         desc="סנכרון מעדכן לכל חברי הצוות כינוי, רולים וחדר לפי המערכת. ייבוא של מי שכבר מחזיק רול דרגה ולא רשום נעשה ב-/sync בדיסקורד.">

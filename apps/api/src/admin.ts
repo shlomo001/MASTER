@@ -10,7 +10,9 @@ import {
   OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
   setBlacklistLock, setRankHoldLock, type RoleLevel, MAX_ATTEMPTS, retryPending,
   activityHistory, describeAudit, formatDate, getReport, listReports, MIRROR_KINDS, publishWeeklyReport, routeAudit, toCsv, weeklyCounts, memberTalkNeeds,
+  AI_MODELS, type AiModel,
 } from "@ng/core";
+import { monthSpend } from "./ai/budget.js";
 import type { Deps } from "./app.js";
 import { body, discordId, durationSchema, expiryOf, parseDay, text, type Env } from "./http.js";
 import { sitProfile } from "./sits.js";
@@ -376,6 +378,10 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       enabled: z.boolean(), blacklistRoleId: snowflake.nullable(),
       channels: z.object(Object.fromEntries(MIRROR_KINDS.map((k) => [k, snowflake.nullable()]))).partial().strict(),
     }).partial().strict(),
+    ai: z.object({
+      enabled: z.boolean(), model: z.enum(Object.keys(AI_MODELS) as [AiModel, ...AiModel[]]),
+      monthlyUsd: z.number().min(0).max(1000), dailyPerUser: z.number().int().min(1).max(500),
+    }).partial().strict(),
   }).partial().strict();
 
   // ---------- מטריצת ההרשאות (רק לבעלים, נאכף ב-routePerms) ----------
@@ -408,6 +414,8 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     );
     // שינוי השרת השני יכול להוציא נתונים החוצה, ולכן רק הבעלים, גם אם הרשאת ההגדרות הועברה
     if (b.secondGuild && !c.get("owner")) throw new NgError("רק הבעלים יכולים לקבוע את השרת השני", "FORBIDDEN");
+    // העוזר עולה כסף: רק הבעלים קובעים את התקציב ואת המודל
+    if (b.ai && !c.get("owner")) throw new NgError("רק הבעלים יכולים לשנות את הגדרות העוזר", "FORBIDDEN");
     const before = await getSettings();
     // הפעלה: רק מה שקורה מעכשיו נשלח
     const mirror = b.mirror?.enabled && !before.mirror.enabled ? { ...b.mirror, since: new Date().toISOString() } : b.mirror;
@@ -454,7 +462,9 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
       prisma.auditLog.findFirst({ where: { postedAt: { not: null } }, orderBy: { postedAt: "desc" }, select: { postedAt: true } }),
     ]);
     const botAlive = !!lease && new Date(lease.expiresAt) > new Date();
+    const [aiSettings, aiSpend] = await Promise.all([getSettings().then((x) => x.ai), monthSpend()]);
     return c.json({
+      ai: { configured: !!deps.ai?.client && !!deps.ai?.db, enabled: aiSettings.enabled, model: aiSettings.model, monthlyUsd: aiSettings.monthlyUsd, ...aiSpend },
       bot: { alive: botAlive, instance: lease?.holder ?? null, leaseUntil: lease?.expiresAt ?? null },
       queue: { pending, failed: failed.map((f) => ({ id: f.id, kind: f.kind, error: f.lastError, createdAt: f.createdAt })) },
       logs: { waiting: unposted, lastPostedAt: lastPosted?.postedAt ?? null },

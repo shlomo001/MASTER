@@ -14,7 +14,8 @@ export const BASELINE = "0_init";
 /**
  * מעדכן את מבנה המסד לפי קובצי המיגרציה, בלי למחוק נתונים:
  * 1. מסד שנוצר פעם ב-db push (יש טבלאות, אין היסטוריית מיגרציות): מסמנים את המיגרציה הראשונה כאילו רצה.
- * 2. מריצים את המיגרציות שעוד לא רצו.
+ * 2. מריצים את המיגרציות שעוד לא רצו. לפני כן מוחקים את התצוגות של עוזר ה-AI, ואחרי יוצרים אותן מחדש (prisma/ai),
+ *    כדי שהן תמיד יתאימו לטבלאות ולא יחסמו שינוי בעמודה.
  * 3. בודקים שהמבנה במסד זהה ל-schema.prisma, אחרת נכשלים עם פירוט מה שונה.
  */
 export async function migrate(url: string, opts: { quiet?: boolean } = {}) {
@@ -42,7 +43,9 @@ export async function migrate(url: string, opts: { quiet?: boolean } = {}) {
     log(`Database was created with db push: marking ${BASELINE} as applied (no data is changed)`);
     run(`migrate resolve --applied ${BASELINE}`);
   }
+  run("db execute --schema prisma/schema.prisma --file prisma/ai/drop.sql");
   run("migrate deploy");
+  run("db execute --schema prisma/schema.prisma --file prisma/ai/views.sql");
 
   try {
     execSync(`${PRISMA} migrate diff --from-url "${url}" --to-schema-datamodel prisma/schema.prisma --exit-code`, {
