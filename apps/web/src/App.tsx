@@ -25,6 +25,7 @@ import { PermissionsPage } from "./pages/admin/Permissions";
 import { LogPage } from "./pages/admin/Log";
 import { ReportsPage } from "./pages/admin/Reports";
 import { TalkNeedsPage } from "./pages/admin/TalkNeeds";
+import { AssistantPage } from "./pages/admin/Assistant";
 import { LookupPage } from "./pages/admin/Lookup";
 import { DiscordTimePage } from "./pages/admin/DiscordTime";
 import { PageErrorBoundary } from "./errorBoundary";
@@ -100,6 +101,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/log", label: "יומן פעולות", icon: "📜", need: "log" },
   { to: "/admin/lookup", label: "בדיקת ID", icon: "🔎", group: "כלים", need: "view" },
   { to: "/admin/discord-time", label: "זמן לדיסקורד", icon: "🕒", need: "view" },
+  // גם למי שיש לו את ההרשאה בלי אזור ההנהלה: ראו למטה
+  { to: "/admin/assistant", label: "עוזר AI", icon: "🤖", need: "ai" },
   { to: "/admin/settings", label: "הגדרות", icon: "⚙️", group: "מערכת", need: "settings" },
   { to: "/admin/system", label: "מצב המערכת", icon: "🩺", need: "system" },
   { to: "/admin/permissions", label: "הרשאות", icon: "🔐", need: "owner" },
@@ -139,6 +142,7 @@ function Shell({ me }: { me: Me }) {
             {me.mgmtAdmin && <NavLink to="/mgmt">👑 הנהלה</NavLink>}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <NavLink to="/records">📋 התפקדויות</NavLink>}
             {!manager && can("talks") && <NavLink to="/admin/talks">🗣️ צריכים שיחה</NavLink>}
+            {!manager && can("ai") && <NavLink to="/admin/assistant">🤖 עוזר AI</NavLink>}
             {manager && NAV.filter((n) => can(n.need)).map((n) => (
               <Group key={n.to} group={n.group}>
                 <NavLink to={n.to} end={n.to === "/admin"}>
@@ -166,6 +170,7 @@ function Shell({ me }: { me: Me }) {
             {me.mgmtAdmin && <Route path="/mgmt/*" element={<MgmtPage />} />}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/records" element={<MgmtLogPage />} />}
             {(manager ? allowed("/admin/talks") : can("talks")) && <Route path="/admin/talks" element={<TalkNeedsPage />} />}
+            {can("ai") && <Route path="/admin/assistant" element={<AssistantPage />} />}
             {manager && (
               <>
                 {allowed("/admin") && <Route path="/admin" element={<Overview owner={can("system")} />} />}

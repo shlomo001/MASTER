@@ -17,6 +17,8 @@ bash deploy/server/split-env.sh . && docker compose -f deploy/docker-compose.yml
 | טוקן Netlify | Netlify ← User settings ← Applications | הסוד `NETLIFY_AUTH_TOKEN` |
 | Webhook ההתראות | הגדרות הערוץ ← Integrations ← Webhooks | הסוד `ALERT_WEBHOOK_URL`, ואז **Staging setup** |
 | בוט הבדיקות | כמו הבוט הראשי, באפליקציית הבדיקות | הסודות `STAGING_*`, ואז **Staging setup** |
+| מפתח Claude (עוזר AI) | platform.claude.com ← API keys: יוצרים חדש ומוחקים את הישן | `ANTHROPIC_API_KEY` ב-`.env` בשרת |
+| סיסמת `ng_ai` (עוזר AI) | מוחקים את השורה `AI_DATABASE_URL` מ-`.env` ומריצים שוב `create-ai-role.sh` | נוצרת לבד |
 
 ## סיסמת המסד
 ```bash

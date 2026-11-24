@@ -449,3 +449,30 @@ dialog::backdrop { background: rgba(5, 7, 12, 0.7); }
   .talk-row .btns { flex-basis: 100%; }
 }
 .time-row code { font-size: 13px; color: var(--muted); }
+
+/* ---------- עוזר AI ---------- */
+.ai-turns { display: grid; gap: 14px; margin-top: 16px; }
+.ai-turn { display: grid; gap: 8px; }
+.ai-q {
+  justify-self: start; max-width: min(640px, 92%); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 8px 14px; font-weight: 600;
+}
+.ai-a.card + .card { margin-top: 0; }
+.ai-answer { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.ai-answer ul, .ai-answer ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 2px; }
+.ai-h { font-size: 17px; margin-top: 4px; }
+.ai-gap { height: 2px; }
+.ai-answer code, .ai-sql { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ai-answer code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+.ai-table-box { display: grid; gap: 4px; margin: 4px 0; }
+.ai-table-box .linklike { justify-self: start; }
+.ai-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.ai-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ai-table th { text-align: start; font-size: 13px; color: var(--muted); background: var(--surface-2); padding: 6px 10px; white-space: nowrap; }
+.ai-table td { padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+.ai-how summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.ai-step { margin-top: 10px; }
+.ai-sql {
+  margin: 4px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
+  white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; color: var(--muted);
+}

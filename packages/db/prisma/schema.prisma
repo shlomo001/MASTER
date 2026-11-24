@@ -540,3 +540,46 @@ model TrainingChapter {
 
   @@index([rankKey, position])
 }
+
+// ---------- עוזר ה-AI (קריאה בלבד) ----------
+
+/**
+ * מי שואל את העוזר עכשיו, לפי החיבור של משתמש המסד ng_ai (pg_backend_pid).
+ * ה-API כותב שורה לפני כל שאילתה ומוחק אחריה. התצוגות בסכמת ai מסננות לפיה (ראו prisma/ai/views.sql),
+ * ול-ng_ai אין הרשאה לכתוב כאן, ולכן שאילתה לא יכולה להרחיב את מה שהיא רואה. בלי שורה בתוקף: התצוגות ריקות.
+ */
+model AiViewer {
+  pid          Int      @id
+  discordId    String
+  /** כל חברי הצוות (בעלים והנהלה). אחרת: רק מי שבדרגה נמוכה מ-belowLevel, והשואל עצמו */
+  allStaff     Boolean  @default(false)
+  belowLevel   Int      @default(0)
+  /** אזור ההנהלה: רק חברי הנהלה שהרול שלהם נמוך מ-mgmtBelowPos, והשואל עצמו */
+  mgmt         Boolean  @default(false)
+  mgmtBelowPos Int      @default(0)
+  /** שיחות והדרכות של ההנהלה */
+  talks        Boolean  @default(false)
+  /** "צריכים שיחה" */
+  talkNeeds    Boolean  @default(false)
+  blacklist    Boolean  @default(false)
+  auditLog     Boolean  @default(false)
+  expiresAt    DateTime
+}
+
+/** כמה עלתה כל שאלה לעוזר, לתקרה החודשית ולמגבלה היומית */
+model AiUsage {
+  id               String   @id @default(cuid())
+  discordId        String
+  createdAt        DateTime @default(now())
+  model            String
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  costUsd          Float    @default(0)
+  queries          Int      @default(0)
+  ok               Boolean  @default(true)
+
+  @@index([createdAt])
+  @@index([discordId, createdAt])
+}
