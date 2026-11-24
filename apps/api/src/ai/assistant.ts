@@ -39,6 +39,8 @@ export interface AskInput {
 export type StopWhy = "done" | "budget" | "rounds" | "refusal" | "max_tokens";
 
 export const MAX_ROUNDS = 8;
+/** כמה המודל חושב. ב-Haiku החשיבה כמעט בחינם, ובינונית משפרת שאלות עם כמה תנאים. במודלים היקרים: נמוכה */
+const EFFORT: Record<AiModel, "low" | "medium"> = { "claude-haiku-5-5": "medium", "claude-sonnet-5-5": "low", "claude-opus-5-5": "low" };
 const MAX_TOKENS = 8_000;
 /** תוצאה ארוכה מזה מקוצרת לפני שהיא חוזרת ל-Claude (עולה כסף לכל טוקן) */
 const MAX_RESULT_CHARS = 24_000;
@@ -91,7 +93,7 @@ export async function ask(input: AskInput): Promise<{ usage: Usage; queries: num
       cache_control: { type: "ephemeral" },
       tools: [QUERY_TOOL],
       messages,
-      output_config: { effort: "low" },
+      output_config: { effort: EFFORT[input.model] },
     }, { signal: input.signal });
     let first = true;
     stream.on("text", (delta) => {

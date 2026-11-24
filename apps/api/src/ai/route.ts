@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ng/db";
-import { AI_MODELS, audit, getSettings, NgError, type AiModel } from "@ng/core";
+import { AI_MODELS, audit, DEFAULT_SETTINGS, getSettings, NgError, type AiModel } from "@ng/core";
 import type { Deps } from "../app.js";
 import { body, text, type Ctx, type Env } from "../http.js";
 import { mgmtStanding } from "../mgmt.js";
@@ -143,7 +143,7 @@ export function registerAi(app: Hono<Env>, deps: Deps) {
       error: null, note: null, costUsd: 0, finishedAt: null, abort: new AbortController(), waiters: new Set(),
     };
     jobs.set(job.id, job);
-    const model = (s.ai.model in AI_MODELS ? s.ai.model : "claude-opus-5-5") as AiModel;
+    const model = (s.ai.model in AI_MODELS ? s.ai.model : DEFAULT_SETTINGS.ai.model) as AiModel;
     const question = `${contextLine({ name: c.get("user").name, discordId: me, rankName: who.rankName, sees: who.sees, now: new Date() })}\n\n${b.question}`;
     const actor = c.get("actor");
 

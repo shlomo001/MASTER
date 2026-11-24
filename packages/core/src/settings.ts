@@ -84,9 +84,9 @@ export interface Settings {
 
 /** המודלים שאפשר לבחור לעוזר. המחיר לפי מיליון טוקנים, בדולרים */
 export const AI_MODELS = {
-  "claude-opus-5-5": { label: "Opus 5.5 (הכי חכם)", input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  "claude-sonnet-5-5": { label: "Sonnet 5.5 (חצי מחיר)", input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-haiku-5-5": { label: "Haiku 5.5 (הכי זול)", input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "claude-sonnet-5-5": { label: "Sonnet 5.5 (מדויק יותר)", input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  "claude-opus-5-5": { label: "Opus 5.5 (הכי חכם)", input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
 } as const;
 export type AiModel = keyof typeof AI_MODELS;
 
@@ -127,7 +127,8 @@ export const DEFAULT_SETTINGS: Settings = {
     enabled: false, since: null, blacklistRoleId: null,
     channels: { warnings: null, mgmtWarnings: null, blacklist: null, promote: null, demote: null, talks: null, trainings: null },
   },
-  ai: { enabled: true, model: "claude-opus-5-5", monthlyUsd: 50, dailyPerUser: 40 },
+  // Haiku: מספיק לרוב השאלות, ופי 40 זול. אם התשובות לשאלות מסובכות לא מדויקות: Sonnet
+  ai: { enabled: true, model: "claude-haiku-5-5", monthlyUsd: 50, dailyPerUser: 40 },
 };
 
 const KEY = "settings";

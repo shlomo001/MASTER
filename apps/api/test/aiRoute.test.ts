@@ -147,15 +147,15 @@ describe("asking", () => {
 
     // ההנחיה הקבועה במטמון, ובמאמץ נמוך. מי שואל והתאריך: עם השאלה, לא בהנחיה
     const first = calls[0]!;
-    expect(first).toMatchObject({ model: "claude-opus-5-5", output_config: { effort: "low" }, cache_control: { type: "ephemeral" } });
+    expect(first).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "medium" }, cache_control: { type: "ephemeral" } });
     expect(first.system).toEqual([{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]);
     expect(String(first.messages[0]!.content)).toContain(`Discord ID ${U.owner}`);
     expect(String(first.messages[0]!.content)).toContain("כמה חברי צוות יש?");
 
     const used = await prisma.aiUsage.findMany();
-    expect(used).toEqual([expect.objectContaining({ discordId: U.owner, model: "claude-opus-5-5", queries: 1, ok: true })]);
-    // 2 קריאות: 2,000 קלט ב-4$, 400 פלט ב-20$, 6,000 כתיבה למטמון ב-5$ (למיליון)
-    expect(used[0]!.costUsd).toBeCloseTo((2_000 * 4 + 400 * 20 + 6_000 * 5) / 1e6, 6);
+    expect(used).toEqual([expect.objectContaining({ discordId: U.owner, model: "claude-haiku-5-5", queries: 1, ok: true })]);
+    // 2 קריאות: 2,000 קלט ב-0.10$, 400 פלט ב-0.50$, 6,000 כתיבה למטמון ב-0.125$ (למיליון)
+    expect(used[0]!.costUsd).toBeCloseTo((2_000 * 0.1 + 400 * 0.5 + 6_000 * 0.125) / 1e6, 9);
     const log = await prisma.auditLog.findFirst({ where: { action: "ai.ask" } });
     expect(log?.payload).toMatchObject({ question: "כמה חברי צוות יש?", stop: "done" });
     expect(routeAudit(log!, {})).toBeNull();
@@ -214,11 +214,13 @@ describe("budget", () => {
   });
 
   it("stops in the middle when the cap is reached", async () => {
+    // במודל היקר, כדי שסיבוב אחד יעבור את התקרה. וגם: במודל היקר המאמץ נמוך
     await updateSettings({ ai: { enabled: true, model: "claude-opus-5-5", monthlyUsd: 0.02, dailyPerUser: 40 } });
     script = [toolUse("SELECT 1 AS x FROM ranks"), answer("לא אמור להגיע לכאן")];
     const res = await post(app, "/admin/ai/ask", C.owner, { question: "שאלה" });
     const job = await finish(((await res.json()) as { id: string }).id, C.owner);
     expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ model: "claude-opus-5-5", output_config: { effort: "low" } });
     expect(job.note).toContain("התקציב החודשי");
   });
 

@@ -27,9 +27,9 @@ interface Settings {
 }
 interface AiSettings { enabled: boolean; model: string; monthlyUsd: number; dailyPerUser: number }
 const AI_MODELS = [
-  { id: "claude-opus-5-5", label: "Opus 5.5: הכי חכם ($4 / $20 למיליון טוקנים)" },
-  { id: "claude-sonnet-5-5", label: "Sonnet 5.5: חצי מחיר ($2 / $10)" },
-  { id: "claude-haiku-5-5", label: "Haiku 5.5: הכי זול, פחות מדויק בשאלות מסובכות ($0.10 / $0.50)" },
+  { id: "claude-haiku-5-5", label: "Haiku 5.5: הכי זול, מספיק לרוב השאלות (בערך $0.002 לשאלה)" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5: מדויק יותר בשאלות מסובכות (בערך $0.02 לשאלה)" },
+  { id: "claude-opus-5-5", label: "Opus 5.5: הכי חכם (בערך $0.04 לשאלה)" },
 ];
 const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings"] as const;
 type MirrorKind = (typeof MIRROR_KINDS)[number];
