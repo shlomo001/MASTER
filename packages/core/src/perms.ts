@@ -6,7 +6,7 @@
 export const PERM_KEYS = [
   "view", "staff.add", "staff.rank", "staff.edit", "staff.remove", "warnings", "absences", "rankhold", "rankhold.lock",
   "blacklist", "blacklist.lock", "activity", "message", "log", "reports", "export", "maintenance", "settings", "system", "content",
-  "talks",
+  "talks", "ai",
 ] as const;
 export type PermKey = (typeof PERM_KEYS)[number];
 export type PermMatrix = Partial<Record<PermKey, string[]>>;
@@ -34,10 +34,11 @@ export const PERM_LABELS: Record<PermKey, string> = {
   system: "מצב המערכת",
   content: "עריכת פקודות והדרכות",
   talks: "צריכים שיחה: צפייה, הוספה, סימון וביטול (גם בלי אזור ההנהלה)",
+  ai: "עוזר AI: שאלות על הנתונים, רק על מי שמתחתיו (גם בלי אזור ההנהלה). עולה כסף לכל שאלה",
 };
 
 /** בלי הגדרה: רק הבעלים (לא רול הניהול) */
-export const OWNER_ONLY_BY_DEFAULT: readonly PermKey[] = ["maintenance", "settings", "system"];
+export const OWNER_ONLY_BY_DEFAULT: readonly PermKey[] = ["maintenance", "settings", "system", "ai"];
 
 /**
  * מפתח שלא הוגדר יורש את הרולים של מפתח אחר (כפי שהוגדר, או ברירת המחדל שלו).

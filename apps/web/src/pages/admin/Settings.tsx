@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, patch } from "../../lib/api";
 import type { Rank } from "../../lib/types";
-import { Card, PageHead, useAction } from "../../ui";
+import { Card, MeContext, PageHead, useAction } from "../../ui";
 
 interface Settings {
   activityChannelId: string | null; archiveCategoryId: string | null; approvalRoleId: string | null;
@@ -22,7 +22,15 @@ interface Settings {
   secondGuild: { guildId: string | null };
   activitySource: { enabled: boolean; dryRun: boolean; reportsChannelId: string | null; ticketsChannelId: string | null; reportsAuthorId: string | null; ticketsAuthorId: string | null };
   mirror: { enabled: boolean; since: string | null; blacklistRoleId: string | null; channels: Record<MirrorKind, string | null> };
+  /** חסר בשרת בגרסה ישנה */
+  ai?: AiSettings;
 }
+interface AiSettings { enabled: boolean; model: string; monthlyUsd: number; dailyPerUser: number }
+const AI_MODELS = [
+  { id: "claude-haiku-5-5", label: "Haiku 5.5: הכי זול, מספיק לרוב השאלות (בערך $0.002 לשאלה)" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5: מדויק יותר בשאלות מסובכות (בערך $0.02 לשאלה)" },
+  { id: "claude-opus-5-5", label: "Opus 5.5: הכי חכם (בערך $0.04 לשאלה)" },
+];
 const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings"] as const;
 type MirrorKind = (typeof MIRROR_KINDS)[number];
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
@@ -53,6 +61,7 @@ export function SettingsPage() {
       <SettingsForm s={cfg.data.settings} logKinds={cfg.data.logKinds} roles={roleList} text={text} cats={cats} />
       <MgmtSettings s={cfg.data.settings} roles={roleList} />
       <SecondServerCard s={cfg.data.settings} />
+      {cfg.data.settings.ai && <AiCard s={cfg.data.settings.ai} />}
     </>
   );
 }
@@ -68,6 +77,37 @@ const Pick = ({ value, onChange, items, empty = "לא מוגדר" }: { value: st
 const MIRROR_LABEL: Record<MirrorKind, string> = {
   warnings: "אזהרות", mgmtWarnings: "אזהרות הנהלה", blacklist: "רשימה שחורה", promote: "קידומים", demote: "הורדות", talks: "שיחות", trainings: "הדרכות",
 };
+
+/** עוזר ה-AI: עולה כסף לכל שאלה, ולכן רק הבעלים קובעים תקציב ומודל. מי משתמש: בעמוד ההרשאות */
+function AiCard({ s }: { s: AiSettings }) {
+  const act = useAction();
+  const owner = !!useContext(MeContext)?.owner;
+  const [ai, setAi] = useState(s);
+  useEffect(() => setAi(s), [s]);
+  return (
+    <Card className="mt" tone="info" title="🤖 עוזר AI"
+      desc="שאלות על הנתונים, בקריאה בלבד. כל אחד רואה רק את מי שבדרגה נמוכה ממנו. מי יכול לשאול: בעמוד ההרשאות (בהתחלה רק הבעלים).">
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => patch("/admin/config/settings", { ai }), "הגדרות העוזר נשמרו."); }}>
+        <label className="check"><input type="checkbox" disabled={!owner} checked={ai.enabled} onChange={(e) => setAi({ ...ai, enabled: e.target.checked })} /> פעיל</label>
+        <label className="lbl">מודל
+          <select disabled={!owner} value={ai.model} onChange={(e) => setAi({ ...ai, model: e.target.value })}>
+            {AI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        </label>
+        <div className="inline">
+          <label className="lbl">תקרה לחודש (דולר)
+            <input type="number" min={0} max={1000} step={1} disabled={!owner} value={ai.monthlyUsd} onChange={(e) => setAi({ ...ai, monthlyUsd: Number(e.target.value) })} />
+          </label>
+          <label className="lbl">שאלות לאדם ביום
+            <input type="number" min={1} max={500} disabled={!owner} value={ai.dailyPerUser} onChange={(e) => setAi({ ...ai, dailyPerUser: Number(e.target.value) })} />
+          </label>
+        </div>
+        <p className="hint">כשמגיעים לתקרה העוזר נעצר עד 1 לחודש. כדאי להגדיר גם מגבלת הוצאה בחשבון ה-API עצמו (platform.claude.com), כגיבוי.</p>
+        {owner ? <div className="btns"><button className="btn primary">שמירה</button></div> : <p className="hint">רק הבעלים יכולים לשנות את ההגדרות האלה.</p>}
+      </form>
+    </Card>
+  );
+}
 
 /** השרת השני: קריאת טבלאות פעילות והתפקדויות. הכול כבוי עד שמפעילים כאן. */
 function SecondServerCard({ s }: { s: Settings }) {

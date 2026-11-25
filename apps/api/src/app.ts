@@ -18,6 +18,7 @@ import { registerSits, sitProfile } from "./sits.js";
 import { registerLists } from "./lists.js";
 import { registerTalkNeeds } from "./talkNeeds.js";
 import { registerContent } from "./content.js";
+import { registerAi, type AiDeps } from "./ai/route.js";
 import type { Config } from "./config.js";
 import type { DiscordApi } from "./discord.js";
 import { body, parseDay, STATUS, text, type Env } from "./http.js";
@@ -31,6 +32,8 @@ export interface Deps {
   gw?: DiscordGateway;
   /** הגבלות קצב. ברירת מחדל: DEFAULT_LIMITS */
   limits?: Limits;
+  /** עוזר ה-AI. בלי: כבוי */
+  ai?: AiDeps;
 }
 
 const SESSION_COOKIE = "ng_session";
@@ -301,6 +304,7 @@ export function createApp(deps: Deps) {
   registerSits(app, deps);
   registerLists(app);
   registerTalkNeeds(app, deps);
+  registerAi(app, deps);
   registerContent(app);
   registerMgmt(app, deps, gw, auth);
   registerMgmtLog(app, deps, auth);

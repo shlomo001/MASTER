@@ -11,10 +11,16 @@
     "dev-seed": "tsx src/scripts/dev-seed.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@hono/node-server": "^2.1.5",
     "@ng/core": "workspace:*",
     "@ng/db": "workspace:*",
     "hono": "^4.13.13",
+    "libpg-query": "^16.8.3",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }

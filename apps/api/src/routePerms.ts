@@ -31,6 +31,11 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["POST", /^\/api\/admin\/talk-needs(\/board)?$/, "talks", "standalone"],
   ["PATCH", /^\/api\/admin\/talk-needs\/[^/]+$/, "talks", "standalone"],
   ["POST", /^\/api\/admin\/talk-needs\/[^/]+\/(done|cancel)$/, "talks", "standalone"],
+  // עוזר ה-AI: הרשאה משלו (בהתחלה רק הבעלים), גם בלי אזור ההנהלה. כל אחד רואה רק את מי שמתחתיו
+  ["GET", /^\/api\/admin\/ai\/status$/, "ai", "standalone"],
+  ["POST", /^\/api\/admin\/ai\/ask$/, "ai", "standalone"],
+  ["GET", /^\/api\/admin\/ai\/jobs\/[a-f0-9]{32}$/, "ai", "standalone"],
+  ["POST", /^\/api\/admin\/ai\/jobs\/[a-f0-9]{32}\/cancel$/, "ai", "standalone"],
   // בדיקת ID ו"מה מחכה לך": רק קריאה
   ["GET", /^\/api\/admin\/lookup\/\d{17,20}$/, "view"],
   ["GET", /^\/api\/admin\/waiting$/, "view"],
