@@ -12,3 +12,4 @@ overrides:
   deepmerge-ts: "^8.0.0"
   uuid: "^11.1.1"
   effect: ">=3.22.1 <4"
+  ws: ">=8.23.0 <9"
