@@ -119,4 +119,25 @@ describe("management warnings API", () => {
     expect(log.rows).toHaveLength(1);
     expect(await prisma.auditLog.count({ where: { action: { startsWith: "mgmt." } } })).toBe(1);
   });
+
+  it("check-in history: everything he filled or attended, without hidden rows or rank changes with no reason", async () => {
+    const H = "100000000000000777";
+    for (const t of ["staffTalk", "training", "sitWatch"] as const) await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
+    await prisma.staffTalk.create({ data: { discordId: H, subject: "שיחה", attendees: [U.cm1], notes: "x", by: U.adv } });
+    await prisma.staffTalk.create({ data: { discordId: H, subject: "נכח", attendees: [U.adv], notes: "x", by: U.cm1 } });
+    await prisma.staffTalk.create({ data: { discordId: H, subject: "הוסרה", attendees: [U.adv], notes: "x", by: U.adv, hiddenAt: new Date() } });
+    await prisma.training.create({ data: { trainerId: U.adv, trainees: [H], subject: "הדרכה", notes: "x", by: U.adv } });
+    await prisma.sitWatch.create({ data: { takerId: U.adv, takerRank: "mgmt", helperId: H, helperRank: "h", sits: 3, opinion: "x", weekStart: new Date() } });
+    await audit({ id: U.adv, source: "WEB" }, "warn.give", H, { number: 5, reason: "איחור" });
+    await audit({ id: U.adv, source: "WEB" }, "staff.setrank", H, { from: "a", to: "b" });
+    await audit({ id: U.cm1, source: "WEB" }, "warn.give", H, { number: 6, reason: "של מישהו אחר" });
+
+    expect((await get(`/mgmt/members/${U.adv}/checkins`, await as(U.adv))).status).toBe(403);
+    const res = await get(`/mgmt/members/${U.adv}/checkins`, await as(U.cm1));
+    expect(res.status).toBe(200);
+    const rows = await res.json() as { kind: string; role: string; subject: string }[];
+    expect(rows.map((r) => `${r.kind}:${r.role}:${r.subject}`).sort()).toEqual([
+      "sits:by:3 סיטים", "talks:attended:נכח", "talks:by:שיחה", "trainings:trainer:הדרכה", "warnings:by:איחור",
+    ]);
+  });
 });
