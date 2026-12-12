@@ -109,17 +109,24 @@ const CHECKIN_ROLE: Record<CheckinView["role"], string> = { by: "", attended: " 
 function CheckinsCard({ id }: { id: string }) {
   const q = useQuery({ queryKey: ["mgmt-checkins", id], queryFn: () => api<CheckinView[]>(`/mgmt/members/${id}/checkins`) });
   const [kind, setKind] = useState<CheckinView["kind"] | "">("");
-  const all = q.data ?? [];
-  const rows = kind ? all.filter((r) => r.kind === kind) : all;
-  const counts = all.reduce<Record<string, number>>((m, r) => ({ ...m, [r.kind]: (m[r.kind] ?? 0) + 1 }), {});
-  const month = all.filter((r) => +new Date(r.at) > Date.now() - 30 * 86_400_000).length;
+  const [days, setDays] = useState(0);
+  const inRange = (q.data ?? []).filter((r) => !days || +new Date(r.at) > Date.now() - days * 86_400_000);
+  const rows = kind ? inRange.filter((r) => r.kind === kind) : inRange;
+  const counts = inRange.reduce<Record<string, number>>((m, r) => ({ ...m, [r.kind]: (m[r.kind] ?? 0) + 1 }), {});
   return (
-    <Card title={`📋 ההתפקדויות שלו${q.data ? ` (${all.length})` : ""}`} desc={q.data ? `ב-30 הימים האחרונים: ${month}` : undefined}
-      actions={all.length ? (
-        <select aria-label="סינון לפי סוג" value={kind} onChange={(e) => setKind(e.target.value as CheckinView["kind"] | "")}>
-          <option value="">הכול</option>
-          {Object.entries(CHECKIN_KIND).filter(([k]) => counts[k]).map(([k, label]) => <option key={k} value={k}>{label} ({counts[k]})</option>)}
-        </select>
+    <Card title={`📋 ההתפקדויות שלו${q.data ? ` (${rows.length})` : ""}`}
+      desc={q.data?.length ? Object.entries(CHECKIN_KIND).filter(([k]) => counts[k]).map(([k, label]) => `${label}: ${counts[k]}`).join(" · ") : undefined}
+      actions={q.data?.length ? (
+        <div className="inline">
+          <select aria-label="טווח זמן" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <option value={0}>מאז ומעולם</option><option value={7}>7 ימים</option><option value={30}>30 ימים</option>
+            <option value={90}>90 ימים</option><option value={365}>שנה</option>
+          </select>
+          <select aria-label="סינון לפי סוג" value={kind} onChange={(e) => setKind(e.target.value as CheckinView["kind"] | "")}>
+            <option value="">כל הסוגים</option>
+            {Object.entries(CHECKIN_KIND).map(([k, label]) => <option key={k} value={k}>{label} ({counts[k] ?? 0})</option>)}
+          </select>
+        </div>
       ) : undefined}>
       {q.error ? <Empty>{errText(q.error)}</Empty> : rows.length ? (
         <ul className="rows">
@@ -134,7 +141,7 @@ function CheckinsCard({ id }: { id: string }) {
             </li>
           ))}
         </ul>
-      ) : <Empty>{q.isLoading ? "טוען..." : "אין התפקדויות רשומות."}</Empty>}
+      ) : <Empty>{q.isLoading ? "טוען..." : q.data?.length ? "אין התפקדויות בסינון הזה." : "אין התפקדויות רשומות."}</Empty>}
     </Card>
   );
 }

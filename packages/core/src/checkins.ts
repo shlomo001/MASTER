@@ -25,7 +25,7 @@ const AUDIT_ACTIONS = ["warn.give", "mgmt.warn.give", "blacklist.add", "staff.se
 
 const str = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 
-export async function checkinsBy(discordId: string, limit = 300): Promise<Checkin[]> {
+export async function checkinsBy(discordId: string, limit = 1000): Promise<Checkin[]> {
   const [talks, trainings, sits, audits, ranks] = await Promise.all([
     prisma.staffTalk.findMany({
       where: { hiddenAt: null, OR: [{ by: discordId }, { attendees: { has: discordId } }] },
