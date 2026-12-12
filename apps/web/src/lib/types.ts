@@ -231,6 +231,13 @@ export interface MgmtRow {
   activeWarnings: number; weight: number; score: number; canAct: boolean;
 }
 
+/** התפקדות אחת בהיסטוריה של חבר הנהלה */
+export interface CheckinView {
+  kind: "warnings" | "mgmtWarnings" | "blacklist" | "promote" | "demote" | "talks" | "trainings" | "sits";
+  number: number | null; targets: string[]; targetNames: string[];
+  role: "by" | "attended" | "trainer"; subject: string; at: string;
+}
+
 export interface MgmtProfile {
   discordId: string; name: string; status: "ACTIVE" | "REMOVED"; firstSeenAt: string;
   topRoleId: string | null; topRoleName: string | null; topRolePosition: number;

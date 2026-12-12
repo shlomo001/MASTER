@@ -2,9 +2,10 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { prisma } from "@ng/db";
 import {
-  effectiveTopRole, endOfIsraelDay, getSettings, giveMgmtWarning, listMgmt, mgmtProfile, myMgmt, NgError, removeMgmtWarning,
+  checkinsBy, effectiveTopRole, endOfIsraelDay, getSettings, giveMgmtWarning, listMgmt, mgmtProfile, myMgmt, NgError, removeMgmtWarning,
   type DiscordGateway,
 } from "@ng/core";
+import { displayNames } from "./admin.js";
 import type { Deps } from "./app.js";
 import { discordId } from "./http.js";
 import { body, parseDay, text, type Env } from "./http.js";
@@ -69,6 +70,14 @@ export function registerMgmt(app: Hono<Env>, deps: Deps, gw: DiscordGateway, aut
     const p = await mgmtProfile(id);
     const me = c.get("owner") ? null : await mgmtStanding(deps, c.get("actor").id);
     return c.json({ ...p, canAct: id !== c.get("actor").id && (c.get("owner") || (!!me && me.position > p.topRolePosition)) });
+  });
+
+  /** היסטוריית ההתפקדויות שלו. כמו כל עמוד ההנהלה: מנהל קהילה ומעלה והבעלים */
+  app.get("/mgmt/members/:id/checkins", async (c) => {
+    const id = discordId.parse(c.req.param("id"));
+    const rows = await checkinsBy(id);
+    const names = await displayNames(deps, rows.flatMap((r) => r.targets));
+    return c.json(rows.map((r) => ({ ...r, targetNames: r.targets.map((t) => names.get(t) ?? t) })));
   });
 
   app.post("/mgmt/members/:id/warnings", async (c) => {
