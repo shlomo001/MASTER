@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useMatch } from "react-router-dom";
 import { api, post } from "../lib/api";
 import { day, isoDay, SCORE } from "../lib/format";
-import type { MgmtProfile, MgmtRow, MgmtWarningView, MyMgmt } from "../lib/types";
+import type { CheckinView, MgmtProfile, MgmtRow, MgmtWarningView, MyMgmt } from "../lib/types";
 import { Card, ConfirmDialog, DiscordId, Empty, errText, PageHead, Tag, useAction, useMediaQuery } from "../ui";
 
 /**
@@ -77,6 +77,7 @@ function MgmtProfileView({ id }: { id: string }) {
       <div className="grid-2">
         <div className="stack">
           <MgmtWarningsCard p={p} />
+          <CheckinsCard id={p.discordId} />
         </div>
         <div className="stack">
           <Card title="📈 תיעוד דרגה" desc="מתי עבר מרול לרול, לפי הרולים בדיסקורד.">
@@ -95,6 +96,53 @@ function MgmtProfileView({ id }: { id: string }) {
         </div>
       </div>
     </Fragment>
+  );
+}
+
+const CHECKIN_KIND: Record<CheckinView["kind"], string> = {
+  talks: "🗣️ שיחה", trainings: "🎓 הדרכה", sits: "👀 צפייה בסיט", warnings: "⚠️ אזהרה", mgmtWarnings: "⚠️ אזהרת הנהלה",
+  blacklist: "⛔ רשימה שחורה", promote: "⬆️ קידום", demote: "⬇️ הורדה",
+};
+const CHECKIN_ROLE: Record<CheckinView["role"], string> = { by: "", attended: " · נכח", trainer: " · העביר" };
+
+/** כל ההתפקדויות שהוא מילא או השתתף בהן, מהבוט ומהאתר. רישומים שהוסרו מהאתר לא מופיעים */
+function CheckinsCard({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ["mgmt-checkins", id], queryFn: () => api<CheckinView[]>(`/mgmt/members/${id}/checkins`) });
+  const [kind, setKind] = useState<CheckinView["kind"] | "">("");
+  const [days, setDays] = useState(0);
+  const inRange = (q.data ?? []).filter((r) => !days || +new Date(r.at) > Date.now() - days * 86_400_000);
+  const rows = kind ? inRange.filter((r) => r.kind === kind) : inRange;
+  const counts = inRange.reduce<Record<string, number>>((m, r) => ({ ...m, [r.kind]: (m[r.kind] ?? 0) + 1 }), {});
+  return (
+    <Card title={`📋 ההתפקדויות שלו${q.data ? ` (${rows.length})` : ""}`}
+      desc={q.data?.length ? Object.entries(CHECKIN_KIND).filter(([k]) => counts[k]).map(([k, label]) => `${label}: ${counts[k]}`).join(" · ") : undefined}
+      actions={q.data?.length ? (
+        <div className="inline">
+          <select aria-label="טווח זמן" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <option value={0}>מאז ומעולם</option><option value={7}>7 ימים</option><option value={30}>30 ימים</option>
+            <option value={90}>90 ימים</option><option value={365}>שנה</option>
+          </select>
+          <select aria-label="סינון לפי סוג" value={kind} onChange={(e) => setKind(e.target.value as CheckinView["kind"] | "")}>
+            <option value="">כל הסוגים</option>
+            {Object.entries(CHECKIN_KIND).map(([k, label]) => <option key={k} value={k}>{label} ({counts[k] ?? 0})</option>)}
+          </select>
+        </div>
+      ) : undefined}>
+      {q.error ? <Empty>{errText(q.error)}</Empty> : rows.length ? (
+        <ul className="rows">
+          {rows.map((r, i) => (
+            <li className="row" key={`${r.kind}-${r.number ?? i}-${r.at}`}>
+              <div className="grow">
+                <div className="title">{CHECKIN_KIND[r.kind]}{r.number ? ` #${r.number}` : ""}{CHECKIN_ROLE[r.role]}</div>
+                {r.targetNames.length > 0 && <div className="meta">על: {r.targetNames.join(", ")}</div>}
+                {r.subject && <div className="meta">{r.subject}</div>}
+                <div className="meta">{day(r.at)}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <Empty>{q.isLoading ? "טוען..." : q.data?.length ? "אין התפקדויות בסינון הזה." : "אין התפקדויות רשומות."}</Empty>}
+    </Card>
   );
 }
 
