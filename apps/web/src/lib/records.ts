@@ -68,3 +68,35 @@ export function trainingText(f: TrainingForm, me: string): string {
     `הערות: ${val(f.notes)}`,
   ].join("\n");
 }
+
+export const TELEPORT_WHERE = ["בשרת", "קוד"] as const;
+export interface TeleportItem { name: string; qty: string }
+export interface TeleportForm { by: string; reason: string; justified: string; items: TeleportItem[]; where: (typeof TELEPORT_WHERE)[number] | ""; to: string }
+
+const itemLine = (i: TeleportItem) => `${i.name.trim()}${i.qty.trim() ? ` x${i.qty.trim()}` : ""}`;
+const filledItems = (f: TeleportForm) => f.items.filter((i) => i.name.trim());
+
+export function teleportText(f: TeleportForm): string {
+  const items = filledItems(f);
+  const what = items.length === 0 ? ` ${MISSING}` : items.length === 1 ? ` ${itemLine(items[0]!)}` : "\n" + items.map((i) => `- ${itemLine(i)}`).join("\n");
+  return [
+    "**התפקדות שיגור**",
+    `שם ההנהלה ששיגר: ${mentions(f.by)}`,
+    `סיבה: ${val(f.reason)}`,
+    `סיבה מוצדקת: ${val(f.justified)}`,
+    `מה שוגר:${what}`,
+    `איפה בוצע: ${f.where || MISSING}`,
+    `למי: ${mentions(f.to)}`,
+  ].join("\n");
+}
+
+export function teleportMissing(f: TeleportForm): string[] {
+  const out: string[] = [];
+  if (!idsIn(f.by).length) out.push("שם ההנהלה ששיגר");
+  if (!f.reason.trim()) out.push("סיבה");
+  if (!f.justified.trim()) out.push("סיבה מוצדקת");
+  if (!filledItems(f).length) out.push("מה שוגר");
+  if (!f.where) out.push("איפה בוצע");
+  if (!f.to.trim()) out.push("למי");
+  return out;
+}

@@ -1,9 +1,9 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CopyPreview } from "../discordPreview";
 import { api, post } from "../lib/api";
 import { day } from "../lib/format";
-import { BLOCK_KINDS, blockMissing, blockText, talkText, trainingText, type BlockForm as BlockFields } from "../lib/records";
+import { BLOCK_KINDS, blockMissing, blockText, talkText, TELEPORT_WHERE, teleportMissing, teleportText, trainingText, type BlockForm as BlockFields, type TeleportForm as TeleportFields } from "../lib/records";
 import type { StaffRow } from "../lib/types";
 import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction, useCan } from "../ui";
 
@@ -28,16 +28,24 @@ export function MgmtLogPage() {
   // השרת אוכף. כאן רק מסתירים את הכפתור
   const canHide = !!me && (me.owner || me.mgmtAdmin);
   const [hide, setHide] = useState<{ path: string; label: string } | null>(null);
+  const [openForm, setOpenForm] = useState<string | null>(null);
   return (
     <>
-      <PageHead title="התפקדויות" sub="שיחות, הדרכות וחסימות של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
-      <div className="grid-2">
-        <TalkForm />
-        <TrainingForm />
+      <PageHead title="התפקדויות" sub="שיחות, הדרכות, חסימות ושיגורים של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
+      <div className="record-btns">
+        {RECORDS.map((r) => (
+          <button key={r.key} type="button" className="record-btn" onClick={() => setOpenForm(r.key)}>
+            <span className="record-icon" aria-hidden>{r.icon}</span>
+            <strong>{r.title}</strong>
+            <span className="hint">{r.desc}</span>
+          </button>
+        ))}
       </div>
-      <div className="grid-2 mt">
-        <BlockForm />
-      </div>
+      {RECORDS.map((r) => (
+        <Modal key={r.key} open={openForm === r.key} title={`${r.icon} ${r.title}`} onClose={() => setOpenForm(null)}>
+          <r.Form onDone={() => setOpenForm(null)} />
+        </Modal>
+      ))}
       <div className="grid-2 mt">
         <Card tone="info" title={`🗣️ שיחות${talks.data ? ` (${talks.data.length})` : ""}`}>
           {talks.data?.length ? (
@@ -83,16 +91,16 @@ export function MgmtLogPage() {
   );
 }
 
-function TalkForm() {
+function TalkForm({ onDone }: { onDone: () => void }) {
   const act = useAction();
   const names = useNames();
   const empty = { discordId: "", subject: "", attendees: "", notes: "" };
   const [form, setForm] = useState(empty);
   return (
-    <Card tone="gold" title="רישום שיחה">
+    <>
       <form className="form" onSubmit={async (e) => {
         e.preventDefault();
-        if (await act(() => post("/mgmt-log/talks", form), "השיחה נרשמה.")) setForm(empty);
+        if (await act(() => post("/mgmt-log/talks", form), "השיחה נרשמה.")) { setForm(empty); onDone(); }
       }}>
         <label className="lbl">חבר הצוות (Discord ID)
           <input required dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={form.discordId} onChange={(e) => setForm({ ...form, discordId: e.target.value.trim() })} />
@@ -105,22 +113,22 @@ function TalkForm() {
         <div className="btns"><button className="btn primary">רישום שיחה</button></div>
       </form>
       <CopyPreview what="נוסח השיחה" text={talkText(form)} names={names} />
-    </Card>
+    </>
   );
 }
 
-function TrainingForm() {
+function TrainingForm({ onDone }: { onDone: () => void }) {
   const act = useAction();
   const names = useNames();
   const me = useContext(MeContext);
   const empty = { trainerId: "", trainees: "", subject: "", notes: "" };
   const [form, setForm] = useState(empty);
   return (
-    <Card tone="gold" title="רישום הדרכה">
+    <>
       <form className="form" onSubmit={async (e) => {
         e.preventDefault();
         const { trainerId, ...rest } = form;
-        if (await act(() => post("/mgmt-log/trainings", { ...rest, ...(trainerId ? { trainerId } : {}) }), "ההדרכה נרשמה.")) setForm(empty);
+        if (await act(() => post("/mgmt-log/trainings", { ...rest, ...(trainerId ? { trainerId } : {}) }), "ההדרכה נרשמה.")) { setForm(empty); onDone(); }
       }}>
         <label className="lbl">חבר ההנהלה שהעביר (Discord ID. ריק = אתה)
           <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={form.trainerId} onChange={(e) => setForm({ ...form, trainerId: e.target.value.trim() })} />
@@ -133,18 +141,19 @@ function TrainingForm() {
         <div className="btns"><button className="btn primary">רישום הדרכה</button></div>
       </form>
       <CopyPreview what="נוסח ההדרכה" text={trainingText(form, me?.user.discordId ?? "")} names={names} />
-    </Card>
+    </>
   );
 }
 
 /** התפקדות חסימה: רק נוסח להעתקה לדיסקורד. לא נשמר באתר ולא נשלח אוטומטית */
-function BlockForm() {
+function BlockForm(_: { onDone: () => void }) {
   const names = useNames();
   const me = useContext(MeContext);
   const empty: BlockFields = { by: me?.user.discordId ?? "", player: "", kind: "", reason: "" };
   const [form, setForm] = useState(empty);
   return (
-    <Card tone="gold" title="⛔ התפקדות חסימה" desc="ממלאים, בודקים בתצוגה ומעתיקים לערוץ בדיסקורד. החסימה לא נשמרת באתר.">
+    <>
+      <p className="hint">ממלאים, בודקים בתצוגה ומעתיקים לערוץ בדיסקורד. החסימה לא נשמרת באתר.</p>
       <div className="form">
         <label className="lbl">תיוג ההנהלה שביצעה (Discord ID)
           <input dir="ltr" maxLength={200} placeholder={PEOPLE_HINT} value={form.by} onChange={(e) => setForm({ ...form, by: e.target.value })} />
@@ -164,6 +173,78 @@ function BlockForm() {
         <div className="btns"><button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button></div>
       </div>
       <CopyPreview what="נוסח החסימה" text={blockText(form)} names={names} missing={blockMissing(form)} />
-    </Card>
+    </>
+  );
+}
+
+/** התפקדות שיגור: רק נוסח להעתקה לדיסקורד. לא נשמר באתר ולא נשלח אוטומטית */
+function TeleportForm(_: { onDone: () => void }) {
+  const names = useNames();
+  const me = useContext(MeContext);
+  const empty: TeleportFields = { by: me?.user.discordId ?? "", reason: "", justified: "", items: [{ name: "", qty: "" }], where: "", to: "" };
+  const [form, setForm] = useState(empty);
+  const setItem = (k: number, patch: Partial<TeleportFields["items"][number]>) =>
+    setForm({ ...form, items: form.items.map((it, j) => (j === k ? { ...it, ...patch } : it)) });
+  return (
+    <>
+      <p className="hint">ממלאים, בודקים בתצוגה ומעתיקים לערוץ בדיסקורד. השיגור לא נשמר באתר.</p>
+      <div className="form">
+        <label className="lbl">שם ההנהלה ששיגר (Discord ID)
+          <input dir="ltr" maxLength={200} value={form.by} onChange={(e) => setForm({ ...form, by: e.target.value })} />
+        </label>
+        <label className="lbl">סיבה<input maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
+        <label className="lbl">סיבה מוצדקת<input maxLength={300} value={form.justified} onChange={(e) => setForm({ ...form, justified: e.target.value })} /></label>
+        <div className="lbl">מה שוגר
+          {form.items.map((it, k) => (
+            <div className="tp-item" key={k}>
+              <input dir="ltr" maxLength={100} placeholder="שם הפריט, למשל radio" aria-label={`פריט ${k + 1}`} value={it.name} onChange={(e) => setItem(k, { name: e.target.value })} />
+              <input dir="ltr" inputMode="numeric" maxLength={12} placeholder="כמות" aria-label={`כמות לפריט ${k + 1}`} value={it.qty} onChange={(e) => setItem(k, { qty: e.target.value.replace(/[^\d,.]/g, "") })} />
+              {form.items.length > 1 && <button type="button" className="btn small" aria-label={`הסרת פריט ${k + 1}`} onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== k) })}>×</button>}
+            </div>
+          ))}
+          {form.items.length < 30 && <button type="button" className="btn small tp-add" onClick={() => setForm({ ...form, items: [...form.items, { name: "", qty: "" }] })}>+ הוספת פריט</button>}
+        </div>
+        <div className="lbl">איפה בוצע
+          <div className="chips" role="group" aria-label="איפה בוצע">
+            {TELEPORT_WHERE.map((w) => (
+              <button key={w} type="button" className="chip" aria-pressed={form.where === w} onClick={() => setForm({ ...form, where: w })}>{w}</button>
+            ))}
+          </div>
+        </div>
+        <label className="lbl">למי (Discord ID, או שם אם אין)
+          <input maxLength={200} value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
+        </label>
+        <p className="hint">קבצים או תמונות (לא חובה): מצרפים ידנית בדיסקורד אחרי ההדבקה.</p>
+        <div className="btns"><button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button></div>
+      </div>
+      <CopyPreview what="נוסח השיגור" text={teleportText(form)} names={names} missing={teleportMissing(form)} />
+    </>
+  );
+}
+
+/** כל ההתפקדויות בעמוד: כפתור שפותח חלון עם הטופס */
+const RECORDS: { key: string; icon: string; title: string; desc: string; Form: (p: { onDone: () => void }) => ReactNode }[] = [
+  { key: "talk", icon: "🗣️", title: "רישום שיחה", desc: "נשמר באתר", Form: TalkForm },
+  { key: "training", icon: "🎓", title: "רישום הדרכה", desc: "נשמר באתר", Form: TrainingForm },
+  { key: "block", icon: "⛔", title: "התפקדות חסימה", desc: "העתקה לדיסקורד", Form: BlockForm },
+  { key: "teleport", icon: "🚀", title: "התפקדות שיגורים", desc: "העתקה לדיסקורד", Form: TeleportForm },
+];
+
+/** חלון לטופס. Esc או לחיצה מחוץ לחלון סוגרים, והטיוטה נשמרת עד שסוגרים את העמוד */
+function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && !ref.current?.open) ref.current?.showModal();
+    if (!open && ref.current?.open) ref.current.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="record-modal" aria-label={title} onClose={onClose}
+      onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div className="record-head">
+        <h2 className="card-title">{title}</h2>
+        <button type="button" className="btn small" aria-label="סגירה" onClick={onClose}>✕</button>
+      </div>
+      {children}
+    </dialog>
   );
 }
