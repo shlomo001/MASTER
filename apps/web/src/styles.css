@@ -718,3 +718,64 @@ dialog.palette { padding: 14px; border-radius: 16px; }
   .page-head { padding: 18px 16px; border-radius: 16px; }
   .page-head::after { width: 160px; height: 160px; top: -50px; left: -70px; }
 }
+
+/* ---------- אייקונים בתפריט, מועדפים ועמוד הבית ---------- */
+.brand-name { text-align: right; }
+.nav-icon {
+  flex: 0 0 30px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px;
+  background: #191f26; border: 1px solid #242c35; color: #63cbf0;
+}
+.nav-icon svg, .launch-icon svg { width: 15px; height: 15px; }
+.nav a.active .nav-icon { background: var(--gold); border-color: transparent; color: var(--gold-ink); }
+.nav-label { flex: 1; min-width: 0; }
+.nav-fav { color: #eec354; font-size: 15px; }
+.nav-fav:first-child { margin-inline-start: auto; }
+.page-head { padding-inline-end: 28px; padding-inline-start: 28px; }
+.page-head:has(> .pin-tool) { padding-left: 95px; }
+.pin-tool {
+  position: absolute; left: 28px; top: 28px; z-index: 2; width: 38px; height: 38px; padding: 0;
+  display: grid; place-items: center; border-radius: 9px; border: 1px solid #34495c; background: #151e29;
+  color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer;
+}
+.pin-tool:hover { border-color: var(--act-line); }
+.pin-tool[aria-pressed="true"] { color: #eec354; }
+.page-head.welcome > div:first-child::before { content: "ברוך שובך · NEW GAMERS"; }
+.welcome-row { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; }
+.welcome-row > div { flex: 1 1 280px; min-width: 0; }
+.page-head.welcome > div:first-child { display: block; }
+.page-head.welcome > div:first-child::before { margin-bottom: 10px; }
+.welcome-ring {
+  width: 104px; height: 104px; flex: none; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  font: 800 34px var(--body); background: #163a4d; border: 3px solid var(--gold);
+  box-shadow: 0 0 0 5px rgba(139, 92, 246, .33), 0 0 30px rgba(37, 198, 237, .2);
+}
+.welcome-ring img { width: 100%; height: 100%; object-fit: cover; }
+.page-title em { font-style: normal; color: var(--gold); }
+.welcome-actions { margin-top: 14px; }
+.sec-title { display: flex; align-items: center; gap: 8px; font: 750 16px var(--body); color: var(--ink); margin: 6px 0 10px; }
+.sec-mark { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); background: #151e29; color: #eec354; font-size: 14px; }
+.launch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.launch {
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 3px; min-height: 103px;
+  padding: 12px 14px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); color: #f4f4f7; text-decoration: none;
+}
+.launch:hover { background: #171c24; border-color: color-mix(in srgb, var(--gold) 50%, var(--line)); text-decoration: none; }
+.launch strong { font-weight: 720; }
+.launch small { color: var(--muted); font-size: 14px; }
+.launch-icon { width: 29px; height: 29px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-2); color: var(--ink); margin-bottom: 4px; }
+.pill-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.count-pill {
+  --c: #25c6ed; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px;
+  padding: 6px 16px 6px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line));
+  background: color-mix(in srgb, var(--c) 18%, #10161d); color: #fff; font-weight: 700; text-decoration: none;
+}
+.count-pill:hover { border-color: var(--c); text-decoration: none; }
+.count-pill b { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #0b1118; font-size: 14px; }
+.count-pill.tone-warning { --c: #f59e0b; }
+.count-pill.tone-purple { --c: #a855f7; }
+@media (max-width: 860px) {
+  .page-head:has(> .pin-tool) { padding-left: 64px; }
+  .pin-tool { left: 12px; top: 12px; }
+  .welcome-row { gap: 14px; }
+  .welcome-ring { width: 72px; height: 72px; font-size: 24px; }
+}
