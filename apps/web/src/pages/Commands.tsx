@@ -14,7 +14,7 @@ export function rich(text: string): ReactNode[] {
 }
 
 /** הפקודה, כשהשדות שלה מסומנים */
-function CmdCode({ cmd, params }: { cmd: string; params: Param[] }) {
+export function CmdCode({ cmd, params }: { cmd: string; params: Param[] }) {
   const parts = cmd.split(/(\{\w+\??\})/g);
   return (
     <code className="cmd-code" dir="ltr">

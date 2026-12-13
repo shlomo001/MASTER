@@ -1,12 +1,14 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, post } from "../lib/api";
 import { parseTraining, TRAINING_FORMAT_HINT } from "../lib/trainingText";
 import { CopyPreview } from "../discordPreview";
 import { idsIn, trainingText } from "../lib/records";
-import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, useAction } from "../ui";
-import { rich } from "./Commands";
+import type { Cmd, CommandsData } from "../lib/commands";
+import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, useAction, useToast } from "../ui";
+import { CmdCode, rich } from "./Commands";
+import { TrainingForm } from "./MgmtLog";
 
 interface Chapter { id: string; rankKey: string; position: number; number: number | null; title: string; body: string }
 interface Guide { rankKey: string; rankName: string; title: string; about: string; chapters: Chapter[] }
@@ -30,39 +32,86 @@ function Body({ text }: { text: string }) {
   );
 }
 
-/** מדריכי ההדרכה, לכל דרגה, למי שמעביר את ההדרכה. רק מנהלים והנהלה */
+/** צבע לתגית הדרגה בכרטיסי ההדרכות, לפי הסדר */
+const RANK_COLORS = ["#9f43e2", "#2ecc71", "#018dff", "#11806a", "#e67e22", "#e84393"];
+
+/** סימן "!" עם הסבר שנפתח בלחיצה. ההסבר למדריך, לא להקראה */
+function Help({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <span className="ng-help">
+      <button type="button" className="ng-help-button" aria-label={`הסבר: ${label}`} aria-expanded={open} aria-controls={id}
+        onClick={() => setOpen(!open)} onBlur={() => setOpen(false)}>!</button>
+      <span className="ng-help-pop" id={id} role="tooltip" hidden={!open}>{text}</span>
+    </span>
+  );
+}
+
+/** מסלולי ההדרכה: קודם בוחרים דרגה, ואז אשף ההדרכה של אותה דרגה. רק מנהלים והנהלה */
 export function TrainingsPage() {
   const q = useQuery({ queryKey: ["trainings"], queryFn: () => api<{ guides: Guide[]; canEdit: boolean }>("/me/trainings") });
-  const [rank, setRank] = useState<string | null>(null);
+  const me = useContext(MeContext);
+  const canRecord = !!(me?.owner || me?.mgmtMember || me?.mgmtAdmin);
+  const [params, setParams] = useSearchParams();
   const [edit, setEdit] = useState(false);
   const d = q.data;
-  const guide = d?.guides.find((g) => g.rankKey === rank) ?? d?.guides[0];
+  const guide = d?.guides.find((g) => g.rankKey === params.get("rank"));
+  const editBtn = d?.canEdit && guide && (
+    <button type="button" className={`btn${edit ? " primary" : ""}`} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? "סיום עריכה" : "עריכת הפרקים"}</button>
+  );
+  useEffect(() => { document.title = guide ? `${guide.rankName} · הדרכות` : "הדרכות"; }, [guide]);
+
+  if (!d) return (<><PageHead title="הדרכות" sub="מסלולי הדרכה לצוות NEW GAMERS" /><Card desc={q.isLoading ? "טוען..." : errText(q.error)} /></>);
+
+  if (!guide) return (
+    <>
+      <PageHead title="הדרכות" sub="מסלולי הדרכה לצוות NEW GAMERS" />
+      <Card>
+        <h2 className="tr-h2">כל הכבוד על הצטרפותך לצוות השרת NEW GAMERS!</h2>
+        <p className="hint">כדי להתחיל, בחר את הדרגה שאליה המשתתפים מצטרפים. במסך הבא תבחר בין אדם אחד לקבוצה.</p>
+      </Card>
+      <div className="tr-rank-grid mt">
+        {d.guides.map((g, i) => (
+          <section key={g.rankKey} className="card tr-rank-card">
+            <span className="role-tag" style={{ "--role": RANK_COLORS[i % RANK_COLORS.length] } as CSSProperties}><i aria-hidden="true" />{g.rankName}</span>
+            <h2 className="tr-h2">{g.title}</h2>
+            <p className="hint">{g.chapters.length} חלקים להקראה</p>
+            <div className="btns">
+              <button type="button" className="btn" onClick={() => setParams({ rank: g.rankKey })}>פתח הדרכת {g.rankName}</button>
+              <Help label={`הדרכת ${g.rankName}`} text={`פותח את ההדרכה לדרגת ${g.rankName}. לא נשמר רישום עד מילוי הטופס.`} />
+            </div>
+          </section>
+        ))}
+      </div>
+      {canRecord && (
+        <details className="tr-manual mt">
+          <summary>רישומי הדרכות ידניים</summary>
+          <p className="hint">כאן אפשר לתעד הדרכה שכבר התקיימה, בלי לעבור על הטקסט להקראה.</p>
+          <Card><TrainingForm onDone={() => undefined} /></Card>
+        </details>
+      )}
+    </>
+  );
 
   return (
     <>
-      <PageHead title="הדרכות" sub="בוחרים למי מעבירים, רושמים, מקריאים פרק אחרי פרק ומסיימים. ההערות עם 📝 הן למדריך ולא נאמרות לנבחנים."
-        actions={d?.canEdit && <button type="button" className={`btn${edit ? " primary" : ""}`} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? "סיום עריכה" : "עריכה"}</button>} />
-      {!d || !guide ? <Card desc={q.isLoading ? "טוען..." : errText(q.error)} /> : (
+      <PageHead title={guide.rankName} sub={guide.title} actions={editBtn} />
+      {edit ? (
         <>
-          <div className="chips" role="group" aria-label="דרגה">
-            {d.guides.map((g) => <button key={g.rankKey} type="button" className="chip" aria-pressed={g.rankKey === guide.rankKey} onClick={() => setRank(g.rankKey)}>{g.rankName}</button>)}
-          </div>
-          {edit ? (
-            <>
-              <Card className="mt" tone="gold" title={guide.title}>
-                {guide.about && <p className="card-desc">{guide.about}</p>}
-                <GuideForm guide={guide} />
-              </Card>
-              {guide.chapters.map((c, i) => (
-                <ChapterCard key={c.id} c={c} edit first={i === 0} last={i === guide.chapters.length - 1} />
-              ))}
-              {!guide.chapters.length && <Card className="mt"><Empty>אין עדיין פרקים במדריך הזה.</Empty></Card>}
-              <NewChapter rankKey={guide.rankKey} />
-              <HiddenChapters rankKey={guide.rankKey} />
-            </>
-          ) : <TrainingWizard key={guide.rankKey} guide={guide} />}
+          <div className="btns tr-course-tabs"><button type="button" className="btn" onClick={() => setParams({})}>← כל ההדרכות</button></div>
+          <Card className="mt" tone="gold" title={guide.title}>
+            {guide.about && <p className="card-desc">{guide.about}</p>}
+            <GuideForm guide={guide} />
+          </Card>
+          {guide.chapters.map((c, i) => (
+            <ChapterCard key={c.id} c={c} edit first={i === 0} last={i === guide.chapters.length - 1} />
+          ))}
+          {!guide.chapters.length && <Card className="mt"><Empty>אין עדיין פרקים במדריך הזה.</Empty></Card>}
+          <NewChapter rankKey={guide.rankKey} />
+          <HiddenChapters rankKey={guide.rankKey} />
         </>
-      )}
+      ) : <TrainingWizard key={guide.rankKey} guide={guide} canRecord={canRecord} />}
     </>
   );
 }
@@ -101,77 +150,135 @@ function StepBar({ stage }: { stage: Stage }) {
     <ol className="tr-steps" aria-label="שלבי ההדרכה">
       {STEPS.map((label, i) => (
         <li key={label} className={i < at ? "is-complete" : undefined} aria-current={i === at ? "step" : undefined}>
-          <span aria-hidden="true">{i < at ? "✓" : i + 1}</span>{label}
+          <span aria-hidden="true">{i + 1}</span>{label}
         </li>
       ))}
     </ol>
   );
 }
 
-function TrainingWizard({ guide }: { guide: Guide }) {
+/** נוסח ההתפקדות להעתקה, בתוך "פתח וסגור" */
+function Registration({ s }: { s: Session }) {
   const me = useContext(MeContext);
-  const canRecord = !!(me?.owner || me?.mgmtMember || me?.mgmtAdmin);
+  return (
+    <details className="tr-registration">
+      <summary>התפקדות ההדרכה · נוסח להעתקה</summary>
+      <p className="hint">זה הרישום שאפשר לשתף בדיסקורד. הכפתור מעתיק אותו בלבד.</p>
+      <CopyPreview what="נוסח ההדרכה" text={trainingText(s.form, me?.user.discordId ?? "")} optional />
+    </details>
+  );
+}
+
+function TrainingWizard({ guide, canRecord }: { guide: Guide; canRecord: boolean }) {
   const [s, setS] = useState<Session>(() => loadSession(guide.rankKey));
+  const [tab, setTab] = useState<"course" | "commands">("course");
   const update = (patch: Partial<Session>) => setS((prev) => { const next = { ...prev, ...patch }; saveSession(guide.rankKey, next); return next; });
   const top = useRef<HTMLDivElement>(null);
   const go = (stage: Stage, patch: Partial<Session> = {}) => {
+    setTab("course");
     update({ ...patch, stage });
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
-  const restart = () => { const fresh = emptySession(); saveSession(guide.rankKey, fresh); setS(fresh); };
-  const inProgress = s.stage === "welcome" && (s.number != null || s.done.length > 0 || !!s.form.trainees.trim());
+  const restart = () => { const fresh = emptySession(); saveSession(guide.rankKey, fresh); setS(fresh); setTab("course"); };
+  const resumable = s.stage === "welcome" && (s.number != null || s.done.length > 0);
+  const commands = useQuery({ queryKey: ["commands"], queryFn: () => api<CommandsData>("/me/commands") });
+  const rankCmds = (commands.data?.commands ?? []).filter((c) => c.section === "game" && c.rankKey === guide.rankKey);
 
   return (
-    <div ref={top} className="tr-wizard mt">
-      <div className="tr-tabs btns">
-        <Link className="btn small" to="/commands">📖 פקודות</Link>
-        {s.stage !== "welcome" && <button type="button" className="btn small" onClick={restart}>הדרכה חדשה: יחיד או קבוצה</button>}
+    <div ref={top} className="tr-workflow">
+      <div className="tr-course-tabs" role="group" aria-label="תצוגה">
+        <button type="button" className="btn" aria-pressed={tab === "course"} onClick={() => setTab("course")}>הדרכת {guide.rankName}</button>
+        <button type="button" className="btn" aria-pressed={tab === "commands"} onClick={() => setTab("commands")}>פקודות הדרגה ({rankCmds.length})</button>
+        {(tab === "commands" || s.stage !== "welcome") && <button type="button" className="btn tr-restart" onClick={restart}>הדרכה חדשה: יחיד או קבוצה</button>}
       </div>
-      <StepBar stage={s.stage} />
-      {s.stage === "welcome" && (
-        <Card className="tr-intro">
-          <span className="tr-eyebrow">{guide.title}</span>
-          <h2 className="tr-title">למי מעבירים את ההדרכה?</h2>
-          <p className="hint">קודם בוחרים למי מעבירים, ואז ממלאים רישום קצר. אחרי הרישום נפתח הטקסט להקראה.</p>
-          <div className="tr-choices">
-            <button type="button" className="tr-choice" onClick={() => go("report", { mode: "solo", number: null, done: [] })}>
-              <span className="tr-choice-icon" aria-hidden="true">👤</span>
-              <span><strong>{MODE_LABEL.solo}</strong><small>משתתף אחד או משתתפת אחת</small></span>
-            </button>
-            <button type="button" className="tr-choice" onClick={() => go("report", { mode: "group", number: null, done: [] })}>
-              <span className="tr-choice-icon" aria-hidden="true">👥</span>
-              <span><strong>{MODE_LABEL.group}</strong><small>שני משתתפים או יותר</small></span>
-            </button>
-          </div>
-          {inProgress && (
-            <div className="btns mt">
-              <button type="button" className="btn primary" onClick={() => go(s.number != null || s.done.length ? "reading" : "report")}>המשך ההדרכה שהתחלת ({MODE_LABEL[s.mode]})</button>
-            </div>
+
+      {tab === "commands" ? (
+        <RankCommands guide={guide} rows={rankCmds} data={commands.data} loading={commands.isLoading} />
+      ) : (
+        <>
+          <StepBar stage={s.stage} />
+          {s.stage === "welcome" && (
+            <section className="card tr-intro">
+              <span className="tr-eyebrow">{guide.title}</span>
+              <h2>למי מעבירים את ההדרכה?</h2>
+              <p className="hint">כל הכבוד על ההצטרפות לצוות NEW GAMERS! קודם בוחרים למי מעבירים את ההדרכה, ואז ממלאים רישום קצר. אחרי הרישום ייפתח הטקסט להקראה.</p>
+              <div className="tr-choices">
+                <div className="tr-choice-wrap">
+                  <button type="button" className="tr-choice" onClick={() => go("report", { mode: "solo", number: null, done: [] })}>
+                    <span className="tr-choice-icon" aria-hidden="true">👤</span>
+                    <span><strong>{MODE_LABEL.solo}</strong><small>משתתף אחד או משתתפת אחת</small></span>
+                  </button>
+                  <Help label={MODE_LABEL.solo} text="מזינים תיוג או מזהה של אדם אחד בדיסקורד." />
+                </div>
+                <div className="tr-choice-wrap">
+                  <button type="button" className="tr-choice" onClick={() => go("report", { mode: "group", number: null, done: [] })}>
+                    <span className="tr-choice-icon" aria-hidden="true">👥</span>
+                    <span><strong>{MODE_LABEL.group}</strong><small>שני משתתפים או יותר</small></span>
+                  </button>
+                  <Help label={MODE_LABEL.group} text="מזינים תיוגים או מזהים של כל המשתתפים בטופס אחד. הטקסט להקראה פונה לקבוצה." />
+                </div>
+              </div>
+              {resumable && <div className="btns"><button type="button" className="btn" onClick={() => go("reading")}>המשך הדרכה שנרשמה</button></div>}
+            </section>
           )}
-          {guide.about && <p className="card-desc mt">{guide.about}</p>}
-        </Card>
-      )}
-      {s.stage === "report" && <ReportStep guide={guide} s={s} canRecord={canRecord} update={update} go={go} />}
-      {s.stage === "reading" && <ReadingStep guide={guide} s={s} update={update} go={go} />}
-      {s.stage === "done" && (
-        <Card className="tr-intro tr-completed">
-          <span className="tr-eyebrow">✓ הדרכה הושלמה</span>
-          <h2 className="tr-title">כל הכבוד, סיימנו את ההדרכה!</h2>
-          <p>{s.mode === "solo" ? "בהצלחה בתפקיד החדש בצוות NEW GAMERS!" : "בהצלחה לכולכם בתפקיד בצוות NEW GAMERS!"}</p>
-          <p className="hint">
-            {s.number != null ? `ההדרכה נרשמה באתר (#${s.number}). אם צריך גם בדיסקורד, אפשר להעתיק מכאן.` : "ההדרכה לא נרשמה באתר מכאן. אפשר להעתיק את הנוסח לדיסקורד, או לרשום ב-/training add."}
-          </p>
-          <details className="tr-registration">
-            <summary>התפקדות ההדרכה · נוסח להעתקה</summary>
-            <CopyPreview what="נוסח ההדרכה" text={trainingText(s.form, me?.user.discordId ?? "")} optional />
-          </details>
-          <div className="btns mt">
-            <button type="button" className="btn" onClick={() => { const d = document.querySelector<HTMLDetailsElement>(".tr-registration"); if (d) d.open = true; window.print(); }}>הדפסת הרישום</button>
-            <button type="button" className="btn primary" onClick={restart}>התחלת הדרכה חדשה</button>
-          </div>
-        </Card>
+          {s.stage === "report" && <ReportStep guide={guide} s={s} canRecord={canRecord} update={update} go={go} />}
+          {s.stage === "reading" && <ReadingStep guide={guide} s={s} update={update} go={go} />}
+          {s.stage === "done" && (
+            <section className="card tr-intro tr-completed">
+              <span className="tr-eyebrow">✓ הדרכה הושלמה</span>
+              <h2>כל הכבוד, סיימנו את ההדרכה!</h2>
+              <p>{s.mode === "solo" ? "בהצלחה בתפקיד החדש שלך בצוות NEW GAMERS!" : "בהצלחה לכולכם בתפקיד בצוות NEW GAMERS!"}</p>
+              <p className="hint">
+                {s.number != null
+                  ? `ההדרכה נרשמה באתר (#${s.number}) וסומנה כהושלמה. אם צריך לדווח בדיסקורד, פתח את ההתפקדות, העתק והדבק אותה בחדר המתאים.`
+                  : "ההדרכה סומנה כהושלמה. היא לא נרשמה באתר מכאן: אפשר להעתיק את ההתפקדות לדיסקורד, או לרשום אותה ב-/training add."}
+              </p>
+              <Registration s={s} />
+              <div className="btns">
+                <button type="button" className="btn" onClick={() => { const el = top.current?.querySelector<HTMLDetailsElement>(".tr-registration"); if (el) el.open = true; window.print(); }}>הדפס רישום</button>
+                <button type="button" className="btn" onClick={restart}>התחל הדרכה חדשה</button>
+              </div>
+            </section>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+function RankCommands({ guide, rows, data, loading }: { guide: Guide; rows: Cmd[]; data?: CommandsData; loading: boolean }) {
+  const toast = useToast();
+  const copy = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); toast("success", "התחביר הועתק."); }
+    catch { toast("danger", "לא הצלחתי להעתיק. אפשר לסמן ולהעתיק ידנית."); }
+  };
+  return (
+    <>
+      <Card title={`פקודות לדרגת ${guide.rankName}`}>
+        <p className="hint">{loading ? "טוען..." : `${rows.length} פקודות`} · <Link to="/commands">לכל הפקודות</Link></p>
+      </Card>
+      <div className="tr-cmd-grid mt">
+        {rows.map((c) => (
+          <section key={c.id} className="card tr-cmd-card">
+            <p className="hint">{guide.rankName}{c.group ? ` · ${c.group}` : ""}</p>
+            <div className="tr-cmd-box">{data && <CmdCode cmd={c.cmd} params={data.params} />}</div>
+            <p>{rich(c.description)}</p>
+            {c.note && <p className="hint">{rich(c.note)}</p>}
+            <div className="btns"><button type="button" className="btn" onClick={() => void copy(c.cmd.replace(/\{(\w+)\??\}/g, "$1"))}>העתק תחביר</button></div>
+          </section>
+        ))}
+      </div>
+      {!loading && !rows.length && <Card className="mt"><Empty>אין פקודות לדרגה הזו.</Empty></Card>}
+    </>
+  );
+}
+
+function Field({ label, help, children }: { label: string; help: string; children: ReactNode }) {
+  return (
+    <label className="tr-field">
+      <span className="tr-field-top">{label}<Help label={label} text={help} /></span>
+      {children}
+    </label>
   );
 }
 
@@ -182,19 +289,18 @@ function ReportStep({ guide, s, canRecord, update, go }: {
   const act = useAction();
   const [error, setError] = useState("");
   const f = s.form;
-  const set = (patch: Partial<Session["form"]>) => update({ form: { ...f, ...patch } });
-  const check = (): boolean => {
-    const ids = idsIn(f.trainees);
-    if (s.mode === "solo" && ids.length !== 1) { setError("בהדרכה לאדם אחד מזינים תיוג או מזהה אחד בלבד."); return false; }
-    if (s.mode === "group" && ids.length < 2) { setError("בהדרכה קבוצתית צריך לפחות שני נבחנים שונים."); return false; }
-    if (!f.subject.trim()) { setError("יש למלא נושא להדרכה."); return false; }
-    setError("");
-    return true;
-  };
+  const set = (patch: Partial<Session["form"]>) => { setError(""); update({ form: { ...f, ...patch } }); };
+  const who = s.mode === "solo" ? "הנבחן" : "הנבחנים";
   const submit = async () => {
-    if (!check()) return;
-    if (!canRecord) { go("reading"); return; }
+    const ids = idsIn(f.trainees);
+    if (f.trainerId.trim() && !/^\d{17,20}$/.test(f.trainerId.trim())) { setError("הזן Discord ID תקין של מי שהעביר את ההדרכה."); return; }
+    if (!ids.length) { setError("הזן מזהי Discord או תיוגים תקינים, מופרדים ברווח."); return; }
+    if (s.mode === "solo" && ids.length !== 1) { setError("בהדרכה אישית מזינים מזהה אחד בלבד."); return; }
+    if (s.mode === "group" && ids.length < 2) { setError("בהדרכה קבוצתית צריך לפחות שני נבחנים שונים."); return; }
+    if (!f.subject.trim()) { setError("יש למלא נושא להדרכה."); return; }
+    setError("");
     const notes = f.notes.trim() || "xxx";
+    if (!canRecord) { go("reading", { form: { ...f, notes } }); return; }
     let num: number | null = null;
     const ok = await act(async () => {
       num = (await post<{ number: number }>("/mgmt-log/trainings", { trainees: f.trainees, subject: f.subject, notes, ...(f.trainerId.trim() ? { trainerId: f.trainerId.trim() } : {}) })).number;
@@ -202,27 +308,31 @@ function ReportStep({ guide, s, canRecord, update, go }: {
     if (ok) go("reading", { number: num, form: { ...f, notes } });
   };
   return (
-    <Card className="tr-intro">
-      <span className="tr-eyebrow">{MODE_LABEL[s.mode]} · {guide.title}</span>
-      <h2 className="tr-title">רישום הדרכה</h2>
-      <p className="hint">{canRecord ? "לחיצה על ״רישום הדרכה״ שומרת את ההתפקדות באתר ופותחת את הטקסט להקראה." : "הרישום עצמו נעשה ב-/training add. כאן ממלאים כדי שיהיה נוסח מוכן להעתקה בסוף."}</p>
-      <form className="form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <label className="lbl">חבר ההנהלה שהעביר (Discord ID. ריק = אתה)
-          <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={f.trainerId} onChange={(e) => set({ trainerId: e.target.value.trim() })} />
-        </label>
-        <label className="lbl">{s.mode === "solo" ? "הנבחן או הנבחנת" : "הנבחנים"}
-          <input required dir="ltr" maxLength={1500} placeholder={s.mode === "solo" ? "תיוג או מזהה דיסקורד" : "תיוגים או מזהי דיסקורד, מופרדים ברווח"} value={f.trainees} onChange={(e) => set({ trainees: e.target.value })} />
-        </label>
-        <label className="lbl">נושא<input required maxLength={300} placeholder="למשל הדרכת הלפר לצוות" value={f.subject} onChange={(e) => set({ subject: e.target.value })} /></label>
-        <label className="lbl">הערות (ריק = xxx)<textarea maxLength={500} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></label>
-        {error && <p className="hint tr-err" role="alert">{error}</p>}
+    <section className="card tr-report">
+      <h2>רישום הדרכה</h2>
+      <p className="hint">{MODE_LABEL[s.mode]} · {guide.title}</p>
+      <p className="hint">{canRecord ? "לחיצה על ״רישום הדרכה״ שומרת את ההתפקדות באתר ופותחת את הטקסט להקראה. לא נשלחת הודעה לדיסקורד." : "הרישום עצמו נעשה ב-/training add. כאן ממלאים כדי שיהיה נוסח מוכן להעתקה."}</p>
+      <form className="tr-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <Field label="חבר ההנהלה שהעביר" help="אם העברת את ההדרכה אפשר להשאיר ריק. אם מישהו אחר מעביר, הדבק את מזהה הדיסקורד שלו.">
+          <input dir="ltr" inputMode="numeric" maxLength={20} autoComplete="off" value={f.trainerId} onChange={(e) => set({ trainerId: e.target.value.trim() })} />
+        </Field>
+        <Field label={who} help={s.mode === "solo" ? "הדבק תיוג אחד או מזהה אחד מדיסקורד. שם תצוגה לבדו לא מספיק." : "הדבק תיוגים או מזהים של לפחות שני אנשים שונים. הפרד ביניהם ברווח."}>
+          <input dir="ltr" maxLength={1500} autoComplete="off" placeholder={s.mode === "solo" ? "תיוג או מזהה דיסקורד" : "תיוגים או מזהי דיסקורד, מופרדים ברווח"} value={f.trainees} onChange={(e) => set({ trainees: e.target.value })} />
+        </Field>
+        <Field label="נושא" help="כתוב בקצרה על מה ההדרכה. לדוגמה: הדרכת הלפר לצוות.">
+          <input maxLength={300} placeholder="למשל הדרכה לצוות" value={f.subject} onChange={(e) => set({ subject: e.target.value })} />
+        </Field>
+        <Field label="הערות" help="אפשר להוסיף משהו שחשוב לזכור. אם משאירים ריק, נכתב xxx באופן אוטומטי.">
+          <textarea rows={3} maxLength={500} value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
+        </Field>
         <div className="btns">
-          <button className="btn primary">{canRecord ? "רישום הדרכה" : "המשך להקראה"}</button>
-          {canRecord && <button type="button" className="btn" onClick={() => { if (check()) go("reading"); }}>דילוג, ארשום אחר כך</button>}
-          <button type="button" className="btn" onClick={() => go("welcome")}>חזרה לבחירת משתתפים</button>
+          <button type="submit" className="btn tr-submit">רישום הדרכה</button>
+          {canRecord && <button type="button" className="btn" onClick={() => go("reading", { number: null })}>דילוג, ארשום אחר כך</button>}
+          <button type="button" className="btn" onClick={() => go(s.number != null ? "reading" : "welcome")}>{s.number != null ? "חזרה להדרכה" : "חזרה לבחירת משתתפים"}</button>
         </div>
+        {error && <p className="tr-err" role="alert">{error}</p>}
       </form>
-    </Card>
+    </section>
   );
 }
 
@@ -237,44 +347,46 @@ function ReadingStep({ guide, s, update, go }: { guide: Guide; s: Session; updat
     el?.focus({ preventScroll: true });
     el?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  const label = (c: Chapter) => `${c.number != null ? `פרק ${c.number} · ` : ""}${c.title}`;
+  const label = (c: Chapter) => `${c.number != null ? `${c.number}. ` : ""}${c.title}`;
   return (
     <>
-      <Card className="tr-intro">
-        <span className="tr-eyebrow">תסריט להקראה · {MODE_LABEL[s.mode]}{s.number != null ? ` · נרשמה #${s.number}` : ""}</span>
-        <h2 className="tr-title">{guide.title}</h2>
-        <p className="hint">מקריאים את הפרקים לפי הסדר. אפשר לסמן פרק אחרי שקראת אותו, או ללחוץ על שמו ברשימה כדי לקפוץ אליו. ההערות עם 📝 הן בשבילך, לא צריך להקריא אותן.</p>
-      </Card>
-      <div className="tr-lecture mt">
+      <section className="card">
+        <h2 className="tr-h2">{guide.title}</h2>
+        <p className="hint">תסריט להקראה · {MODE_LABEL[s.mode]}{s.number != null ? ` · נרשמה באתר #${s.number}` : ""}</p>
+        <p className="hint">הקרא את החלקים לפי הסדר. אפשר לסמן חלק אחרי שקראת אותו, או ללחוץ על שמו ברשימה כדי לקפוץ אליו. ההערות עם 📝 נועדו לעזור לך, ולא חייבים להקריא אותן.</p>
+        <Registration s={s} />
+        <div className="btns"><button type="button" className="btn" onClick={() => go("report")}>ערוך את הרישום</button></div>
+      </section>
+      <div className="tr-lecture">
         <aside className="card tr-toc" aria-label="תוכן ההדרכה">
-          <div className="tr-stat">{passed} מתוך {chapters.length} פרקים · {pct}%</div>
+          <p className="tr-stat" role="status">{passed} מתוך {chapters.length} חלקים · {pct}%</p>
           <progress max={chapters.length || 1} value={passed} aria-label="התקדמות בהדרכה" />
-          <nav className="tr-toc-list">
-            {chapters.map((c) => (
-              <button key={c.id} type="button" className={`tr-toc-item${done.has(c.id) ? " is-done" : ""}`} onClick={() => jump(c.id)}>
-                <span aria-hidden="true">{done.has(c.id) ? "✓" : "•"}</span>{label(c)}
-              </button>
-            ))}
-          </nav>
-          <button type="button" className="btn small" disabled={!passed} onClick={() => update({ done: [] })}>איפוס התקדמות</button>
+          {chapters.map((c) => (
+            <button key={c.id} type="button" className={`btn${done.has(c.id) ? " is-done" : ""}`} onClick={() => jump(c.id)}>{label(c)}</button>
+          ))}
+          <button type="button" className="btn" disabled={!passed} onClick={() => update({ done: [] })}>איפוס התקדמות</button>
         </aside>
         <div className="tr-lessons">
           {chapters.map((c, i) => (
-            <section key={c.id} id={`tr-lesson-${c.id}`} tabIndex={-1} className={`card tr-chapter${done.has(c.id) ? " done" : ""}`}>
-              <h3 className="card-title">{i === 0 ? "▶ " : ""}{label(c)}</h3>
+            <section key={c.id} id={`tr-lesson-${c.id}`} tabIndex={-1} className="card">
+              <h2 className="tr-h2">{i === 0 ? "▶ " : ""}{label(c)}</h2>
               <Body text={c.body} />
               <div className="btns">
-                <button type="button" className={`btn small${done.has(c.id) ? " primary" : ""}`} aria-pressed={done.has(c.id)} onClick={() => toggle(c.id)}>
+                <button type="button" className="btn" aria-pressed={done.has(c.id)} onClick={() => toggle(c.id)}>
                   {done.has(c.id) ? "✓ סומן כהושלם" : "סמן כהושלם"}
                 </button>
               </div>
             </section>
           ))}
           {!chapters.length && <Card><Empty>אין עדיין פרקים במדריך הזה.</Empty></Card>}
-          <Card title="סיום ההקראה">
-            <p className="hint">״סיום ההדרכה״ רק מסיים את התסריט בדפדפן הזה. הוא לא שולח הודעה לדיסקורד ולא משנה דרגה.</p>
-            <div className="btns"><button type="button" className="btn primary" onClick={() => go("done")}>סיום ההדרכה</button></div>
-          </Card>
+          <section className="card">
+            <h2 className="tr-h2">סיום ההקראה</h2>
+            <p className="hint">״סיום ההדרכה״ מסמן את ההדרכה כהושלמה בדפדפן הזה. הוא לא שולח הודעה לדיסקורד ולא מעדכן את הדרגה של המשתתפים.</p>
+            <div className="btns">
+              <button type="button" className="btn primary" onClick={() => go("done")}>סיום ההדרכה</button>
+              <Help label="סיום ההדרכה" text="אחרי הסיום אפשר להעתיק את ההתפקדות ולהדביק אותה בעצמך בחדר המתאים בדיסקורד." />
+            </div>
+          </section>
         </div>
       </div>
     </>
