@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, post } from "../../lib/api";
-import { ACTIVITY, ACTIVITY_TONE, moment } from "../../lib/format";
+import { ACTIVITY, ACTIVITY_TONE, moment, weekLabel } from "../../lib/format";
 import type { Evaluation, MemberActivity } from "../../lib/types";
 import { Card, DiscordId, Empty, ExportButton, PageHead, Tag, useAction, useCan } from "../../ui";
 
@@ -22,7 +22,14 @@ const matches = (r: MemberActivity, f: Filter) => (f === "LEAVE" ? !!r.onLeave :
 export function ActivityPage() {
   const can = useCan();
   const skippedId = useId();
-  const q = useQuery({ queryKey: ["activity"], queryFn: () => api<Evaluation>("/admin/activity") });
+  // null = עכשיו (הטבלאות האחרונות). אחרת: תחילת שבוע שנשמר בהיסטוריה
+  const [week, setWeek] = useState<string | null>(null);
+  const weeksQ = useQuery({ queryKey: ["activity-weeks"], queryFn: () => api<{ weeks: string[] }>("/admin/activity/weeks") });
+  const weeks = weeksQ.data?.weeks ?? [];
+  const q = useQuery({
+    queryKey: ["activity", week],
+    queryFn: () => api<Evaluation>(week ? `/admin/activity?week=${encodeURIComponent(week)}` : "/admin/activity"),
+  });
   const [filter, setFilter] = useState<Filter | null>(null);
   const [term, setTerm] = useState("");
   const ev = q.data;
@@ -33,8 +40,11 @@ export function ActivityPage() {
   const title = filter ? TILES.find((x) => x.key === filter)!.label : "פעילות הצוות";
   return (
     <>
-      <PageHead title="פעילות" sub={ev?.reportsAt ? `טבלת רפורטים: ${moment(ev.reportsAt)} · טבלת טיקטים: ${ev.ticketsAt ? moment(ev.ticketsAt) : "-"}` : undefined} actions={<ExportButton kind="activity" />} />
-      {ev?.error ? <Card tone="warning" title="⏳ אין עדיין חישוב לשבוע הזה" desc={ev.error} /> : (
+      <PageHead title="פעילות"
+        sub={week ? `שבוע ${weekLabel(week)} · מהנתונים שנשמרו בסוף השבוע` : ev?.reportsAt ? `טבלת רפורטים: ${moment(ev.reportsAt)} · טבלת טיקטים: ${ev.ticketsAt ? moment(ev.ticketsAt) : "-"}` : undefined}
+        actions={!week && <ExportButton kind="activity" />} />
+      <WeekPicker weeks={weeks} week={week} onChange={(w) => { setWeek(w); setFilter(null); }} />
+      {ev?.error ? <Card tone="warning" title={week ? "אין נתונים לשבוע הזה" : "⏳ אין עדיין חישוב לשבוע הזה"} desc={ev.error} /> : (
         <Card tone="info" title={`📊 ${title} (${rows.length})`}>
           <div className="rep-tiles">
             {TILES.map((x) => {
@@ -59,7 +69,7 @@ export function ActivityPage() {
           </div>
           {rows.length ? (
             <table className="rep-table">
-              <thead><tr><th>שם</th><th>דרגה</th><th>רפורטים</th><th>טיקטים</th><th>השבוע</th><th>מצב</th></tr></thead>
+              <thead><tr><th>שם</th><th>דרגה</th><th>רפורטים</th><th>טיקטים</th><th>{week ? "אחוז" : "השבוע"}</th><th>מצב</th></tr></thead>
               <tbody>{rows.map((r) => <ActivityRow key={r.discordId} r={r} />)}</tbody>
             </table>
           ) : <Empty>{q.isLoading ? "טוען..." : t ? "לא נמצא אף אחד בחיפוש." : filter ? `אין אף אחד ב${title}.` : "אין נתונים."}</Empty>}
@@ -80,8 +90,29 @@ export function ActivityPage() {
           )}
         </Card>
       )}
-      {can("activity") && <ImportCard />}
+      {can("activity") && !week && <ImportCard />}
     </>
+  );
+}
+
+/**
+ * בחירת שבוע: "עכשיו" (חישוב חי מהטבלאות האחרונות) או שבוע שנשמר בהיסטוריה.
+ * ▶ אחורה בזמן (ימינה ב-RTL זה הקודם), ◀ קדימה.
+ */
+function WeekPicker({ weeks, week, onChange }: { weeks: string[]; week: string | null; onChange: (w: string | null) => void }) {
+  if (!weeks.length) return null;
+  const i = week ? weeks.indexOf(week) : -1; // -1 = עכשיו
+  const older = i + 1 < weeks.length ? weeks[i + 1]! : undefined;
+  const newer = i > 0 ? weeks[i - 1]! : i === 0 ? null : undefined;
+  return (
+    <div className="rep-tools week-picker" role="group" aria-label="בחירת שבוע">
+      <button type="button" className="btn small" disabled={older === undefined} onClick={() => older && onChange(older)} aria-label="שבוע קודם">▶ קודם</button>
+      <select value={week ?? ""} aria-label="שבוע" onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">עכשיו (הטבלאות האחרונות)</option>
+        {weeks.map((w) => <option key={w} value={w}>שבוע {weekLabel(w)}</option>)}
+      </select>
+      <button type="button" className="btn small" disabled={newer === undefined} onClick={() => newer !== undefined && onChange(newer)} aria-label="שבוע הבא">הבא ◀</button>
+    </div>
   );
 }
 
