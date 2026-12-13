@@ -132,6 +132,8 @@ export function CommandsPage() {
   });
   // קישור מההדרכה (#tickets): גוללים לחלק אחרי שהנתונים הגיעו
   useEffect(() => { if (d && loc.hash) document.getElementById(loc.hash.slice(1))?.scrollIntoView(); }, [d, loc.hash]);
+  // מהחיפוש הגלובלי: /commands?q=jail
+  useEffect(() => { const v = new URLSearchParams(loc.search).get("q"); if (v) setSearch(v); }, [loc.search]);
 
   const shown = useMemo(() => d?.commands.filter((c) => matches(c, search)) ?? [], [d, search]);
   const move = (c: Cmd, dir: -1 | 1) => act(() => post(`/admin/content/commands/${c.id}/move`, { dir }), "הסדר עודכן");

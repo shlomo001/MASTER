@@ -16,3 +16,8 @@ commits = ["c96a465"]
 description = "מזהי דיסקורד מומצאים בבדיקת החיפוש, לא סוד. הוחלפו במזהים פשוטים בקומיט הבא"
 paths = ['''apps/web/test/memberSearch\.test\.ts''']
 commits = ["6acd2ba45b0a31629c42bfa8dfbd663b44b6cbc6"]
+
+[[allowlists]]
+description = "מזהי דיסקורד מומצאים בבדיקת החיפוש הגלובלי, לא סוד. הוחלפו במזהים פשוטים בקומיט הבא"
+paths = ['''apps/web/test/palette\.test\.ts''']
+commits = ["2b56f51ccb3b99af53ee22631268661663ed3884"]
