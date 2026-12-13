@@ -1,7 +1,8 @@
 /** קריאות ל-API. כל פעולה שמשנה משהו שולחת את הכותרת שה-API דורש (הגנה מבקשות מאתרים אחרים). */
 export class ApiError extends Error {
   /** needsConfirm: הפעולה דורשת אישור מפורש (למשל קידום של מי שלא היה פעיל), ואפשר לשלוח שוב עם אישור */
-  constructor(message: string, public status: number, public needsConfirm = false) {
+  /** retryAfter: כמה שניות לחכות לפני ניסיון נוסף (מכותרת Retry-After, כשיש) */
+  constructor(message: string, public status: number, public needsConfirm = false, public retryAfter?: number) {
     super(message);
   }
 }
@@ -17,7 +18,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const d = data as { error?: string; needsConfirm?: boolean } | null;
-    throw new ApiError(d?.error ?? "משהו השתבש. נסה שוב.", res.status, !!d?.needsConfirm);
+    const ra = Number(res.headers.get("retry-after"));
+    throw new ApiError(d?.error ?? "משהו השתבש. נסה שוב.", res.status, !!d?.needsConfirm, Number.isFinite(ra) && ra > 0 ? ra : undefined);
   }
   return data as T;
 }

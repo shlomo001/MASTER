@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { pageFor, toggleFavorite, useFavorites, useNavPages } from "./lib/favorites";
 import { api, post } from "./lib/api";
+import { errMessage, runBulk } from "./lib/bulk";
 import { day, relative } from "./lib/format";
 import type { Duration, LockInfo, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
 
@@ -227,7 +228,7 @@ export function MemberSelect({ value, onChange, required, placeholder = "בחר 
 }
 
 /** שגיאה מקריאה: הטקסט שה-API החזיר */
-export const errText = (e: unknown) => (e instanceof Error ? e.message : "משהו השתבש. נסה שוב.");
+export const errText = errMessage;
 
 /**
  * פעולה מהאתר: מבצע, מציג הודעה (הצלחה או השגיאה מה-API) ומרענן את הנתונים.
@@ -304,11 +305,10 @@ export function useBulk() {
   const qc = useQueryClient();
   const toast = useToast();
   return async (people: { id: string; name: string }[], fn: (id: string) => Promise<unknown>, ok: (n: number) => string) => {
-    const failed: string[] = [];
-    for (const p of people) {
-      try { await fn(p.id); } catch (e) { failed.push(`${p.name}: ${errText(e)}`); }
-    }
-    const done = people.length - failed.length;
+    // מגבלת קצב: מחכים וממשיכים מאותו אדם, במקום לוותר על כל השאר
+    const { done, failed } = await runBulk(people, fn, {
+      onWait: (s, n, total) => toast("info", `הגענו למגבלת הקצב של השרת. ממשיך אוטומטית בעוד ${s} שניות (בוצע ${n} מתוך ${total}). לא לסגור את הדף.`),
+    });
     if (done) toast("success", ok(done));
     if (failed.length) toast("danger", `לא בוצע עבור ${failed.length}: ${failed.join(" · ")}`);
     await qc.invalidateQueries();
