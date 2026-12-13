@@ -217,7 +217,7 @@ function TeleportForm(_: { onDone: () => void }) {
         <p className="hint">קבצים או תמונות (לא חובה): מצרפים ידנית בדיסקורד אחרי ההדבקה.</p>
         <div className="btns"><button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button></div>
       </div>
-      <CopyPreview what="נוסח השיגור" text={teleportText(form)} names={names} missing={teleportMissing(form)} />
+      <CopyPreview what="נוסח השיגור" text={teleportText(form)} names={names} missing={teleportMissing(form)} optional />
     </>
   );
 }

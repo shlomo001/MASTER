@@ -29,9 +29,9 @@ export function DiscordPreview({ text, names }: { text: string; names?: Map<stri
 
 /**
  * תצוגה מקדימה וכפתור העתקה לנוסח שמדביקים בדיסקורד.
- * missing: מה עוד לא מולא. כל עוד יש כזה, ההעתקה חסומה.
+ * missing: מה עוד לא מולא. כל עוד יש כזה, ההעתקה חסומה, אלא אם optional (רק תזכורת).
  */
-export function CopyPreview({ text, names, missing = [], what }: { text: string; names?: Map<string, string>; missing?: string[]; what: string }) {
+export function CopyPreview({ text, names, missing = [], what, optional }: { text: string; names?: Map<string, string>; missing?: string[]; what: string; optional?: boolean }) {
   const toast = useToast();
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); toast("success", `${what} הועתק. אפשר להדביק בדיסקורד.`); }
@@ -41,8 +41,8 @@ export function CopyPreview({ text, names, missing = [], what }: { text: string;
     <div className="copy-preview">
       <span className="hint">כך זה ייראה בדיסקורד:</span>
       <DiscordPreview text={text} names={names} />
-      {missing.length > 0 && <p className="hint">חסר: {missing.join(" · ")}</p>}
-      <button type="button" className="btn" disabled={missing.length > 0} onClick={() => void copy()}>📋 העתקה לדיסקורד</button>
+      {missing.length > 0 && <p className="hint">{optional ? "לא מולא (לא חובה)" : "חסר"}: {missing.join(" · ")}</p>}
+      <button type="button" className="btn" disabled={!optional && missing.length > 0} onClick={() => void copy()}>📋 העתקה לדיסקורד</button>
     </div>
   );
 }
