@@ -778,3 +778,51 @@ dialog.palette { padding: 14px; border-radius: 16px; }
   .welcome-row { gap: 14px; }
   .welcome-ring { width: 72px; height: 72px; font-size: 24px; }
 }
+
+/* ===== אשף ההדרכות: בחירת משתתפים, רישום, הקראה, סיום ===== */
+.tr-wizard { display: grid; gap: 14px; }
+.tr-tabs { justify-content: flex-start; }
+.tr-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; counter-reset: none; }
+.tr-steps li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 14px; }
+.tr-steps li > span { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #191f26; border: 1px solid #242c35; font-size: 13px; }
+.tr-steps li[aria-current="step"] { background: var(--act-bg, #143653); border-color: var(--act-line, #387da5); color: var(--text); box-shadow: 0 0 0 3px rgba(37, 198, 237, .08); }
+.tr-steps li[aria-current="step"] > span { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
+.tr-steps li.is-complete { color: var(--text); }
+.tr-steps li.is-complete > span { background: rgba(37, 198, 237, .14); color: var(--gold); border-color: rgba(37, 198, 237, .4); }
+.tr-intro { display: grid; gap: 8px; }
+.tr-eyebrow { font-size: 12.16px; font-weight: 760; color: #9ce6ff; letter-spacing: .02em; }
+.tr-title { margin: 0; font-size: 24px; font-weight: 850; letter-spacing: -.3px; }
+.tr-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 6px; }
+.tr-choice { display: flex; align-items: center; gap: 14px; text-align: start; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.tr-choice:hover, .tr-choice:focus-visible { border-color: var(--act-line, #387da5); background: var(--act-bg, #143653); transform: translateY(-1px); }
+.tr-choice strong { display: block; font-size: 17px; }
+.tr-choice small { display: block; color: var(--muted); margin-top: 2px; }
+.tr-choice-icon { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 12px; background: #191f26; border: 1px solid #242c35; font-size: 22px; }
+.tr-err { color: #fca5a5; }
+.tr-lecture { display: grid; grid-template-columns: 260px 1fr; gap: 14px; align-items: start; }
+.tr-toc { position: sticky; top: 16px; display: grid; gap: 8px; max-height: calc(100vh - 32px); overflow: auto; }
+.tr-stat { font-weight: 700; }
+.tr-toc progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 99px; background: #191f26; overflow: hidden; }
+.tr-toc progress::-webkit-progress-bar { background: #191f26; border-radius: 99px; }
+.tr-toc progress::-webkit-progress-value { background: var(--gold); border-radius: 99px; }
+.tr-toc progress::-moz-progress-bar { background: var(--gold); border-radius: 99px; }
+.tr-toc-list { display: grid; gap: 2px; }
+.tr-toc-item { display: flex; gap: 8px; align-items: baseline; text-align: start; background: none; border: 0; border-radius: 8px; padding: 6px 8px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.tr-toc-item:hover, .tr-toc-item:focus-visible { background: #191f26; }
+.tr-toc-item > span { color: var(--faint, #6b7785); }
+.tr-toc-item.is-done { color: var(--muted); }
+.tr-toc-item.is-done > span { color: var(--gold); }
+.tr-lessons { display: grid; gap: 14px; min-width: 0; }
+.tr-lessons .card { margin: 0; }
+.tr-chapter:focus { outline: 2px solid var(--act-line, #387da5); outline-offset: 2px; }
+.tr-chapter .card-title { margin: 0 0 8px; }
+.tr-registration summary { cursor: pointer; font-weight: 700; margin: 6px 0; }
+@media (max-width: 860px) {
+  .tr-steps { grid-template-columns: repeat(2, 1fr); }
+  .tr-lecture { grid-template-columns: 1fr; }
+  .tr-toc { position: static; max-height: none; }
+}
+@media print {
+  .rail, .page-head, .chips, .tr-tabs, .tr-steps, .btns { display: none !important; }
+  .tr-registration { display: block; }
+}
