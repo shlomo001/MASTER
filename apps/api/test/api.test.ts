@@ -480,6 +480,24 @@ describe("phase 2 and 3: action log, direct message, report archive, charts, exp
     expect((await post(`/admin/staff/${id.me}/message`, { text: "x" }, await as(id.boss))).status).toBe(403);
   });
 
+  it("message to many: one request, one combined log, each checked on its own", async () => {
+    const boss = await as(id.boss);
+    const res = await post("/admin/staff/message-bulk", { text: "שלום לכולם", ids: [id.me, id.other, id.outsider, id.me] }, boss);
+    expect(res.status).toBe(202);
+    const r = await res.json() as { sent: number; failed: { id: string; error: string }[] };
+    expect(r.sent).toBe(2);
+    expect(r.failed.map((f) => f.id)).toEqual([id.outsider]);
+    expect((await queued("dm")).map((j) => (j.payload as { discordId: string }).discordId).sort()).toEqual([id.me, id.other].sort());
+    expect(await prisma.auditLog.count({ where: { action: { startsWith: "staff.message" } } })).toBe(1);
+    const log = await prisma.auditLog.findFirst({ where: { action: "staff.message.bulk" } });
+    expect(log).toMatchObject({ actor: id.boss, target: null, source: "WEB" });
+    expect((log!.payload as { to: { id: string }[] }).to.map((t) => t.id)).toEqual([id.me, id.other]);
+
+    expect((await post("/admin/staff/message-bulk", { text: "x", ids: [] }, boss)).status).toBe(400);
+    await onlySup({ message: [] });
+    expect((await post("/admin/staff/message-bulk", { text: "x", ids: [id.me] }, await as(id.sup))).status).toBe(403);
+  });
+
   it("sending the weekly report keeps a copy in the archive", async () => {
     const boss = await as(id.boss);
     expect((await post("/admin/report/send", {}, boss)).status).toBe(202);
