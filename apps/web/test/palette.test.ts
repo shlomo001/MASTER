@@ -8,8 +8,8 @@ const src: PaletteSources = {
     { to: "/commands", label: "פקודות", icon: "📖" },
   ],
   staff: [
-    { discordId: "123456789012345678", niceName: "Ariel", rankName: "אדמין" },
-    { discordId: "876543210987654321", niceName: "Gabriel", rankName: "הלפר" },
+    { discordId: "160000000000000001", niceName: "Ariel", rankName: "אדמין" },
+    { discordId: "160000000000000002", niceName: "Gabriel", rankName: "הלפר" },
   ],
   commands: [{ id: "c1", cmd: "/jail {id} {time}", description: "כליאת שחקן", group: "ענישה" }],
 };
@@ -28,8 +28,8 @@ describe("global search", () => {
   });
 
   it("a Discord ID or mention finds exactly that person", () => {
-    const hits = searchAll(src, "<@876543210987654321>");
-    expect(hits).toEqual([expect.objectContaining({ kind: "staff", to: "/admin/staff/876543210987654321" })]);
+    const hits = searchAll(src, "<@160000000000000002>");
+    expect(hits).toEqual([expect.objectContaining({ kind: "staff", to: "/admin/staff/160000000000000002" })]);
   });
 
   it("nothing matches", () => {
