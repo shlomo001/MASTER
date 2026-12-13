@@ -31,6 +31,8 @@ import { DiscordTimePage } from "./pages/admin/DiscordTime";
 import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
 import { CommandPalette } from "./palette";
+import { NavIcon } from "./icons";
+import { NavPagesContext, useFavorites } from "./lib/favorites";
 
 export function App() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
@@ -131,15 +133,19 @@ function Shell({ me }: { me: Me }) {
     ...(!manager && can("ai") ? [{ to: "/admin/assistant", label: "עוזר AI", icon: "🤖" }] : []),
     ...(manager ? NAV.filter((n) => can(n.need)).map(({ to, label, icon }) => ({ to, label, icon })) : []),
   ];
+  const favs = useFavorites();
+  const favPages = favs.map((to) => pages.find((p) => p.to === to)).filter((p): p is (typeof pages)[number] => !!p);
+  const isFav = (to: string) => favPages.some((p) => p.to === to);
   return (
     <MeContext.Provider value={me}>
+    <NavPagesContext.Provider value={pages}>
       <div className="shell">
         <aside className={`rail ${open ? "open" : ""}`}>
           <div className="brand">
             <img src="/brand.gif" alt="" />
             <div>
-              <div className="brand-name">ניהול צוות</div>
-              <div className="brand-sub">New Gamers</div>
+              <div className="brand-name" dir="ltr">New Gamers</div>
+              <div className="brand-sub">פאנל צוות</div>
             </div>
           </div>
           <button className="btn small menu-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -147,21 +153,20 @@ function Shell({ me }: { me: Me }) {
           </button>
           <CommandPalette pages={pages} seesStaff={manager && allowed("/admin/staff")} />
           <nav className="nav" onClick={() => setOpen(false)}>
-            <NavLink to="/me">🙋 העמוד שלי</NavLink>
-            <NavLink to="/commands">📖 פקודות</NavLink>
+            {favPages.length > 0 && <div className="nav-group">מועדפים</div>}
+            {favPages.map((p) => <NavItem key={p.to} to={p.to} label={p.label} end={p.to === "/admin"} fav badge={p.to === "/admin/absences" ? pending : 0} />)}
+            {!isFav("/me") && <NavItem to="/me" label="העמוד שלי" />}
+            {!isFav("/commands") && <NavItem to="/commands" label="פקודות" />}
             {/* ההדרכות: רק מנהלים והנהלה (השרת אוכף) */}
-            {seesTrainings && <NavLink to="/trainings">🎓 הדרכות</NavLink>}
+            {seesTrainings && !isFav("/trainings") && <NavItem to="/trainings" label="הדרכות" />}
             {/* הנהלה (מעל הצוות): רק מנהל קהילה ומעלה, בלי קשר למטריצת ההרשאות */}
-            {me.mgmtAdmin && <NavLink to="/mgmt">👑 הנהלה</NavLink>}
-            {(me.owner || me.mgmtMember || me.mgmtAdmin) && <NavLink to="/records">📋 התפקדויות</NavLink>}
-            {!manager && can("talks") && <NavLink to="/admin/talks">🗣️ צריכים שיחה</NavLink>}
-            {!manager && can("ai") && <NavLink to="/admin/assistant">🤖 עוזר AI</NavLink>}
+            {me.mgmtAdmin && !isFav("/mgmt") && <NavItem to="/mgmt" label="הנהלה" />}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && !isFav("/records") && <NavItem to="/records" label="התפקדויות" />}
+            {!manager && can("talks") && !isFav("/admin/talks") && <NavItem to="/admin/talks" label="צריכים שיחה" />}
+            {!manager && can("ai") && !isFav("/admin/assistant") && <NavItem to="/admin/assistant" label="עוזר AI" />}
             {manager && NAV.filter((n) => can(n.need)).map((n) => (
               <Group key={n.to} group={n.group}>
-                <NavLink to={n.to} end={n.to === "/admin"}>
-                  {n.icon} {n.label}
-                  {n.to === "/admin/absences" && pending > 0 && <span className="badge" aria-label={`${pending} בקשות ממתינות`}>{pending}</span>}
-                </NavLink>
+                {!isFav(n.to) && <NavItem to={n.to} label={n.label} end={n.to === "/admin"} badge={n.to === "/admin/absences" ? pending : 0} />}
               </Group>
             ))}
           </nav>
@@ -215,7 +220,20 @@ function Shell({ me }: { me: Me }) {
           </PageErrorBoundary>
         </main>
       </div>
+    </NavPagesContext.Provider>
     </MeContext.Provider>
+  );
+}
+
+/** פריט בתפריט: אייקון בקופסה, שם, מספר אדום וכוכב למועדפים */
+function NavItem({ to, label, end, badge = 0, fav }: { to: string; label: string; end?: boolean; badge?: number; fav?: boolean }) {
+  return (
+    <NavLink to={to} end={end}>
+      <span className="nav-icon"><NavIcon to={to} /></span>
+      <span className="nav-label">{label}</span>
+      {badge > 0 && <span className="badge" aria-label={`${badge} בקשות ממתינות`}>{badge}</span>}
+      {fav && <span className="nav-fav" aria-hidden="true">★</span>}
+    </NavLink>
   );
 }
 

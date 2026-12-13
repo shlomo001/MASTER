@@ -78,11 +78,12 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
   app.post("/mgmt-log/events", async (c) => {
     const opt = (max: number) => z.string().max(max).default("");
     const b = await body(c, z.object({
-      attendees: opt(1000), name: opt(200), summary: opt(600), teleported: opt(600), start: opt(50), end: opt(50), notice: opt(200), prize: opt(200),
+      attendees: opt(1000), staff: opt(1500), name: opt(200), summary: opt(600), teleported: opt(600), start: opt(50), end: opt(50), notice: opt(200), prize: opt(200),
     }).strict());
     const ids = parseUserIds(b.attendees);
-    if (ids.length > MAX_PEOPLE) throw new NgError(`אפשר עד ${MAX_PEOPLE} אנשים`);
-    await addEventRecord(c.get("actor"), { ...b, attendees: ids });
+    const staff = parseUserIds(b.staff);
+    if (ids.length > MAX_PEOPLE || staff.length > MAX_PEOPLE) throw new NgError(`אפשר עד ${MAX_PEOPLE} אנשים בכל שדה`);
+    await addEventRecord(c.get("actor"), { ...b, attendees: ids, staff });
     return c.json({ ok: true }, 201);
   });
 
