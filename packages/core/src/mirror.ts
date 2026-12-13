@@ -144,16 +144,18 @@ export function renderMirror(
     }
     case "events": {
       const attendees = ids(p.attendees);
+      const staff = ids(p.staff);
       return message([
         `תיוג חברי ההנהלה שנכחו באיוונט: ${tags(attendees)}`,
+        `תיוג חברי הצוות שנכחו באיוונט: ${tags(staff)}`,
         `שם האיוונט: ${text(p.name, 200)}`,
         `הסבר האיוונט בקצרה: ${text(p.summary, 600)}`,
         `מה שוגר למטרת האיוונט: ${text(p.teleported, 600)}`,
         `באיזה שעה התחיל האיוונט: ${text(p.start, 50)}`,
         `באיזה שעה הסתיים האיוונט: ${text(p.end, 50)}`,
         `האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: ${text(p.notice, 200)}`,
-        `סכום הפרס שניתן למנצחים: ${text(p.prize, 200)}`,
-      ], attendees);
+        `סכום הפרס שניתן למנצחים (סכום כולל): ${text(p.prize, 200)}`,
+      ], [...attendees, ...staff]);
     }
   }
 }

@@ -146,29 +146,31 @@ export function announceMissing(f: EventAnnounceForm): string[] {
 
 export const EVENT_NOTICE = ["ניתנה התראה מראש בדיסקורד", "איוונט ספונטני"] as const;
 
-export interface EventRecordForm { attendees: string; name: string; summary: string; teleported: string; start: string; end: string; notice: string; prize: string }
+export interface EventRecordForm { attendees: string; staff: string; name: string; summary: string; teleported: string; start: string; end: string; notice: string; prize: string }
 
 export const emptyEventRecord = (me: string): EventRecordForm =>
-  ({ attendees: me, name: "", summary: "", teleported: "", start: "", end: "", notice: "", prize: "" });
+  ({ attendees: me, staff: "", name: "", summary: "", teleported: "", start: "", end: "", notice: "", prize: "" });
 
 /** התפקדות על איוונט שההנהלה עשתה. בדיוק בפורמט של הערוץ, וזהה למה שהבוט שולח (packages/core/src/mirror.ts) */
 export function eventRecordText(f: EventRecordForm): string {
-  const ids = idsIn(f.attendees);
+  const tags = (raw: string) => { const ids = idsIn(raw); return ids.length ? ids.map((id) => `<@${id}>`).join(" ") : MISSING; };
   return [
-    `תיוג חברי ההנהלה שנכחו באיוונט: ${ids.length ? ids.map((id) => `<@${id}>`).join(" ") : MISSING}`,
+    `תיוג חברי ההנהלה שנכחו באיוונט: ${tags(f.attendees)}`,
+    `תיוג חברי הצוות שנכחו באיוונט: ${tags(f.staff)}`,
     `שם האיוונט: ${val(f.name)}`,
     `הסבר האיוונט בקצרה: ${val(f.summary)}`,
     `מה שוגר למטרת האיוונט: ${val(f.teleported)}`,
     `באיזה שעה התחיל האיוונט: ${val(f.start)}`,
     `באיזה שעה הסתיים האיוונט: ${val(f.end)}`,
     `האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: ${val(f.notice)}`,
-    `סכום הפרס שניתן למנצחים: ${val(f.prize)}`,
+    `סכום הפרס שניתן למנצחים (סכום כולל): ${val(f.prize)}`,
   ].join("\n");
 }
 
 export function eventRecordMissing(f: EventRecordForm): string[] {
   const out: string[] = [];
   if (!idsIn(f.attendees).length) out.push("חברי ההנהלה שנכחו");
+  if (!idsIn(f.staff).length) out.push("חברי הצוות שנכחו");
   const labels: [keyof EventRecordForm, string][] = [
     ["name", "שם האיוונט"], ["summary", "הסבר"], ["teleported", "מה שוגר"], ["start", "שעת התחלה"], ["end", "שעת סיום"], ["notice", "התראה מראש"], ["prize", "סכום הפרס"],
   ];
