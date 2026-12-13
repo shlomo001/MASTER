@@ -19,7 +19,7 @@
     "discord.js": "^14.28.1",
     "https-proxy-agent": "^9.1.0",
     "node-cron": "^3.0.3",
-    "ws": "8.22.0"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@types/node-cron": "^3.0.11",
