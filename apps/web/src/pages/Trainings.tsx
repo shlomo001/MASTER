@@ -223,6 +223,7 @@ function TrainingWizard({ guide, canRecord }: { guide: Guide; canRecord: boolean
           )}
           {s.stage === "report" && <ReportStep guide={guide} s={s} canRecord={canRecord} update={update} go={go} />}
           {s.stage === "reading" && <ReadingStep guide={guide} s={s} update={update} go={go} />}
+          {s.stage === "done" && canRecord && s.number == null && <ReportStep guide={guide} s={s} canRecord update={update} go={go} after />}
           {s.stage === "done" && (
             <section className="card tr-intro tr-completed">
               <span className="tr-eyebrow">✓ הדרכה הושלמה</span>
@@ -231,7 +232,9 @@ function TrainingWizard({ guide, canRecord }: { guide: Guide; canRecord: boolean
               <p className="hint">
                 {s.number != null
                   ? `ההדרכה נרשמה באתר (#${s.number}) וסומנה כהושלמה. אם צריך לדווח בדיסקורד, פתח את ההתפקדות, העתק והדבק אותה בחדר המתאים.`
-                  : "ההדרכה סומנה כהושלמה. היא לא נרשמה באתר מכאן: אפשר להעתיק את ההתפקדות לדיסקורד, או לרשום אותה ב-/training add."}
+                  : canRecord
+                    ? "ההדרכה עוד לא נרשמה באתר. מלא את ההתפקדות בטופס למעלה כדי לרשום אותה."
+                    : "ההדרכה סומנה כהושלמה. היא לא נרשמה באתר מכאן: אפשר להעתיק את ההתפקדות לדיסקורד, או לרשום אותה ב-/training add."}
               </p>
               <Registration s={s} />
               <div className="btns">
@@ -282,8 +285,9 @@ function Field({ label, help, children }: { label: string; help: string; childre
   );
 }
 
-function ReportStep({ guide, s, canRecord, update, go }: {
-  guide: Guide; s: Session; canRecord: boolean;
+/** after: ההדרכה כבר הסתיימה בלי רישום (דילגו). הטופס מופיע במסך הסיום ונשאר בו */
+function ReportStep({ guide, s, canRecord, update, go, after = false }: {
+  guide: Guide; s: Session; canRecord: boolean; after?: boolean;
   update: (p: Partial<Session>) => void; go: (stage: Stage, p?: Partial<Session>) => void;
 }) {
   const act = useAction();
@@ -304,14 +308,14 @@ function ReportStep({ guide, s, canRecord, update, go }: {
     let num: number | null = null;
     const ok = await act(async () => {
       num = (await post<{ number: number }>("/mgmt-log/trainings", { trainees: f.trainees, subject: f.subject, notes, ...(f.trainerId.trim() ? { trainerId: f.trainerId.trim() } : {}) })).number;
-    }, "ההדרכה נרשמה. אפשר להתחיל להקריא.");
-    if (ok) go("reading", { number: num, form: { ...f, notes } });
+    }, after ? "ההדרכה נרשמה." : "ההדרכה נרשמה. אפשר להתחיל להקריא.");
+    if (ok) go(after ? "done" : "reading", { number: num, form: { ...f, notes } });
   };
   return (
     <section className="card tr-report">
-      <h2>רישום הדרכה</h2>
+      <h2>{after ? "רישום ההדרכה שהסתיימה" : "רישום הדרכה"}</h2>
       <p className="hint">{MODE_LABEL[s.mode]} · {guide.title}</p>
-      <p className="hint">{canRecord ? "לחיצה על ״רישום הדרכה״ שומרת את ההתפקדות באתר ופותחת את הטקסט להקראה. לא נשלחת הודעה לדיסקורד." : "הרישום עצמו נעשה ב-/training add. כאן ממלאים כדי שיהיה נוסח מוכן להעתקה."}</p>
+      <p className="hint">{after ? "דילגת על הרישום בתחילת ההדרכה. מלא את ההתפקדות כדי לשמור אותה באתר." : canRecord ? "לחיצה על ״רישום הדרכה״ שומרת את ההתפקדות באתר ופותחת את הטקסט להקראה. לא נשלחת הודעה לדיסקורד." : "הרישום עצמו נעשה ב-/training add. כאן ממלאים כדי שיהיה נוסח מוכן להעתקה."}</p>
       <form className="tr-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Field label="חבר ההנהלה שהעביר" help="אם העברת את ההדרכה אפשר להשאיר ריק. אם מישהו אחר מעביר, הדבק את מזהה הדיסקורד שלו.">
           <input dir="ltr" inputMode="numeric" maxLength={20} autoComplete="off" value={f.trainerId} onChange={(e) => set({ trainerId: e.target.value.trim() })} />
@@ -327,8 +331,8 @@ function ReportStep({ guide, s, canRecord, update, go }: {
         </Field>
         <div className="btns">
           <button type="submit" className="btn tr-submit">רישום הדרכה</button>
-          {canRecord && <button type="button" className="btn" onClick={() => go("reading", { number: null })}>דילוג, ארשום אחר כך</button>}
-          <button type="button" className="btn" onClick={() => go(s.number != null ? "reading" : "welcome")}>{s.number != null ? "חזרה להדרכה" : "חזרה לבחירת משתתפים"}</button>
+          {canRecord && !after && <button type="button" className="btn" onClick={() => go("reading", { number: null })}>דילוג, ארשום אחר כך</button>}
+          {!after && <button type="button" className="btn" onClick={() => go(s.number != null ? "reading" : "welcome")}>{s.number != null ? "חזרה להדרכה" : "חזרה לבחירת משתתפים"}</button>}
         </div>
         {error && <p className="tr-err" role="alert">{error}</p>}
       </form>
