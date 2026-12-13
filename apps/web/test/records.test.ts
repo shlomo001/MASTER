@@ -75,6 +75,8 @@ describe("events", () => {
     const t = eventRecordText(f);
     expect(t.split("\n")[0]).toBe(`תיוג חברי ההנהלה שנכחו באיוונט: <@${A}> <@${B}>`);
     expect(t).toContain("האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: איוונט ספונטני");
-    expect(eventRecordMissing(f)).toEqual(["הסבר", "מה שוגר"]);
+    expect(t).toContain(`תיוג חברי הצוות שנכחו באיוונט: ${MISSING}`);
+    expect(t).toContain("סכום הפרס שניתן למנצחים (סכום כולל): 150 אלף");
+    expect(eventRecordMissing(f)).toEqual(["חברי הצוות שנכחו", "הסבר", "מה שוגר"]);
   });
 });
