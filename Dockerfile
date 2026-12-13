@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # הבוט וה-API של האתר (אותו אימג', פקודה אחרת). קוד TypeScript שרץ ישירות עם tsx.
 # האתר עצמו (apps/web) לא נכנס לכאן. הבסיס נעוץ ל-digest ומתעדכן דרך Dependabot.
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
 # apk upgrade: תיקוני האבטחה האחרונים של Alpine (busybox, openssl), גם לפני שתמונת Node מתעדכנת
 RUN apk upgrade --no-cache && apk add --no-cache openssl && npm install -g pnpm@10.28.0
 WORKDIR /app
@@ -26,7 +26,7 @@ RUN pnpm --filter @ng/db exec prisma generate \
   && chmod -R a+rX,go-w /app
 
 # בלי pnpm, בלי המטמון שלו ובלי כלי הבנייה
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 # בלי npm ו-corepack: לא צריך אותם בריצה, ופחות רכיבים לעדכן
 RUN apk upgrade --no-cache && apk add --no-cache openssl && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn*
 WORKDIR /app
