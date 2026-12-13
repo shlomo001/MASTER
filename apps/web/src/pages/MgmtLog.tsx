@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CopyPreview } from "../discordPreview";
 import { api, post } from "../lib/api";
 import { day } from "../lib/format";
-import { BLOCK_KINDS, blockMissing, blockText, talkText, TELEPORT_WHERE, teleportMissing, teleportText, trainingText, type BlockForm as BlockFields, type TeleportForm as TeleportFields } from "../lib/records";
+import { BLOCK_KINDS, blockMissing, idsIn, blockText, talkText, TELEPORT_WHERE, teleportItems, teleportMissing, teleportText, trainingText, type BlockForm as BlockFields, type TeleportForm as TeleportFields } from "../lib/records";
 import type { StaffRow } from "../lib/types";
 import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction, useCan } from "../ui";
 
@@ -177,23 +177,35 @@ function BlockForm(_: { onDone: () => void }) {
   );
 }
 
-/** התפקדות שיגור: רק נוסח להעתקה לדיסקורד. לא נשמר באתר ולא נשלח אוטומטית */
-function TeleportForm(_: { onDone: () => void }) {
+/** התפקדות שיגור: נשלחת לערוץ השיגורים (בשם מי ששלח, כמו שאר ההתפקדויות), או מועתקת ידנית. אף שדה לא חובה */
+function TeleportForm({ onDone }: { onDone: () => void }) {
   const names = useNames();
   const me = useContext(MeContext);
-  const empty: TeleportFields = { by: me?.user.discordId ?? "", reason: "", justified: "", items: [{ name: "", qty: "" }], where: "", to: "" };
+  const act = useAction();
+  const empty: TeleportFields = { by: me?.user.discordId ?? "", reason: "", detail: "", items: [{ name: "", qty: "" }], to: "", where: "" };
   const [form, setForm] = useState(empty);
+  const [busy, setBusy] = useState(false);
   const setItem = (k: number, patch: Partial<TeleportFields["items"][number]>) =>
     setForm({ ...form, items: form.items.map((it, j) => (j === k ? { ...it, ...patch } : it)) });
+  const missing = teleportMissing(form);
+  const send = async () => {
+    const byId = idsIn(form.by)[0];
+    setBusy(true);
+    const ok = await act(() => post("/mgmt-log/teleports", {
+      ...(byId ? { by: byId } : {}), reason: form.reason, detail: form.detail, items: teleportItems(form), to: form.to, where: form.where,
+    }), "השיגור נשלח לערוץ השיגורים.");
+    setBusy(false);
+    if (ok) { setForm(empty); onDone(); }
+  };
   return (
     <>
-      <p className="hint">ממלאים, בודקים בתצוגה ומעתיקים לערוץ בדיסקורד. השיגור לא נשמר באתר.</p>
+      <p className="hint">אף שדה לא חובה. "שליחה לערוץ" שולחת את ההתפקדות לערוץ השיגורים בשמך, כמו שאר ההתפקדויות.</p>
       <div className="form">
-        <label className="lbl">שם ההנהלה ששיגר (Discord ID)
+        <label className="lbl">שם ההנהלה ששיגר (Discord ID. ריק = אתה)
           <input dir="ltr" maxLength={200} value={form.by} onChange={(e) => setForm({ ...form, by: e.target.value })} />
         </label>
         <label className="lbl">סיבה<input maxLength={300} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
-        <label className="lbl">סיבה מוצדקת<input maxLength={300} value={form.justified} onChange={(e) => setForm({ ...form, justified: e.target.value })} /></label>
+        <label className="lbl">סיבה מפורטת<textarea maxLength={800} value={form.detail} onChange={(e) => setForm({ ...form, detail: e.target.value })} /></label>
         <div className="lbl">מה שוגר
           {form.items.map((it, k) => (
             <div className="tp-item" key={k}>
@@ -204,20 +216,23 @@ function TeleportForm(_: { onDone: () => void }) {
           ))}
           {form.items.length < 30 && <button type="button" className="btn small tp-add" onClick={() => setForm({ ...form, items: [...form.items, { name: "", qty: "" }] })}>+ הוספת פריט</button>}
         </div>
-        <div className="lbl">איפה בוצע
-          <div className="chips" role="group" aria-label="איפה בוצע">
+        <label className="lbl">למי שוגר (Discord ID או תיוג)
+          <input maxLength={100} value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
+        </label>
+        <div className="lbl">איפה בוצע ההחזר
+          <div className="chips" role="group" aria-label="בחירה מהירה">
             {TELEPORT_WHERE.map((w) => (
               <button key={w} type="button" className="chip" aria-pressed={form.where === w} onClick={() => setForm({ ...form, where: w })}>{w}</button>
             ))}
           </div>
+          <input maxLength={200} placeholder="או לכתוב חופשי" value={form.where} onChange={(e) => setForm({ ...form, where: e.target.value })} />
         </div>
-        <label className="lbl">למי (Discord ID, או שם אם אין)
-          <input maxLength={200} value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
-        </label>
-        <p className="hint">קבצים או תמונות (לא חובה): מצרפים ידנית בדיסקורד אחרי ההדבקה.</p>
-        <div className="btns"><button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button></div>
+        <div className="btns">
+          <button type="button" className="btn primary" disabled={busy || missing.length === 6} onClick={() => void send()}>{busy ? "שולח..." : "📨 שליחה לערוץ"}</button>
+          <button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button>
+        </div>
       </div>
-      <CopyPreview what="נוסח השיגור" text={teleportText(form)} names={names} missing={teleportMissing(form)} optional />
+      <CopyPreview what="נוסח השיגור" text={teleportText(form)} names={names} missing={missing} optional />
     </>
   );
 }
@@ -227,7 +242,7 @@ const RECORDS: { key: string; icon: string; title: string; desc: string; Form: (
   { key: "talk", icon: "🗣️", title: "רישום שיחה", desc: "נשמר באתר", Form: TalkForm },
   { key: "training", icon: "🎓", title: "רישום הדרכה", desc: "נשמר באתר", Form: TrainingForm },
   { key: "block", icon: "⛔", title: "התפקדות חסימה", desc: "העתקה לדיסקורד", Form: BlockForm },
-  { key: "teleport", icon: "🚀", title: "התפקדות שיגורים", desc: "העתקה לדיסקורד", Form: TeleportForm },
+  { key: "teleport", icon: "🚀", title: "התפקדות שיגורים", desc: "נשלח לערוץ השיגורים", Form: TeleportForm },
 ];
 
 /** חלון לטופס. Esc או לחיצה מחוץ לחלון סוגרים, והטיוטה נשמרת עד שסוגרים את העמוד */

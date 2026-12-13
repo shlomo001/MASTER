@@ -71,32 +71,36 @@ export function trainingText(f: TrainingForm, me: string): string {
 
 export const TELEPORT_WHERE = ["בשרת", "קוד"] as const;
 export interface TeleportItem { name: string; qty: string }
-export interface TeleportForm { by: string; reason: string; justified: string; items: TeleportItem[]; where: (typeof TELEPORT_WHERE)[number] | ""; to: string }
+export interface TeleportForm { by: string; reason: string; detail: string; items: TeleportItem[]; to: string; where: string }
 
 const itemLine = (i: TeleportItem) => `${i.name.trim()}${i.qty.trim() ? ` x${i.qty.trim()}` : ""}`;
 const filledItems = (f: TeleportForm) => f.items.filter((i) => i.name.trim());
 
+/** מה שוגר, כטקסט אחד: פריט בשורה */
+export const teleportItems = (f: TeleportForm) => filledItems(f).map(itemLine).join("\n");
+
+/** בדיוק בפורמט של ערוץ השיגורים. זהה למה שהבוט שולח (packages/core/src/mirror.ts) */
 export function teleportText(f: TeleportForm): string {
   const items = filledItems(f);
   const what = items.length === 0 ? ` ${MISSING}` : items.length === 1 ? ` ${itemLine(items[0]!)}` : "\n" + items.map((i) => `- ${itemLine(i)}`).join("\n");
   return [
-    "**התפקדות שיגור**",
     `שם ההנהלה ששיגר: ${mentions(f.by)}`,
     `סיבה: ${val(f.reason)}`,
-    `סיבה מוצדקת: ${val(f.justified)}`,
+    `סיבה מפורטת: ${val(f.detail)}`,
     `מה שוגר:${what}`,
-    `איפה בוצע: ${f.where || MISSING}`,
-    `למי: ${mentions(f.to)}`,
+    `למי שוגר: ${mentions(f.to)}`,
+    `איפה בוצע ההחזר: ${val(f.where)}`,
   ].join("\n");
 }
 
+/** מה לא מולא. אף שדה לא חובה: רק תזכורת */
 export function teleportMissing(f: TeleportForm): string[] {
   const out: string[] = [];
   if (!idsIn(f.by).length) out.push("שם ההנהלה ששיגר");
   if (!f.reason.trim()) out.push("סיבה");
-  if (!f.justified.trim()) out.push("סיבה מוצדקת");
+  if (!f.detail.trim()) out.push("סיבה מפורטת");
   if (!filledItems(f).length) out.push("מה שוגר");
-  if (!f.where) out.push("איפה בוצע");
-  if (!f.to.trim()) out.push("למי");
+  if (!f.to.trim()) out.push("למי שוגר");
+  if (!f.where.trim()) out.push("איפה בוצע ההחזר");
   return out;
 }

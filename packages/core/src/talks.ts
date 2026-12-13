@@ -16,6 +16,19 @@ export async function addTalk(actor: Actor, input: TalkInput, db?: Prisma.Transa
   return db ? write(db) : prisma.$transaction(write);
 }
 
+/**
+ * התפקדות שיגור: אין טבלה משלה. הרישום ביומן הפעולות, ומשם נשלח לערוץ השיגורים בשרת השני.
+ * אף שדה לא חובה, אבל טופס ריק לגמרי לא נשלח.
+ */
+export interface TeleportInput { by: string; reason: string; detail: string; items: string; to: string; where: string }
+
+export async function addTeleport(actor: Actor, input: TeleportInput, db: Prisma.TransactionClient = prisma) {
+  const { by, ...rest } = input;
+  if (!Object.values(rest).some((v) => v.trim())) throw new NgError("הטופס ריק. צריך למלא לפחות שדה אחד");
+  const toId = input.to.match(/(?<!\d)\d{17,20}(?!\d)/)?.[0];
+  await audit(actor, "teleport.add", toId, { by, reason: rest.reason.trim(), detail: rest.detail.trim(), items: rest.items.trim(), to: rest.to.trim(), where: rest.where.trim() }, db);
+}
+
 export interface TrainingInput { trainerId: string; trainees: string[]; subject: string; notes: string }
 
 export async function addTraining(actor: Actor, input: TrainingInput, db?: Prisma.TransactionClient) {

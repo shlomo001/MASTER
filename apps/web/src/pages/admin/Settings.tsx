@@ -31,7 +31,7 @@ const AI_MODELS = [
   { id: "claude-sonnet-5-5", label: "Sonnet 5.5: מדויק יותר בשאלות מסובכות (בערך $0.02 לשאלה)" },
   { id: "claude-opus-5-5", label: "Opus 5.5: הכי חכם (בערך $0.04 לשאלה)" },
 ];
-const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings"] as const;
+const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings", "teleports"] as const;
 type MirrorKind = (typeof MIRROR_KINDS)[number];
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
 interface Role { id: string; name: string; position: number; managed: boolean }
@@ -75,7 +75,7 @@ const Pick = ({ value, onChange, items, empty = "לא מוגדר" }: { value: st
 );
 
 const MIRROR_LABEL: Record<MirrorKind, string> = {
-  warnings: "אזהרות", mgmtWarnings: "אזהרות הנהלה", blacklist: "רשימה שחורה", promote: "קידומים", demote: "הורדות", talks: "שיחות", trainings: "הדרכות",
+  warnings: "אזהרות", mgmtWarnings: "אזהרות הנהלה", blacklist: "רשימה שחורה", promote: "קידומים", demote: "הורדות", talks: "שיחות", trainings: "הדרכות", teleports: "שיגורים",
 };
 
 /** עוזר ה-AI: עולה כסף לכל שאלה, ולכן רק הבעלים קובעים תקציב ומודל. מי משתמש: בעמוד ההרשאות */

@@ -46,7 +46,7 @@ const on = (over: object = {}) => updateSettings({
   secondGuild: { guildId: SECOND },
   mirror: {
     enabled: true, since: new Date(Date.now() - 60_000).toISOString(), blacklistRoleId: null,
-    channels: { warnings: "w", mgmtWarnings: null, blacklist: null, promote: null, demote: "d", talks: null, trainings: null },
+    channels: { warnings: "w", mgmtWarnings: null, blacklist: null, promote: null, demote: "d", talks: null, trainings: null, teleports: null },
     ...over,
   },
 });

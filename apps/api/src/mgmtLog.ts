@@ -1,6 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { addTalk, addTraining, hideTalk, hideTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
+import { addTalk, addTeleport, addTraining, hideTalk, hideTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
 import { displayNames } from "./admin.js";
 import type { Deps } from "./app.js";
 import { body, discordId, text, type Env } from "./http.js";
@@ -64,6 +64,14 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
       trainees: await people(b.trainees, "הנבחנים"),
     });
     return c.json({ number: t.number }, 201);
+  });
+
+  /** שיגור: נרשם ביומן ונשלח לערוץ השיגורים בשרת השני. by ריק = מי ששלח */
+  app.post("/mgmt-log/teleports", async (c) => {
+    const opt = (max: number) => z.string().max(max).default("");
+    const b = await body(c, z.object({ by: discordId.optional(), reason: opt(300), detail: opt(800), items: opt(800), to: opt(100), where: opt(200) }).strict());
+    await addTeleport(c.get("actor"), { ...b, by: b.by ?? c.get("actor").id });
+    return c.json({ ok: true }, 201);
   });
 
   app.post("/mgmt-log/trainings/:id/hide", hideGate, async (c) => {

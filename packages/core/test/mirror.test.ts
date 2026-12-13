@@ -14,6 +14,7 @@ describe("routeMirror", () => {
     expect(route("blacklist.add")).toBe("blacklist");
     expect(route("talk.add")).toBe("talks");
     expect(route("training.add")).toBe("trainings");
+    expect(route("teleport.add")).toBe("teleports");
   });
 
   it("a rank change splits by level", () => {
@@ -119,6 +120,26 @@ describe("renderMirror", () => {
 
   it("management warning with a date", () => {
     expect(render("mgmt.warn.give", { role: "x", reason: "y", expiresAt: "2026-12-01T10:00:00Z" }).content).toContain("תאריך תום האזהרה: 01/12/2026");
+  });
+
+  it("teleport: the channel format, tags who teleported and to whom", () => {
+    const m = render("teleport.add", { by: "222222222222222222", reason: "באג", detail: "נעלם לו רכב", items: "radio x2\nmoney x5000", to: "<@111111111111111111>", where: "בשרת" });
+    expect(m.content).toBe([
+      "שם ההנהלה ששיגר: <@222222222222222222>",
+      "סיבה: באג",
+      "סיבה מפורטת: נעלם לו רכב",
+      "מה שוגר: radio x2\nmoney x5000",
+      "למי שוגר: <@111111111111111111>",
+      "איפה בוצע ההחזר: בשרת",
+    ].join("\n"));
+    expect(m.users).toEqual(["222222222222222222", "111111111111111111"]);
+  });
+
+  it("teleport with empty fields and a name instead of an ID", () => {
+    const m = renderMirror({ action: "teleport.add", target: null, payload: { by: "222222222222222222", reason: "", detail: "", items: "radio", to: "Moshe_Cohen", where: "" }, createdAt: new Date() }, levels, ranks, null)!;
+    expect(m.content).toContain("סיבה: לא צוין");
+    expect(m.content).toContain("למי שוגר: Moshe_Cohen");
+    expect(m.users).toEqual(["222222222222222222"]);
   });
 
   it("talk tags the member and everyone who attended", () => {

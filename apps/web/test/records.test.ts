@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockMissing, blockText, idsIn, mentions, MISSING, talkText, teleportMissing, teleportText, trainingText } from "../src/lib/records";
+import { blockMissing, blockText, idsIn, mentions, MISSING, talkText, teleportItems, teleportMissing, teleportText, trainingText } from "../src/lib/records";
 
 const A = "123456789012345678", B = "876543210987654321";
 
@@ -33,17 +33,20 @@ describe("record texts for Discord", () => {
 });
 
 describe("teleport record", () => {
-  const base = { by: A, reason: "באג", justified: "החזר אחרי באג", items: [{ name: "radio", qty: "2" }], where: "בשרת" as const, to: B };
+  const base = { by: A, reason: "באג", detail: "החזר אחרי באג", items: [{ name: "radio", qty: "2" }], to: B, where: "בשרת" };
 
-  it("one item inline, several items as a list", () => {
-    expect(teleportText(base)).toContain("מה שוגר: radio x2");
-    const many = teleportText({ ...base, items: [{ name: "radio", qty: "2" }, { name: "money", qty: "" }, { name: " ", qty: "5" }] });
-    expect(many).toContain("מה שוגר:\n- radio x2\n- money\nאיפה בוצע: בשרת");
+  it("the channel format, one item inline and several as a list", () => {
+    expect(teleportText(base)).toBe(
+      `שם ההנהלה ששיגר: <@${A}>\nסיבה: באג\nסיבה מפורטת: החזר אחרי באג\nמה שוגר: radio x2\nלמי שוגר: <@${B}>\nאיפה בוצע ההחזר: בשרת`,
+    );
+    const many = { ...base, items: [{ name: "radio", qty: "2" }, { name: "money", qty: "" }, { name: " ", qty: "5" }] };
+    expect(teleportText(many)).toContain("מה שוגר:\n- radio x2\n- money\nלמי שוגר");
+    expect(teleportItems(many)).toBe("radio x2\nmoney");
     expect(teleportMissing(base)).toEqual([]);
   });
 
-  it("missing fields", () => {
-    const empty = { by: "", reason: "", justified: "", items: [{ name: "", qty: "" }], where: "" as const, to: "" };
+  it("missing fields are listed", () => {
+    const empty = { by: "", reason: "", detail: "", items: [{ name: "", qty: "" }], to: "", where: "" };
     expect(teleportMissing(empty)).toHaveLength(6);
     expect(teleportText(empty)).toContain(`מה שוגר: ${MISSING}`);
   });
