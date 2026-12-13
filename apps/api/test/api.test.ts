@@ -133,6 +133,18 @@ describe("login and roles", () => {
     expect((await res.json() as { discordId: string }[]).map((m) => m.discordId)).toEqual([id.me, id.other]);
   });
 
+  it("activity: list of saved weeks and a past week (management only)", async () => {
+    expect((await get("/admin/activity/weeks", await as(id.me))).status).toBe(403);
+    const boss = await as(id.boss);
+    const w = await get("/admin/activity/weeks", boss);
+    expect(w.status).toBe(200);
+    expect(await w.json()).toEqual({ weeks: [] });
+    expect((await get("/admin/activity?week=nope", boss)).status).toBe(400);
+    const past = await get("/admin/activity?week=2026-10-17T21:00:00.000Z", boss);
+    expect(past.status).toBe(200);
+    expect(await past.json()).toMatchObject({ results: [], error: expect.any(String) });
+  });
+
   it("Discord login: state check, session cookie, back to the site", async () => {
     const login = await app.request("/api/auth/login?back=/me", { headers: { host: "localhost:5173" } });
     expect(login.status).toBe(302);

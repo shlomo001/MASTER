@@ -24,18 +24,24 @@ export interface ActivityResult {
   parts: ActivityPart[];
 }
 
-/** אחוז לכל מדד (עד 100%), ממוצע של המדדים שיש להם מינימום, וסטטוס לפי הספים. */
-export function computeActivity(
-  min: { minReports: number; minTickets: number },
-  values: { reports: number; tickets: number },
-  thresholds: Settings["activityThresholds"],
-): ActivityResult {
+/** אחוז לכל מדד שיש לו מינימום (עד 100%). */
+export function activityParts(min: { minReports: number; minTickets: number }, values: { reports: number; tickets: number }): ActivityPart[] {
   const parts: ActivityPart[] = [];
   const add = (label: ActivityPart["label"], value: number, m: number) => {
     if (m > 0) parts.push({ label, value, min: m, pct: Math.min(100, Math.floor((value / m) * 100)) });
   };
   add("R", values.reports, min.minReports);
   add("טיקטים", values.tickets, min.minTickets);
+  return parts;
+}
+
+/** אחוז לכל מדד (עד 100%), ממוצע של המדדים שיש להם מינימום, וסטטוס לפי הספים. */
+export function computeActivity(
+  min: { minReports: number; minTickets: number },
+  values: { reports: number; tickets: number },
+  thresholds: Settings["activityThresholds"],
+): ActivityResult {
+  const parts = activityParts(min, values);
   const pct = parts.length ? Math.floor(parts.reduce((s, p) => s + p.pct, 0) / parts.length) : 100;
   const status: Activity = pct >= thresholds.active ? "ACTIVE" : pct >= thresholds.partial ? "PARTIAL" : "INACTIVE";
   return { pct, status, parts };
@@ -332,6 +338,34 @@ export async function weekHistory(discordId: string, limit = 12) {
   });
   return weeks.reverse().map(({ weekStart, rankKey, status, pct, onLeave, reports, questions, tickets, minReports, minTickets }) =>
     ({ weekStart, rankKey, status, pct, onLeave, reports, questions, tickets, minReports, minTickets }));
+}
+
+/** השבועות שנשמרו בהיסטוריה, מהחדש לישן (לבחירת שבוע בעמוד הפעילות). */
+export async function activityWeekList(limit = 52): Promise<Date[]> {
+  const rows = await prisma.activityWeek.groupBy({ by: ["weekStart"], orderBy: { weekStart: "desc" }, take: limit });
+  return rows.map((r) => r.weekStart);
+}
+
+/**
+ * הפעילות של שבוע שנשמר, באותה צורה של evaluateActivity. מהנתונים השמורים בלבד:
+ * הדרגה והמינימום של אותו שבוע, גם אם מאז השתנו. כולל מי שהוסר מאז מהצוות.
+ */
+export async function savedWeekActivity(weekStart: Date): Promise<Evaluation> {
+  const [rows, ranks] = await Promise.all([
+    prisma.activityWeek.findMany({ where: { weekStart }, include: { staff: true } }),
+    prisma.rankConfig.findMany({ select: { key: true, displayName: true } }),
+  ]);
+  const rankName = new Map(ranks.map((r) => [r.key, r.displayName]));
+  const results: MemberActivity[] = rows.map((w) => {
+    const parts = activityParts(w, w);
+    return {
+      discordId: w.staff.discordId, niceName: w.staff.niceName, rankName: rankName.get(w.rankKey) ?? w.rankKey,
+      onLeave: w.onLeave || undefined, pct: w.pct ?? 100, status: w.status, parts,
+      reports: w.reports, questions: w.questions, tickets: w.tickets,
+    };
+  });
+  results.sort((a, b) => a.pct - b.pct);
+  return { error: rows.length ? null : "אין נתונים שמורים לשבוע הזה.", results, skipped: [] };
 }
 
 export interface StreakMember {

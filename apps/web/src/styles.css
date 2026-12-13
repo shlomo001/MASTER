@@ -264,6 +264,8 @@ div.rep-tile { cursor: default; }
 /* עמוד הפעילות: חיפוש מעל הטבלה, ועמודות רפורטים / טיקטים מול המינימום */
 .rep-tools { display: flex; gap: 8px; align-items: center; margin: 14px 0 4px; }
 .rep-tools .list-search { margin: 0; max-width: 320px; }
+.week-picker { margin-bottom: 12px; }
+.week-picker select { width: auto; margin: 0; }
 .rep-part { white-space: nowrap; }
 .part-ok { color: var(--success); font-weight: 700; }
 @media (max-width: 640px) {

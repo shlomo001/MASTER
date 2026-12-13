@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@ng/db";
 import {
   activeBlacklist, blacklistCheck, addLeave, assertCanActOn, addNote, addRankHold, addStaff, addToBlacklist, audit, buildWeeklyReport, decideLeaveRequest,
-  eligibleForPromotion, endLeave, endOfIsraelDay, enqueue, evaluateActivity, extractNiceName, getSettings, giveWarning,
+  eligibleForPromotion, endLeave, endOfIsraelDay, enqueue, evaluateActivity, activityWeekList, savedWeekActivity, extractNiceName, getSettings, giveWarning,
   leaseHolder, liftBlacklist, liftRankHold, listBlacklist, listRankHolds, listStaff, LOG_KINDS, NgError, notifyRankChange,
   pendingLeaveRequests, removeStaff, removeWarning, setActivity, setNiceName, setNotSlot, setRank, staffProfile,
   startOfIsraelDay, typeLabel, updateRank, updateSettings, warningSummary, type DiscordGateway, type Settings,
@@ -234,7 +234,16 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
 
   // ---------- פעילות וקידומים ----------
 
-  app.get("/admin/activity", async (c) => c.json(await evaluateActivity(c.get("actor"), { update: false })));
+  // ?week=<תחילת שבוע> מחזיר שבוע שנשמר בהיסטוריה. בלי: הפעילות לפי הטבלאות האחרונות
+  app.get("/admin/activity", async (c) => {
+    const week = c.req.query("week");
+    if (!week) return c.json(await evaluateActivity(c.get("actor"), { update: false }));
+    const d = new Date(week);
+    if (Number.isNaN(+d)) throw new NgError("שבוע לא תקין");
+    return c.json(await savedWeekActivity(d));
+  });
+
+  app.get("/admin/activity/weeks", async (c) => c.json({ weeks: await activityWeekList() }));
 
   app.post("/admin/activity/import", async (c) => {
     const b = await body(c, z.object({ link: z.string().max(300) }));
