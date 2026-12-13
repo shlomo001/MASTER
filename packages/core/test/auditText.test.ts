@@ -23,6 +23,16 @@ describe("action wording (Discord log and the website's action log)", () => {
     expect(d.fields).toEqual([{ name: "ההודעה", value: "שלום, תעדכן אותנו" }]);
   });
 
+  it("a message to many: one entry with the text and who got it", () => {
+    const d = describeAudit({ action: "staff.message.bulk", payload: { text: "שלום", to: [{ id: "1", name: "דני" }, { id: "2", name: "רון" }], failed: ["גיל"] } }, "maintenance", ranks);
+    expect(d.title).toBe("📨 הודעה פרטית מהאתר ל-2 חברי צוות");
+    expect(d.fields).toEqual([{ name: "ההודעה", value: "שלום" }, { name: "נשלח ל-2", value: "דני, רון" }, { name: "לא נשלח ל-1", value: "גיל" }]);
+    const many = describeAudit({ action: "staff.message.bulk", payload: { text: "x", to: Array.from({ length: 300 }, (_, i) => ({ id: String(i), name: `שם ארוך מספר ${i}` })) } }, "maintenance", ranks);
+    const list = many.fields[1]!.value;
+    expect(list.length).toBeLessThanOrEqual(1024);
+    expect(list).toMatch(/ועוד \d+$/);
+  });
+
   it("permission and settings changes are readable, not a dump of IDs", () => {
     const perms = describeAudit({ action: "config.permissions", payload: { view: ["1", "2"], log: ["1"], export: [] } }, "maintenance", ranks);
     expect(perms.title).toBe("🔐 ההרשאות עודכנו");

@@ -504,6 +504,37 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     return c.json({ ok: true }, 202);
   });
 
+  /**
+   * הודעה לכמה חברי צוות בבת אחת: בקשה אחת ולוג אחד מרוכז, במקום לוג לכל אחד.
+   * כל אחד נבדק בנפרד באותם כללים כמו הודעה בודדת. מי שלא עובר נרשם כנכשל, והשאר מקבלים.
+   */
+  app.post("/admin/staff/message-bulk", async (c) => {
+    const b = await body(c, z.object({ text: text(1500), ids: z.array(discordId).min(1).max(500) }));
+    const actor = c.get("actor");
+    const ids = [...new Set(b.ids)];
+    const staff = new Map((await prisma.staffMember.findMany({ where: { discordId: { in: ids } } })).map((s) => [s.discordId, s]));
+    const sent: { id: string; name: string }[] = [];
+    const failed: { id: string; name: string; error: string }[] = [];
+    for (const id of ids) {
+      const s = staff.get(id);
+      const name = s?.niceName ?? id;
+      try {
+        if (!s || s.status === "REMOVED") throw new NgError("אפשר לשלוח הודעה רק לחבר צוות פעיל", "NOT_FOUND");
+        await assertCanActOn(actor, id);
+      } catch (e) {
+        failed.push({ id, name, error: e instanceof Error ? e.message : "שגיאה" });
+        continue;
+      }
+      await enqueue("dm", {
+        discordId: id,
+        message: { tone: "info", title: "📨 הודעה מההנהלה", description: b.text, fields: [{ name: "נשלח על ידי", value: `<@${actor.id}>` }] },
+      });
+      sent.push({ id, name });
+    }
+    if (sent.length) await audit(actor, "staff.message.bulk", undefined, { text: b.text, to: sent, failed: failed.map((f) => f.name) });
+    return c.json({ sent: sent.length, failed }, 202);
+  });
+
   // ---------- יומן פעולות ----------
 
   app.get("/admin/log", async (c) => {

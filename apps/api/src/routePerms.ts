@@ -61,6 +61,7 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["POST", /^\/api\/admin\/queue\/[a-z0-9]+\/retry$/, "maintenance"],
   ["GET", /^\/api\/admin\/status$/, "system"],
   ["POST", /^\/api\/admin\/staff\/\d+\/message$/, "message"],
+  ["POST", /^\/api\/admin\/staff\/message-bulk$/, "message"],
   ["GET", /^\/api\/admin\/log$/, "log"],
   ["GET", /^\/api\/admin\/reports(\/[a-z0-9]+)?$/, "reports"],
   ["GET", /^\/api\/admin\/stats$/, "reports"],
