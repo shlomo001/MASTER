@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CopyPreview } from "../discordPreview";
 import { api, post } from "../lib/api";
 import { day } from "../lib/format";
-import { BLOCK_KINDS, blockMissing, idsIn, blockText, talkText, TELEPORT_WHERE, teleportItems, teleportMissing, teleportText, trainingText, type BlockForm as BlockFields, type TeleportForm as TeleportFields } from "../lib/records";
+import { announceMissing, BLOCK_KINDS, blockMissing, emptyAnnounce, emptyEventRecord, EVENT_NAMES, EVENT_NOTICE, eventAnnounceText, eventRecordMissing, eventRecordText, GREETINGS, idsIn, type EventAnnounceForm as AnnounceFields, type EventRecordForm as EventFields, blockText, talkText, TELEPORT_WHERE, teleportItems, teleportMissing, teleportText, trainingText, type BlockForm as BlockFields, type TeleportForm as TeleportFields } from "../lib/records";
 import type { StaffRow } from "../lib/types";
 import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction, useCan } from "../ui";
 
@@ -31,7 +31,7 @@ export function MgmtLogPage() {
   const [openForm, setOpenForm] = useState<string | null>(null);
   return (
     <>
-      <PageHead title="התפקדויות" sub="שיחות, הדרכות, חסימות ושיגורים של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
+      <PageHead title="התפקדויות" sub="שיחות, הדרכות, חסימות, שיגורים ואיוונטים של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
       <div className="record-btns">
         {RECORDS.map((r) => (
           <button key={r.key} type="button" className="record-btn" onClick={() => setOpenForm(r.key)}>
@@ -237,12 +237,108 @@ function TeleportForm({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** הודעה על איוונט לשחקנים: לפי התבנית של ההנהלה, להעתקה בלבד */
+function EventAnnounceForm(_: { onDone: () => void }) {
+  const [form, setForm] = useState<AnnounceFields>(emptyAnnounce);
+  const set = (patch: Partial<AnnounceFields>) => setForm({ ...form, ...patch });
+  const setPrize = (i: number, v: string) => set({ prizes: form.prizes.map((p, j) => (j === i ? v : p)) as AnnounceFields["prizes"] });
+  return (
+    <>
+      <p className="hint">ממלאים ומעתיקים לערוץ ההודעות. לא נשלח אוטומטית.</p>
+      <div className="form">
+        <div className="lbl">פתיחה
+          <div className="chips" role="group" aria-label="פתיחה">
+            {GREETINGS.map((g) => <button key={g} type="button" className="chip" aria-pressed={form.greeting === g} onClick={() => set({ greeting: g })}>{g}</button>)}
+          </div>
+        </div>
+        <label className="lbl">באיזו שעה
+          <input type="time" dir="ltr" value={form.time} onChange={(e) => set({ time: e.target.value })} />
+        </label>
+        <div className="lbl">שם האיוונט
+          <div className="chips" role="group" aria-label="איוונטים מוכנים">
+            {EVENT_NAMES.map((n) => <button key={n} type="button" className="chip" aria-pressed={form.name === n} onClick={() => set({ name: n })}>{n}</button>)}
+          </div>
+          <input maxLength={100} placeholder="או לכתוב שם אחר" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        </div>
+        <div className="lbl">פרסים (ריק = בלי)
+          <div className="ev-prizes">
+            {(["🥇 ראשון", "🥈 שני", "🥉 שלישי"] as const).map((l, i) => (
+              <input key={l} maxLength={40} aria-label={`פרס למקום ${l}`} placeholder={l} value={form.prizes[i]} onChange={(e) => setPrize(i, e.target.value)} />
+            ))}
+          </div>
+        </div>
+        <label className="lbl">חוקי האיוונט (חוק בכל שורה)
+          <textarea maxLength={1500} rows={4} value={form.rules} onChange={(e) => set({ rules: e.target.value })} />
+        </label>
+        <label className="check"><input type="checkbox" checked={form.everyone} onChange={(e) => set({ everyone: e.target.checked })} /> תיוג @everyone בסוף</label>
+        <div className="btns"><button type="button" className="btn" onClick={() => setForm(emptyAnnounce())}>ניקוי הטופס</button></div>
+      </div>
+      <CopyPreview what="ההודעה על האיוונט" text={eventAnnounceText(form)} missing={announceMissing(form)} optional />
+    </>
+  );
+}
+
+/** התפקדות על איוונט שההנהלה עשתה: נשלחת לערוץ התפקדות האיוונטים בשם מי ששלח, או מועתקת. אף שדה לא חובה */
+function EventRecordForm({ onDone }: { onDone: () => void }) {
+  const names = useNames();
+  const me = useContext(MeContext);
+  const act = useAction();
+  const empty = emptyEventRecord(me?.user.discordId ?? "");
+  const [form, setForm] = useState<EventFields>(empty);
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<EventFields>) => setForm({ ...form, ...patch });
+  const missing = eventRecordMissing(form);
+  const send = async () => {
+    setBusy(true);
+    const ok = await act(() => post("/mgmt-log/events", form), "ההתפקדות נשלחה לערוץ התפקדות האיוונטים.");
+    setBusy(false);
+    if (ok) { setForm(empty); onDone(); }
+  };
+  const field = (k: keyof EventFields, label: string, max: number, long = false) => (
+    <label className="lbl">{label}
+      {long ? <textarea maxLength={max} value={form[k]} onChange={(e) => set({ [k]: e.target.value })} />
+        : <input maxLength={max} value={form[k]} onChange={(e) => set({ [k]: e.target.value })} />}
+    </label>
+  );
+  return (
+    <>
+      <p className="hint">אף שדה לא חובה. "שליחה לערוץ" שולחת לערוץ התפקדות האיוונטים בשמך, כמו שאר ההתפקדויות.</p>
+      <div className="form">
+        <label className="lbl">חברי ההנהלה שנכחו באיוונט
+          <input dir="ltr" maxLength={1000} placeholder={PEOPLE_HINT} value={form.attendees} onChange={(e) => set({ attendees: e.target.value })} />
+        </label>
+        {field("name", "שם האיוונט", 200)}
+        {field("summary", "הסבר האיוונט בקצרה", 600, true)}
+        {field("teleported", "מה שוגר למטרת האיוונט", 600, true)}
+        <div className="ev-times">
+          <label className="lbl">שעת התחלה<input type="time" dir="ltr" value={form.start} onChange={(e) => set({ start: e.target.value })} /></label>
+          <label className="lbl">שעת סיום<input type="time" dir="ltr" value={form.end} onChange={(e) => set({ end: e.target.value })} /></label>
+        </div>
+        <div className="lbl">התראה מראש בדיסקורד או ספונטני
+          <div className="chips" role="group" aria-label="התראה מראש">
+            {EVENT_NOTICE.map((n) => <button key={n} type="button" className="chip" aria-pressed={form.notice === n} onClick={() => set({ notice: n })}>{n}</button>)}
+          </div>
+          <input maxLength={200} placeholder="או לכתוב חופשי (למשל למי בשרת)" value={form.notice} onChange={(e) => set({ notice: e.target.value })} />
+        </div>
+        {field("prize", "סכום הפרס שניתן למנצחים", 200)}
+        <div className="btns">
+          <button type="button" className="btn primary" disabled={busy || missing.length === 8} onClick={() => void send()}>{busy ? "שולח..." : "📨 שליחה לערוץ"}</button>
+          <button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button>
+        </div>
+      </div>
+      <CopyPreview what="נוסח ההתפקדות" text={eventRecordText(form)} names={names} missing={missing} optional />
+    </>
+  );
+}
+
 /** כל ההתפקדויות בעמוד: כפתור שפותח חלון עם הטופס */
 const RECORDS: { key: string; icon: string; title: string; desc: string; Form: (p: { onDone: () => void }) => ReactNode }[] = [
   { key: "talk", icon: "🗣️", title: "רישום שיחה", desc: "נשמר באתר", Form: TalkForm },
   { key: "training", icon: "🎓", title: "רישום הדרכה", desc: "נשמר באתר", Form: TrainingForm },
   { key: "block", icon: "⛔", title: "התפקדות חסימה", desc: "העתקה לדיסקורד", Form: BlockForm },
   { key: "teleport", icon: "🚀", title: "התפקדות שיגורים", desc: "נשלח לערוץ השיגורים", Form: TeleportForm },
+  { key: "event-announce", icon: "📢", title: "הודעה על איוונט", desc: "העתקה לדיסקורד", Form: EventAnnounceForm },
+  { key: "event-record", icon: "🎉", title: "התפקדות איוונט", desc: "נשלח לערוץ התפקדות האיוונטים", Form: EventRecordForm },
 ];
 
 /** חלון לטופס. Esc או לחיצה מחוץ לחלון סוגרים, והטיוטה נשמרת עד שסוגרים את העמוד */

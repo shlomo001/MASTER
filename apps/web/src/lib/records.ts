@@ -104,3 +104,74 @@ export function teleportMissing(f: TeleportForm): string[] {
   if (!f.where.trim()) out.push("איפה בוצע ההחזר");
   return out;
 }
+
+// ---------- איוונטים ----------
+
+export const EVENT_NAMES = ["סומו", "סומו עם זון", "מחבואים Hide & Seek", "GunGame", "PUBG", "איוונט ירי", "מצא את הרכב"] as const;
+export const GREETINGS = ["בוקר טוב", "צהרים טובים", "אחר הצהריים טובים", "ערב טוב", "לילה טוב"] as const;
+
+export const DEFAULT_EVENT_RULES = [
+  "שוטרים ומד\"א יכולים להשתתף, אך חובה לרדת מהתפקיד לפני תחילתו.",
+  "שחקן אשר יגיע במטרה להרוס את האיוונט ייענש בחומרה ע\"י צוות והנהלת השרת.",
+  "אין לעשות ריספאון באמצע האיוונט, אחרת הדברים שלכם יכולים להעלם",
+].join("\n");
+
+export interface EventAnnounceForm { greeting: string; time: string; name: string; prizes: [string, string, string]; rules: string; everyone: boolean }
+
+export const emptyAnnounce = (): EventAnnounceForm => ({
+  greeting: "צהרים טובים", time: "", name: "", prizes: ["75 אלף", "50 אלף", "25 אלף"], rules: DEFAULT_EVENT_RULES, everyone: true,
+});
+
+/** הודעה על איוונט, לפי התבנית של ההנהלה. להעתקה בלבד */
+export function eventAnnounceText(f: EventAnnounceForm): string {
+  const place = ["מקום ראשון", "מקום שני", "מקום שלישי"] as const;
+  const medal = ["🥇", "🥈", "🥉"] as const;
+  const prizes = f.prizes.map((p, i) => (p.trim() ? `${place[i]} - ${p.trim()} ${medal[i]}` : "")).filter(Boolean);
+  const rules = f.rules.split("\n").map((r) => r.trim().replace(/^[*-]\s*/, "")).filter(Boolean);
+  return [
+    `:nglogo: !!! שחקנים יקרים ${f.greeting.trim() || "שלום"}`,
+    `━━━ היום בשעה ${f.time.trim() || "‹שעה›"} יתקיים איוונט ${f.name.trim() || "‹שם איוונט›"} ━━━`,
+    "הסבר קטן על האיוונט 📑",
+    "כמה רגעים לפני התחלת האיוונט, הנהלת השרת תודיע על התחלת האיוונט באופן מאורגן,",
+    "במהלך האיוונט תצטרכו להקשיב להוראות ולעמוד בהם.",
+    ...(prizes.length ? ["פרסים לאיוונט | 💸", ...prizes] : []),
+    ...(rules.length ? ["חוקי האיוונט | 📑", "", ...rules.map((r) => `* ${r}`)] : []),
+    ...(f.everyone ? ["|| @everyone ||"] : []),
+  ].join("\n");
+}
+
+export function announceMissing(f: EventAnnounceForm): string[] {
+  return [...(f.time.trim() ? [] : ["שעה"]), ...(f.name.trim() ? [] : ["שם האיוונט"])];
+}
+
+export const EVENT_NOTICE = ["ניתנה התראה מראש בדיסקורד", "איוונט ספונטני"] as const;
+
+export interface EventRecordForm { attendees: string; name: string; summary: string; teleported: string; start: string; end: string; notice: string; prize: string }
+
+export const emptyEventRecord = (me: string): EventRecordForm =>
+  ({ attendees: me, name: "", summary: "", teleported: "", start: "", end: "", notice: "", prize: "" });
+
+/** התפקדות על איוונט שההנהלה עשתה. בדיוק בפורמט של הערוץ, וזהה למה שהבוט שולח (packages/core/src/mirror.ts) */
+export function eventRecordText(f: EventRecordForm): string {
+  const ids = idsIn(f.attendees);
+  return [
+    `תיוג חברי ההנהלה שנכחו באיוונט: ${ids.length ? ids.map((id) => `<@${id}>`).join(" ") : MISSING}`,
+    `שם האיוונט: ${val(f.name)}`,
+    `הסבר האיוונט בקצרה: ${val(f.summary)}`,
+    `מה שוגר למטרת האיוונט: ${val(f.teleported)}`,
+    `באיזה שעה התחיל האיוונט: ${val(f.start)}`,
+    `באיזה שעה הסתיים האיוונט: ${val(f.end)}`,
+    `האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: ${val(f.notice)}`,
+    `סכום הפרס שניתן למנצחים: ${val(f.prize)}`,
+  ].join("\n");
+}
+
+export function eventRecordMissing(f: EventRecordForm): string[] {
+  const out: string[] = [];
+  if (!idsIn(f.attendees).length) out.push("חברי ההנהלה שנכחו");
+  const labels: [keyof EventRecordForm, string][] = [
+    ["name", "שם האיוונט"], ["summary", "הסבר"], ["teleported", "מה שוגר"], ["start", "שעת התחלה"], ["end", "שעת סיום"], ["notice", "התראה מראש"], ["prize", "סכום הפרס"],
+  ];
+  for (const [k, l] of labels) if (!f[k].trim()) out.push(l);
+  return out;
+}

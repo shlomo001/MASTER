@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockMissing, blockText, idsIn, mentions, MISSING, talkText, teleportItems, teleportMissing, teleportText, trainingText } from "../src/lib/records";
+import { announceMissing, blockMissing, blockText, emptyAnnounce, emptyEventRecord, eventAnnounceText, eventRecordMissing, eventRecordText, idsIn, mentions, MISSING, talkText, teleportItems, teleportMissing, teleportText, trainingText } from "../src/lib/records";
 
 const A = "123456789012345678", B = "876543210987654321";
 
@@ -49,5 +49,32 @@ describe("teleport record", () => {
     const empty = { by: "", reason: "", detail: "", items: [{ name: "", qty: "" }], to: "", where: "" };
     expect(teleportMissing(empty)).toHaveLength(6);
     expect(teleportText(empty)).toContain(`מה שוגר: ${MISSING}`);
+  });
+});
+
+describe("events", () => {
+  it("announcement follows the template", () => {
+    const t = eventAnnounceText({ ...emptyAnnounce(), time: "20:00", name: "סומו" });
+    expect(t.split("\n")[0]).toBe(":nglogo: !!! שחקנים יקרים צהרים טובים");
+    expect(t).toContain("━━━ היום בשעה 20:00 יתקיים איוונט סומו ━━━");
+    expect(t).toContain("מקום ראשון - 75 אלף 🥇\nמקום שני - 50 אלף 🥈\nמקום שלישי - 25 אלף 🥉\nחוקי האיוונט | 📑\n\n* שוטרים");
+    expect(t.endsWith("|| @everyone ||")).toBe(true);
+    expect(announceMissing({ ...emptyAnnounce(), time: "20:00", name: "סומו" })).toEqual([]);
+  });
+
+  it("announcement without prizes, rules or everyone", () => {
+    const t = eventAnnounceText({ ...emptyAnnounce(), prizes: ["", "", ""], rules: "  ", everyone: false });
+    expect(t).not.toContain("פרסים");
+    expect(t).not.toContain("חוקי");
+    expect(t).not.toContain("everyone");
+    expect(announceMissing(emptyAnnounce())).toEqual(["שעה", "שם האיוונט"]);
+  });
+
+  it("event record in the channel format", () => {
+    const f = { ...emptyEventRecord(`${A} ${B}`), name: "סומו", start: "20:00", end: "21:00", notice: "איוונט ספונטני", prize: "150 אלף" };
+    const t = eventRecordText(f);
+    expect(t.split("\n")[0]).toBe(`תיוג חברי ההנהלה שנכחו באיוונט: <@${A}> <@${B}>`);
+    expect(t).toContain("האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: איוונט ספונטני");
+    expect(eventRecordMissing(f)).toEqual(["הסבר", "מה שוגר"]);
   });
 });

@@ -503,3 +503,5 @@ dialog.record-modal { width: min(640px, calc(100vw - 32px)); max-height: calc(10
 .record-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
 .tp-item { display: grid; grid-template-columns: 1fr 90px auto; gap: 6px; margin-top: 6px; }
 .tp-add { justify-self: start; margin-top: 6px; }
+.ev-prizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ev-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

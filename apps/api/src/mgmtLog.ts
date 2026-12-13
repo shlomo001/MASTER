@@ -1,6 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { addTalk, addTeleport, addTraining, hideTalk, hideTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
+import { addEventRecord, addTalk, addTeleport, addTraining, hideTalk, hideTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
 import { displayNames } from "./admin.js";
 import type { Deps } from "./app.js";
 import { body, discordId, text, type Env } from "./http.js";
@@ -71,6 +71,18 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
     const opt = (max: number) => z.string().max(max).default("");
     const b = await body(c, z.object({ by: discordId.optional(), reason: opt(300), detail: opt(800), items: opt(800), to: opt(100), where: opt(200) }).strict());
     await addTeleport(c.get("actor"), { ...b, by: b.by ?? c.get("actor").id });
+    return c.json({ ok: true }, 201);
+  });
+
+  /** התפקדות איוונט: נרשם ביומן ונשלח לערוץ התפקדות האיוונטים בשרת השני */
+  app.post("/mgmt-log/events", async (c) => {
+    const opt = (max: number) => z.string().max(max).default("");
+    const b = await body(c, z.object({
+      attendees: opt(1000), name: opt(200), summary: opt(600), teleported: opt(600), start: opt(50), end: opt(50), notice: opt(200), prize: opt(200),
+    }).strict());
+    const ids = parseUserIds(b.attendees);
+    if (ids.length > MAX_PEOPLE) throw new NgError(`אפשר עד ${MAX_PEOPLE} אנשים`);
+    await addEventRecord(c.get("actor"), { ...b, attendees: ids });
     return c.json({ ok: true }, 201);
   });
 

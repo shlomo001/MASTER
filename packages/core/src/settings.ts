@@ -125,7 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activitySource: { enabled: false, dryRun: true, reportsChannelId: null, ticketsChannelId: null, reportsAuthorId: null, ticketsAuthorId: null },
   mirror: {
     enabled: false, since: null, blacklistRoleId: null,
-    channels: { warnings: null, mgmtWarnings: null, blacklist: null, promote: null, demote: null, talks: null, trainings: null, teleports: null },
+    channels: { warnings: null, mgmtWarnings: null, blacklist: null, promote: null, demote: null, talks: null, trainings: null, teleports: null, events: null },
   },
   // Haiku: מספיק לרוב השאלות, ופי 40 זול. אם התשובות לשאלות מסובכות לא מדויקות: Sonnet
   ai: { enabled: true, model: "claude-haiku-5-5", monthlyUsd: 50, dailyPerUser: 40 },
