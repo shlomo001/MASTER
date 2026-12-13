@@ -742,8 +742,7 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 .page-head.welcome > div:first-child::before { content: "ברוך שובך · NEW GAMERS"; }
 .welcome-row { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; }
 .welcome-row > div { flex: 1 1 280px; min-width: 0; }
-.page-head.welcome > div:first-child { display: block; }
-.page-head.welcome > div:first-child::before { margin-bottom: 10px; }
+.page-head.welcome > div:first-child::before { margin-bottom: 0; flex-basis: 100%; }
 .welcome-ring {
   width: 104px; height: 104px; flex: none; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
   font: 800 34px var(--body); background: #163a4d; border: 3px solid var(--gold);
