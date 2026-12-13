@@ -30,6 +30,7 @@ import { LookupPage } from "./pages/admin/Lookup";
 import { DiscordTimePage } from "./pages/admin/DiscordTime";
 import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
+import { CommandPalette } from "./palette";
 
 export function App() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
@@ -119,6 +120,17 @@ function Shell({ me }: { me: Me }) {
   const can = (need: Perm | Perm[] | "owner") => me.owner || (need !== "owner" && (Array.isArray(need) ? need : [need]).some((k) => me.perms.includes(k)));
   const pending = usePendingRequests(manager && can("absences"));
   const allowed = (path: string) => NAV.some((n) => n.to === path && can(n.need));
+  // החיפוש הגלובלי מציע רק את מה שמופיע בתפריט של המחובר
+  const pages = [
+    { to: "/me", label: "העמוד שלי", icon: "🙋" },
+    { to: "/commands", label: "פקודות", icon: "📖" },
+    ...(seesTrainings ? [{ to: "/trainings", label: "הדרכות", icon: "🎓" }] : []),
+    ...(me.mgmtAdmin ? [{ to: "/mgmt", label: "הנהלה", icon: "👑" }] : []),
+    ...(me.owner || me.mgmtMember || me.mgmtAdmin ? [{ to: "/records", label: "התפקדויות", icon: "📋" }] : []),
+    ...(!manager && can("talks") ? [{ to: "/admin/talks", label: "צריכים שיחה", icon: "🗣️" }] : []),
+    ...(!manager && can("ai") ? [{ to: "/admin/assistant", label: "עוזר AI", icon: "🤖" }] : []),
+    ...(manager ? NAV.filter((n) => can(n.need)).map(({ to, label, icon }) => ({ to, label, icon })) : []),
+  ];
   return (
     <MeContext.Provider value={me}>
       <div className="shell">
@@ -133,6 +145,7 @@ function Shell({ me }: { me: Me }) {
           <button className="btn small menu-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? "סגירה" : "תפריט"}{!open && pending > 0 && <span className="badge" aria-label={`${pending} בקשות ממתינות`}>{pending}</span>}
           </button>
+          <CommandPalette pages={pages} seesStaff={manager && allowed("/admin/staff")} />
           <nav className="nav" onClick={() => setOpen(false)}>
             <NavLink to="/me">🙋 העמוד שלי</NavLink>
             <NavLink to="/commands">📖 פקודות</NavLink>
