@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { pageFor, toggleFavorite, useFavorites, useNavPages } from "./lib/favorites";
 import { api, post } from "./lib/api";
 import { day, relative } from "./lib/format";
 import type { Duration, LockInfo, Me, Notice, Perm, StaffRow, Tone } from "./lib/types";
@@ -70,7 +71,21 @@ export function PageHead({ title, sub, actions }: { title: string; sub?: ReactNo
         {sub && <p className="page-sub">{sub}</p>}
       </div>
       {actions && <div className="btns">{actions}</div>}
+      <FavoriteStar />
     </header>
+  );
+}
+
+/** כוכב בכותרת העמוד: מוסיף או מסיר את העמוד מהמועדפים בתפריט */
+export function FavoriteStar() {
+  const page = pageFor(useLocation().pathname, useNavPages());
+  const on = useFavorites().includes(page?.to ?? "");
+  if (!page) return null;
+  return (
+    <button type="button" className="pin-tool" aria-pressed={on} onClick={() => toggleFavorite(page.to)}
+      aria-label={on ? `הסרת ${page.label} מהמועדפים` : `הוספת ${page.label} למועדפים`} title={on ? "הסר ממועדפים" : "הוסף למועדפים"}>
+      {on ? "★" : "☆"}
+    </button>
   );
 }
 
