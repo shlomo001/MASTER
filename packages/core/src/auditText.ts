@@ -14,6 +14,17 @@ const CONTENT_FIELDS: Record<string, string> = {
   limits: "כללים לשדות", options: "בחירות", number: "מספר", title: "כותרת", body: "תוכן", about: "הסבר",
   label: "שם", short: "שם קצר", placeholder: "דוגמה", ltr: "כיוון", num: "מספר", created: "נוצר",
 };
+/** רשימת שמות שנכנסת בשדה אחד (עד 1024 תווים), ואם לא: "ועוד N" */
+const namesList = (names: string[]): string => {
+  let out = "";
+  for (let i = 0; i < names.length; i++) {
+    const next = out ? `${out}, ${names[i]}` : names[i]!;
+    const rest = names.length - i - 1;
+    if (next.length + (rest ? 12 : 0) > 1000) return `${out} ועוד ${names.length - i}`;
+    out = next;
+  }
+  return out || "-";
+};
 const changedField = (changed: unknown): AuditField => ({
   name: "מה השתנה", value: Object.keys(changed as object).map((k) => CONTENT_FIELDS[k] ?? k).join(", ") || "-",
 });
@@ -62,6 +73,14 @@ export function describeAudit(
       break;
     case "staff.note": title = "🗒️ הערת הנהלה"; fields.push({ name: "הערה", value: String(p.text ?? "-") }); break;
     case "staff.message": title = "📨 הודעה פרטית מהאתר"; fields.push({ name: "ההודעה", value: String(p.text ?? "-") }); break;
+    case "staff.message.bulk": {
+      const to = Array.isArray(p.to) ? (p.to as { name?: string }[]).map((x) => x.name ?? "?") : [];
+      const failed = Array.isArray(p.failed) ? (p.failed as string[]) : [];
+      title = `📨 הודעה פרטית מהאתר ל-${to.length} חברי צוות`;
+      fields.push({ name: "ההודעה", value: String(p.text ?? "-") }, { name: `נשלח ל-${to.length}`, value: namesList(to) });
+      if (failed.length) fields.push({ name: `לא נשלח ל-${failed.length}`, value: namesList(failed) });
+      break;
+    }
     case "config.permissions":
       title = "🔐 ההרשאות עודכנו";
       fields.push({ name: "פעולות בטבלה", value: String(Object.keys(p).length) });

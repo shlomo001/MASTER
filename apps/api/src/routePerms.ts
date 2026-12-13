@@ -18,7 +18,7 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["GET", /^\/api\/admin\/absences$/, "view"],
   ["POST", /^\/api\/admin\/absences(\/[^/]+\/end)?$/, "absences"],
   ["POST", /^\/api\/admin\/absence-requests\/[^/]+\/decide$/, "absences"],
-  ["GET", /^\/api\/admin\/activity$/, "view"],
+  ["GET", /^\/api\/admin\/activity(\/weeks)?$/, "view"],
   ["POST", /^\/api\/admin\/activity\/import$/, "activity"],
   ["GET", /^\/api\/admin\/promo$/, "view"],
   // צפיות בסיטים. ההסרה מהאתר נבדקת גם בנתיב עצמו: מפקח ומעלה
@@ -61,6 +61,7 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["POST", /^\/api\/admin\/queue\/[a-z0-9]+\/retry$/, "maintenance"],
   ["GET", /^\/api\/admin\/status$/, "system"],
   ["POST", /^\/api\/admin\/staff\/\d+\/message$/, "message"],
+  ["POST", /^\/api\/admin\/staff\/message-bulk$/, "message"],
   ["GET", /^\/api\/admin\/log$/, "log"],
   ["GET", /^\/api\/admin\/reports(\/[a-z0-9]+)?$/, "reports"],
   ["GET", /^\/api\/admin\/stats$/, "reports"],

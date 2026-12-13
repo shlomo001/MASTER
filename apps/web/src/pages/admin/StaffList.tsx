@@ -4,7 +4,7 @@ import { Link, Outlet, useMatch, useSearchParams } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON } from "../../lib/format";
 import type { Activity, Rank, StaffRow } from "../../lib/types";
-import { Card, ConfirmDialog, DiscordId, Empty, ExportButton, PageHead, Tag, useAction, useBulk, useCan, useMediaQuery } from "../../ui";
+import { Card, ConfirmDialog, DiscordId, Empty, ExportButton, PageHead, Tag, useAction, useBulk, useCan, useMediaQuery, useToast, errText } from "../../ui";
 
 export const useRanks = () =>
   useQuery({ queryKey: ["config"], queryFn: () => api<{ ranks: Rank[] }>("/admin/config"), select: (d) => d.ranks });
@@ -157,6 +157,7 @@ const WARN_TYPES = [{ value: "SINGLE", name: "רגילה" }, { value: "DOUBLE", 
 function BulkBar({ people, onDone }: { people: { id: string; name: string }[]; onDone: () => void }) {
   const can = useCan();
   const bulk = useBulk();
+  const toast = useToast();
   const [dialog, setDialog] = useState<"warn" | "message" | null>(null);
   const [type, setType] = useState("SINGLE");
   const [warnDetails, setWarnDetails] = useState({ detail: "", notes: "" });
@@ -187,8 +188,13 @@ function BulkBar({ people, onDone }: { people: { id: string; name: string }[]; o
         body={<p>{names}. כל אחד מקבל את ההודעה בפרטי מהבוט, עם השם שלך.</p>}
         reasonLabel="ההודעה" reasonRequired reasonMax={1500} onClose={() => setDialog(null)}
         onConfirm={async (text) => {
-          const failed = await bulk(people, (id) => post(`/admin/staff/${id}/message`, { text }), (n) => `ההודעה נשלחה לבוט עבור ${n} חברי צוות.`);
-          if (!failed.length) onDone();
+          // בקשה אחת לכולם: השרת בודק כל אחד ורושם לוג אחד מרוכז
+          try {
+            const r = await post<{ sent: number; failed: { name: string; error: string }[] }>("/admin/staff/message-bulk", { text, ids: people.map((p) => p.id) });
+            if (r.sent) toast("success", `ההודעה נשלחה לבוט עבור ${r.sent} חברי צוות.`);
+            if (r.failed.length) toast("danger", `לא נשלח ל-${r.failed.length}: ${r.failed.map((f) => `${f.name}: ${f.error}`).join(" · ")}`);
+            if (!r.failed.length) onDone();
+          } catch (e) { toast("danger", errText(e)); }
         }} />
     </div>
   );

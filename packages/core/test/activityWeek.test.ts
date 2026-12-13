@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ng/db";
 import {
-  addLeave, addStaff, checkActivityStreaks, evaluateActivity, NgError, promotionActivityCheck, saveSnapshot, seedRanks,
+  activityWeekList, addLeave, addStaff, checkActivityStreaks, evaluateActivity, NgError, promotionActivityCheck, savedWeekActivity, saveSnapshot, seedRanks,
   setNotSlot, setRank, startOfIsraelWeek, updateSettings, weekHistory, type Actor,
 } from "../src/index.js";
 
@@ -63,6 +63,30 @@ describe("weekly history", () => {
     await forward("2026-10-13T10:00:00Z", {});
     expect(await weekHistory("h")).toEqual([expect.objectContaining({ status: "ACTIVE", onLeave: true, pct: null })]);
     expect(await weekHistory("c")).toEqual([]);
+  });
+});
+
+describe("saved week in the activity page", () => {
+  it("lists weeks newest first and rebuilds a past week from history", async () => {
+    await addStaff(boss, { discordId: "m", niceName: "Mod", rankKey: "moderator" });
+    await addStaff(boss, { discordId: "h", niceName: "H", rankKey: "helper" });
+    await addLeave(boss, "h", at("2026-10-12T00:00:00Z"), at("2026-10-12T20:00:00Z"));
+    await forward("2026-10-13T10:00:00Z", { m: 30 });
+    await forward("2026-10-20T10:00:00Z", { m: 65, h: 5 });
+    const weeks = await activityWeekList();
+    expect(weeks.map((w) => w.toISOString())).toEqual([
+      startOfIsraelWeek(at("2026-10-20T10:00:00Z")).toISOString(),
+      startOfIsraelWeek(at("2026-10-13T10:00:00Z")).toISOString(),
+    ]);
+    // הדרגה השתנתה מאז: השבוע הישן נשאר עם הדרגה והמינימום של אז
+    await prisma.staffMember.update({ where: { discordId: "m" }, data: { rankKey: "admin" } });
+    const old = await savedWeekActivity(weeks[1]!);
+    expect(old.error).toBeNull();
+    const mod = old.results.find((r) => r.discordId === "m")!;
+    expect(mod).toMatchObject({ reports: 30, pct: 50, status: "INACTIVE" });
+    expect(mod.parts).toEqual([expect.objectContaining({ label: "R", value: 30, min: 60, pct: 50 })]);
+    expect(old.results.find((r) => r.discordId === "h")).toMatchObject({ onLeave: true, pct: 100, status: "ACTIVE" });
+    expect((await savedWeekActivity(at("2020-01-05T00:00:00Z"))).error).not.toBeNull();
   });
 });
 
