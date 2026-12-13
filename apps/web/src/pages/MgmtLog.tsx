@@ -117,7 +117,7 @@ function TalkForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function TrainingForm({ onDone }: { onDone: () => void }) {
+export function TrainingForm({ onDone }: { onDone: () => void }) {
   const act = useAction();
   const names = useNames();
   const me = useContext(MeContext);

@@ -779,50 +779,99 @@ dialog.palette { padding: 14px; border-radius: 16px; }
   .welcome-ring { width: 72px; height: 72px; font-size: 24px; }
 }
 
-/* ===== אשף ההדרכות: בחירת משתתפים, רישום, הקראה, סיום ===== */
-.tr-wizard { display: grid; gap: 14px; }
-.tr-tabs { justify-content: flex-start; }
-.tr-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; counter-reset: none; }
-.tr-steps li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 14px; }
-.tr-steps li > span { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #191f26; border: 1px solid #242c35; font-size: 13px; }
-.tr-steps li[aria-current="step"] { background: var(--act-bg, #143653); border-color: var(--act-line, #387da5); color: var(--text); box-shadow: 0 0 0 3px rgba(37, 198, 237, .08); }
-.tr-steps li[aria-current="step"] > span { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
-.tr-steps li.is-complete { color: var(--text); }
-.tr-steps li.is-complete > span { background: rgba(37, 198, 237, .14); color: var(--gold); border-color: rgba(37, 198, 237, .4); }
-.tr-intro { display: grid; gap: 8px; }
-.tr-eyebrow { font-size: 12.16px; font-weight: 760; color: #9ce6ff; letter-spacing: .02em; }
-.tr-title { margin: 0; font-size: 24px; font-weight: 850; letter-spacing: -.3px; }
-.tr-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 6px; }
-.tr-choice { display: flex; align-items: center; gap: 14px; text-align: start; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
-.tr-choice:hover, .tr-choice:focus-visible { border-color: var(--act-line, #387da5); background: var(--act-bg, #143653); transform: translateY(-1px); }
-.tr-choice strong { display: block; font-size: 17px; }
-.tr-choice small { display: block; color: var(--muted); margin-top: 2px; }
-.tr-choice-icon { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 12px; background: #191f26; border: 1px solid #242c35; font-size: 22px; }
-.tr-err { color: #fca5a5; }
-.tr-lecture { display: grid; grid-template-columns: 260px 1fr; gap: 14px; align-items: start; }
-.tr-toc { position: sticky; top: 16px; display: grid; gap: 8px; max-height: calc(100vh - 32px); overflow: auto; }
-.tr-stat { font-weight: 700; }
-.tr-toc progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 99px; background: #191f26; overflow: hidden; }
-.tr-toc progress::-webkit-progress-bar { background: #191f26; border-radius: 99px; }
-.tr-toc progress::-webkit-progress-value { background: var(--gold); border-radius: 99px; }
-.tr-toc progress::-moz-progress-bar { background: var(--gold); border-radius: 99px; }
-.tr-toc-list { display: grid; gap: 2px; }
-.tr-toc-item { display: flex; gap: 8px; align-items: baseline; text-align: start; background: none; border: 0; border-radius: 8px; padding: 6px 8px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
-.tr-toc-item:hover, .tr-toc-item:focus-visible { background: #191f26; }
-.tr-toc-item > span { color: var(--faint, #6b7785); }
-.tr-toc-item.is-done { color: var(--muted); }
-.tr-toc-item.is-done > span { color: var(--gold); }
-.tr-lessons { display: grid; gap: 14px; min-width: 0; }
-.tr-lessons .card { margin: 0; }
-.tr-chapter:focus { outline: 2px solid var(--act-line, #387da5); outline-offset: 2px; }
-.tr-chapter .card-title { margin: 0 0 8px; }
-.tr-registration summary { cursor: pointer; font-weight: 700; margin: 6px 0; }
+/* ===== הדרכות: מסלולים לפי דרגה ואשף ההדרכה, כמו בפאנל NG Admin ===== */
+.tr-h2 { margin: 0 0 6px; font-size: 18.4px; font-weight: 760; line-height: 1.3; }
+.tr-rank-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.tr-rank-grid > .card { margin: 0; min-width: 0; }
+.tr-rank-card .tr-h2 { margin-top: 8px; }
+.tr-rank-card .btns { margin-top: 14px; align-items: center; }
+.role-tag { display: inline-flex; gap: 6px; align-items: center; border: 1px solid color-mix(in srgb, var(--role) 61%, #283040); background: color-mix(in srgb, var(--role) 16%, #11161d); padding: 2px 9px; font-size: 13px; font-weight: 750; border-radius: 99px; white-space: nowrap; color: #f4f4f7; }
+.role-tag i { display: block; width: 8px; height: 8px; border-radius: 999px; background: var(--role); flex: none; box-shadow: 0 0 12px color-mix(in srgb, var(--role) 40%, transparent); }
+.tr-manual { border-top: 1px solid var(--line); padding-top: 10px; }
+.tr-manual summary { cursor: pointer; color: #c0c8dc; font-size: 14px; }
+
+.ng-help { display: inline-flex; position: relative; align-items: center; justify-content: center; vertical-align: middle; flex: none; margin-inline: 2px; }
+.ng-help > .ng-help-button { display: inline-grid; place-items: center; width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 999px; border: 1px solid #53657e; background: #1b2739; color: #62caf5; font: 800 16px/1 system-ui; cursor: help; }
+.ng-help > .ng-help-button:hover, .ng-help > .ng-help-button[aria-expanded="true"] { border-color: #62caf5; color: #fff; }
+.ng-help > .ng-help-pop { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; width: min(19rem, calc(100vw - 24px)); z-index: 95; white-space: normal; padding: 10px 12px; font-size: 14.2px; line-height: 1.5; font-weight: 540; text-align: start; border-radius: 10px; background: #1b2739; color: #edf6ff; border: 1px solid #62caf5; box-shadow: 0 8px 25px #0008; }
+.ng-help > .ng-help-pop[hidden] { display: none !important; }
+
+.tr-workflow { --tr-gold: #ebb92f; --tr-line: color-mix(in srgb, var(--tr-gold) 42%, #232a33); display: grid; gap: 0; }
+.tr-course-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.tr-course-tabs .btn { border-radius: 999px; padding: 6px 11px; min-height: 39px; font-weight: 630; }
+.tr-course-tabs .btn[aria-pressed="true"] { background: #163643; border-color: #24809a; }
+.tr-course-tabs .tr-restart { color: #f4ce64; border-color: rgba(207, 167, 56, .55); }
+
+.tr-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; max-width: 660px; }
+.tr-steps li { display: flex; gap: 6px; align-items: center; min-width: 0; padding: 7px 8px; border: 1px solid #333d4c; border-radius: 8px; color: #c3cad7; background: #151a23; font-size: 13px; line-height: 1.25; }
+.tr-steps li > span { display: grid; place-items: center; flex: none; width: 19px; height: 19px; border-radius: 50%; background: #2a3442; color: #f0f3f8; font-weight: 750; font-size: 11.7px; }
+.tr-steps li[aria-current="step"] { border-color: var(--tr-gold); background: #2e281b; color: #ffdc79; font-weight: 750; }
+.tr-steps li[aria-current="step"] > span { background: var(--tr-gold); color: #201805; }
+.tr-steps li.is-complete > span { background: #225546; color: #c7ffe6; }
+
+.tr-workflow > .card, .tr-lessons > .card, .tr-toc { margin: 0 0 14px; }
+.tr-intro { padding: clamp(18px, 3vw, 38px) !important; border-color: var(--tr-line) !important; background: radial-gradient(65% 100% at 100% 0%, #ebba2f1f, transparent 100%), #13171d !important; }
+.tr-intro h2 { font-size: clamp(22px, 3.3vw, 33px); font-weight: 850; line-height: 1.27; max-inline-size: 34ch; margin: 9px 0 10px; }
+.tr-eyebrow { display: inline-flex; align-items: center; color: #f4ce64; font-weight: 750; font-size: 13.4px; border: 1px solid #e5b72e50; background: #f4ce6418; padding: 4px 10px; border-radius: 100vmax; }
+.tr-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-block: 19px 2px; max-width: 800px; }
+.tr-choice-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; min-width: 0; }
+.tr-choice { display: flex; align-items: center; gap: 11px; text-align: start; min-height: 88px; min-width: 0; padding: 14px 16px; background: #171c24; border: 1px solid #343e4c; border-radius: 14px; color: #f4f4f7; font: inherit; cursor: pointer; transition: transform .18s, background .18s, border-color .18s; }
+.tr-choice:hover, .tr-choice:focus-visible { background: #222229; border-color: var(--tr-gold); }
+.tr-choice:hover { transform: translateY(-2px); }
+.tr-choice strong, .tr-choice small { display: block; }
+.tr-choice strong { font-size: 16.6px; line-height: 1.2; }
+.tr-choice small { margin-top: 5px; color: #c3c8d0; font-size: 13.6px; }
+.tr-choice-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 9px; background: #e5b72e19; font-size: 18px; }
+
+.tr-report { max-width: 660px; border-inline-start: 4px solid var(--tr-gold) !important; background: #151a23 !important; }
+.tr-report h2 { margin: 0 0 6px; font-size: 18.4px; font-weight: 760; }
+.tr-report .hint { margin: 0 0 4px; }
+.tr-form { display: grid; gap: 12px; margin-top: 16px; }
+.tr-field { display: grid; gap: 7px; }
+.tr-field-top { display: flex; gap: 8px; align-items: center; min-width: 0; font-weight: 650; }
+.tr-form :is(input, textarea) { width: 100%; background: #0e121a; min-height: 42px; }
+.tr-form textarea { min-height: 76px; resize: vertical; }
+.tr-form .btns { margin-top: 10px; }
+.tr-form .tr-submit { background: #edbb2e; color: #151208; border-color: #edbb2e; font-weight: 800; }
+.tr-form .tr-submit:hover { background: #f5c842; border-color: #f5c842; }
+.tr-err { color: #fca5a5; margin: 0; }
+
+.tr-registration { margin-block: 12px 6px; border: 1px solid #2e3946; border-radius: 10px; padding: 10px 12px; background: #0e121abd; }
+.tr-registration summary { cursor: pointer; color: #a3d8f9; font-weight: 700; }
+.tr-registration .hint { margin: 8px 0; }
+.tr-workflow > .card > .btns, .tr-lessons .card > .btns { margin-top: 10px; }
+
+.tr-lecture { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.tr-toc { position: sticky; top: 12px; display: grid; gap: 4px; }
+.tr-toc .tr-stat { margin: 0 0 2px; font-weight: 600; }
+.tr-toc progress { width: 100%; accent-color: var(--gold); }
+.tr-toc .btn { min-height: 33px; text-align: start; justify-content: flex-start; padding: 4px 8px; width: 100%; }
+.tr-toc .btn.is-done::before { content: "✓ "; color: #4ade80; white-space: pre; }
+.tr-lessons { min-width: 0; }
+.tr-lessons .card { scroll-margin-top: 75px; min-height: 115px; }
+.tr-lessons .tr-body { font-size: 16.4px; line-height: 1.78; color: #e6e8ee; max-inline-size: 85ch; margin-block: 10px 6px; }
+.tr-lessons .card:focus { outline: 2px solid #387da5; outline-offset: 2px; }
+
+.tr-cmd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.tr-cmd-grid > .card { margin: 0; min-width: 0; }
+.tr-cmd-card .hint { margin: 0 0 8px; }
+.tr-cmd-box { border: 1px solid #28333f; background: #0e121a; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: 17px; }
+
+@media (max-width: 1100px) { .tr-cmd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) {
-  .tr-steps { grid-template-columns: repeat(2, 1fr); }
-  .tr-lecture { grid-template-columns: 1fr; }
-  .tr-toc { position: static; max-height: none; }
+  .tr-lecture { grid-template-columns: minmax(0, 1fr); }
+  .tr-toc { position: static; }
+  .tr-lessons .card { scroll-margin-top: 59px; }
+  .tr-cmd-grid, .tr-rank-grid { grid-template-columns: minmax(0, 1fr); }
+  .ng-help > .ng-help-button { width: 44px; height: 44px; min-height: 44px; }
 }
+@media (max-width: 540px) {
+  .tr-choices { grid-template-columns: minmax(0, 1fr); }
+  .tr-choice { min-height: 76px; }
+  .tr-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .tr-choice { transition: none; } .tr-choice:hover { transform: none; } }
 @media print {
-  .rail, .page-head, .chips, .tr-tabs, .tr-steps, .btns { display: none !important; }
-  .tr-registration { display: block; }
+  body:has(.tr-completed) :is(.rail, .page-head, .tr-course-tabs, .tr-steps, .tr-completed .btns, .tr-completed .btn, .tr-registration summary, .search-bar) { display: none !important; }
+  body:has(.tr-completed) .tr-completed { background: #fff !important; color: #000 !important; border: 0 !important; }
 }
