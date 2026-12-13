@@ -144,18 +144,19 @@ describe("renderMirror", () => {
   });
 
   it("event record: the channel format, tags the management who attended", () => {
-    const m = render("event.add", { attendees: ["222222222222222222", "333333333333333333"], name: "סומו", summary: "", teleported: "רכבים", start: "20:00", end: "21:00", notice: "איוונט ספונטני", prize: "150 אלף" }, null as unknown as string);
+    const m = render("event.add", { attendees: ["222222222222222222", "333333333333333333"], staff: ["444444444444444444"], name: "סומו", summary: "", teleported: "רכבים", start: "20:00", end: "21:00", notice: "איוונט ספונטני", prize: "150 אלף" }, null as unknown as string);
     expect(m.content.split("\n")).toEqual([
       "תיוג חברי ההנהלה שנכחו באיוונט: <@222222222222222222> <@333333333333333333>",
+      "תיוג חברי הצוות שנכחו באיוונט: <@444444444444444444>",
       "שם האיוונט: סומו",
       "הסבר האיוונט בקצרה: לא צוין",
       "מה שוגר למטרת האיוונט: רכבים",
       "באיזה שעה התחיל האיוונט: 20:00",
       "באיזה שעה הסתיים האיוונט: 21:00",
       "האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: איוונט ספונטני",
-      "סכום הפרס שניתן למנצחים: 150 אלף",
+      "סכום הפרס שניתן למנצחים (סכום כולל): 150 אלף",
     ]);
-    expect(m.users).toEqual(["222222222222222222", "333333333333333333"]);
+    expect(m.users).toEqual(["222222222222222222", "333333333333333333", "444444444444444444"]);
   });
 
   it("talk tags the member and everyone who attended", () => {

@@ -307,6 +307,9 @@ function EventRecordForm({ onDone }: { onDone: () => void }) {
         <label className="lbl">חברי ההנהלה שנכחו באיוונט
           <input dir="ltr" maxLength={1000} placeholder={PEOPLE_HINT} value={form.attendees} onChange={(e) => set({ attendees: e.target.value })} />
         </label>
+        <label className="lbl">חברי הצוות שנכחו באיוונט
+          <input dir="ltr" maxLength={1500} placeholder={PEOPLE_HINT} value={form.staff} onChange={(e) => set({ staff: e.target.value })} />
+        </label>
         {field("name", "שם האיוונט", 200)}
         {field("summary", "הסבר האיוונט בקצרה", 600, true)}
         {field("teleported", "מה שוגר למטרת האיוונט", 600, true)}
@@ -320,9 +323,9 @@ function EventRecordForm({ onDone }: { onDone: () => void }) {
           </div>
           <input maxLength={200} placeholder="או לכתוב חופשי (למשל למי בשרת)" value={form.notice} onChange={(e) => set({ notice: e.target.value })} />
         </div>
-        {field("prize", "סכום הפרס שניתן למנצחים", 200)}
+        {field("prize", "סכום הפרס שניתן למנצחים (סכום כולל)", 200)}
         <div className="btns">
-          <button type="button" className="btn primary" disabled={busy || missing.length === 8} onClick={() => void send()}>{busy ? "שולח..." : "📨 שליחה לערוץ"}</button>
+          <button type="button" className="btn primary" disabled={busy || missing.length === 9} onClick={() => void send()}>{busy ? "שולח..." : "📨 שליחה לערוץ"}</button>
           <button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button>
         </div>
       </div>

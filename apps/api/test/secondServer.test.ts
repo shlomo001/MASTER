@@ -170,10 +170,10 @@ describe("talks and trainings", () => {
 
   it("event record: management only, attendees parsed, not empty", async () => {
     const c = await as(U.mgmt);
-    expect((await post("/mgmt-log/events", { attendees: `<@${U.mgmt}> ${U.other}`, name: "סומו", prize: "150 אלף" }, c)).status).toBe(201);
+    expect((await post("/mgmt-log/events", { attendees: `<@${U.mgmt}> ${U.other}`, staff: `<@${U.staff}>`, name: "סומו", prize: "150 אלף" }, c)).status).toBe(201);
     const row = await prisma.auditLog.findFirst({ where: { action: "event.add" } });
     expect(row).toMatchObject({ actor: U.mgmt, target: null });
-    expect(row!.payload).toMatchObject({ attendees: [U.mgmt, U.other], name: "סומו", prize: "150 אלף", summary: "" });
+    expect(row!.payload).toMatchObject({ attendees: [U.mgmt, U.other], staff: [U.staff], name: "סומו", prize: "150 אלף", summary: "" });
     expect((await post("/mgmt-log/events", {}, c)).status).toBe(400);
     expect((await post("/mgmt-log/events", { name: "x" }, await as(U.staff))).status).toBe(403);
   });

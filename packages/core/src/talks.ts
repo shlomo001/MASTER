@@ -30,13 +30,13 @@ export async function addTeleport(actor: Actor, input: TeleportInput, db: Prisma
 }
 
 /** התפקדות איוונט של ההנהלה: כמו שיגור, ביומן ומשם לערוץ התפקדות האיוונטים בשרת השני. אף שדה לא חובה */
-export interface EventInput { attendees: string[]; name: string; summary: string; teleported: string; start: string; end: string; notice: string; prize: string }
+export interface EventInput { attendees: string[]; staff: string[]; name: string; summary: string; teleported: string; start: string; end: string; notice: string; prize: string }
 
 export async function addEventRecord(actor: Actor, input: EventInput, db: Prisma.TransactionClient = prisma) {
-  const { attendees, ...rest } = input;
-  if (!attendees.length && !Object.values(rest).some((v) => v.trim())) throw new NgError("הטופס ריק. צריך למלא לפחות שדה אחד");
+  const { attendees, staff, ...rest } = input;
+  if (!attendees.length && !staff.length && !Object.values(rest).some((v) => v.trim())) throw new NgError("הטופס ריק. צריך למלא לפחות שדה אחד");
   const clean = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v.trim()]));
-  await audit(actor, "event.add", undefined, { attendees, ...clean }, db);
+  await audit(actor, "event.add", undefined, { attendees, staff, ...clean }, db);
 }
 
 export interface TrainingInput { trainerId: string; trainees: string[]; subject: string; notes: string }
