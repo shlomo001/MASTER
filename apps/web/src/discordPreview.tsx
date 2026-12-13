@@ -1,4 +1,5 @@
 import { parseDiscord, type Part } from "./lib/discordText";
+import { useToast } from "./ui";
 
 /** כך ההודעה תיראה בדיסקורד. names: שם להצגה לכל תיוג <@ID> */
 export function DiscordPreview({ text, names }: { text: string; names?: Map<string, string> }) {
@@ -22,6 +23,26 @@ export function DiscordPreview({ text, names }: { text: string; names?: Map<stri
           default: return <div key={i}>{parts}</div>;
         }
       })}
+    </div>
+  );
+}
+
+/**
+ * תצוגה מקדימה וכפתור העתקה לנוסח שמדביקים בדיסקורד.
+ * missing: מה עוד לא מולא. כל עוד יש כזה, ההעתקה חסומה.
+ */
+export function CopyPreview({ text, names, missing = [], what }: { text: string; names?: Map<string, string>; missing?: string[]; what: string }) {
+  const toast = useToast();
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast("success", `${what} הועתק. אפשר להדביק בדיסקורד.`); }
+    catch { toast("danger", "לא הצלחתי להעתיק. אפשר לסמן את הטקסט ולהעתיק ידנית."); }
+  };
+  return (
+    <div className="copy-preview">
+      <span className="hint">כך זה ייראה בדיסקורד:</span>
+      <DiscordPreview text={text} names={names} />
+      {missing.length > 0 && <p className="hint">חסר: {missing.join(" · ")}</p>}
+      <button type="button" className="btn" disabled={missing.length > 0} onClick={() => void copy()}>📋 העתקה לדיסקורד</button>
     </div>
   );
 }

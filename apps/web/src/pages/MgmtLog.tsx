@@ -1,13 +1,23 @@
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CopyPreview } from "../discordPreview";
 import { api, post } from "../lib/api";
 import { day } from "../lib/format";
-import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction } from "../ui";
+import { BLOCK_KINDS, blockMissing, blockText, talkText, trainingText, type BlockForm as BlockFields } from "../lib/records";
+import type { StaffRow } from "../lib/types";
+import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction, useCan } from "../ui";
 
 interface Talk { id: string; number: number; discordId: string; name: string | null; subject: string; attendeeNames: string[]; notes: string; createdAt: string }
 interface Training { id: string; number: number; trainerName: string | null; subject: string; traineeNames: string[]; notes: string; createdAt: string }
 
 const PEOPLE_HINT = "תיוגים או מזהי דיסקורד, מופרדים ברווח";
+
+/** שמות להצגת התיוגים בתצוגה המקדימה. רק למי שרואה את רשימת הצוות; לאחרים מוצג ה-ID */
+function useNames() {
+  const can = useCan();
+  const staff = useQuery({ queryKey: ["staff", {}], queryFn: () => api<StaffRow[]>("/admin/staff"), enabled: can("view") });
+  return useMemo(() => new Map((staff.data ?? []).map((m) => [m.discordId, m.niceName])), [staff.data]);
+}
 
 /** התפקדויות של ההנהלה: שיחות עם חברי צוות והדרכות. גלוי רק להנהלה. */
 export function MgmtLogPage() {
@@ -20,10 +30,13 @@ export function MgmtLogPage() {
   const [hide, setHide] = useState<{ path: string; label: string } | null>(null);
   return (
     <>
-      <PageHead title="התפקדויות" sub="שיחות והדרכות של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
+      <PageHead title="התפקדויות" sub="שיחות, הדרכות וחסימות של ההנהלה. רק חברי הנהלה רואים את העמוד הזה." />
       <div className="grid-2">
         <TalkForm />
         <TrainingForm />
+      </div>
+      <div className="grid-2 mt">
+        <BlockForm />
       </div>
       <div className="grid-2 mt">
         <Card tone="info" title={`🗣️ שיחות${talks.data ? ` (${talks.data.length})` : ""}`}>
@@ -72,6 +85,7 @@ export function MgmtLogPage() {
 
 function TalkForm() {
   const act = useAction();
+  const names = useNames();
   const empty = { discordId: "", subject: "", attendees: "", notes: "" };
   const [form, setForm] = useState(empty);
   return (
@@ -90,12 +104,15 @@ function TalkForm() {
         <label className="lbl">הערות (אין? לכתוב xxx)<textarea required maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="btns"><button className="btn primary">רישום שיחה</button></div>
       </form>
+      <CopyPreview what="נוסח השיחה" text={talkText(form)} names={names} />
     </Card>
   );
 }
 
 function TrainingForm() {
   const act = useAction();
+  const names = useNames();
+  const me = useContext(MeContext);
   const empty = { trainerId: "", trainees: "", subject: "", notes: "" };
   const [form, setForm] = useState(empty);
   return (
@@ -115,6 +132,38 @@ function TrainingForm() {
         <label className="lbl">הערות (אין? לכתוב xxx)<textarea required maxLength={500} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="btns"><button className="btn primary">רישום הדרכה</button></div>
       </form>
+      <CopyPreview what="נוסח ההדרכה" text={trainingText(form, me?.user.discordId ?? "")} names={names} />
+    </Card>
+  );
+}
+
+/** התפקדות חסימה: רק נוסח להעתקה לדיסקורד. לא נשמר באתר ולא נשלח אוטומטית */
+function BlockForm() {
+  const names = useNames();
+  const me = useContext(MeContext);
+  const empty: BlockFields = { by: me?.user.discordId ?? "", player: "", kind: "", reason: "" };
+  const [form, setForm] = useState(empty);
+  return (
+    <Card tone="gold" title="⛔ התפקדות חסימה" desc="ממלאים, בודקים בתצוגה ומעתיקים לערוץ בדיסקורד. החסימה לא נשמרת באתר.">
+      <div className="form">
+        <label className="lbl">תיוג ההנהלה שביצעה (Discord ID)
+          <input dir="ltr" maxLength={200} placeholder={PEOPLE_HINT} value={form.by} onChange={(e) => setForm({ ...form, by: e.target.value })} />
+        </label>
+        <label className="lbl">תיוג השחקן (Discord ID, או שם אם אין)
+          <input maxLength={200} value={form.player} onChange={(e) => setForm({ ...form, player: e.target.value })} />
+        </label>
+        <div className="lbl">סוג החסימה
+          <div className="chips" role="group" aria-label="סוג החסימה">
+            {BLOCK_KINDS.map((k) => (
+              <button key={k} type="button" className="chip" aria-pressed={form.kind === k} onClick={() => setForm({ ...form, kind: k })}>{k}</button>
+            ))}
+          </div>
+        </div>
+        <label className="lbl">סיבה מפורטת<textarea maxLength={1000} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
+        <p className="hint">תמונה של החסימה (לא חובה): מצרפים ידנית בדיסקורד אחרי ההדבקה.</p>
+        <div className="btns"><button type="button" className="btn" onClick={() => setForm(empty)}>ניקוי הטופס</button></div>
+      </div>
+      <CopyPreview what="נוסח החסימה" text={blockText(form)} names={names} missing={blockMissing(form)} />
     </Card>
   );
 }
