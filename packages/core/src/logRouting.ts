@@ -14,7 +14,7 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   // התחברויות: נשמרות במסד לחקירה, ולא מציפות את ערוצי הלוג
   if (group === "auth") return null;
   // התפקדויות שיחה והדרכה: גלויות רק להנהלה, ולכן לא בלוג הכללי
-  if (group === "talk" || group === "training") return null;
+  if (group === "talk" || group === "training" || group === "teleport" || group === "event") return null;
   // "צריכים שיחה": גלוי רק להנהלה. יש לו הודעה משלו בערוץ שנבחר
   if (group === "talkneed") return null;
   // צפייה בסיט: ההתפקדות עצמה כבר נשלחה לערוץ שלה

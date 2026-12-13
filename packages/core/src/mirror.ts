@@ -1,11 +1,11 @@
 import { formatShortDate, formatSlashDate } from "./dates.js";
 
 /** ערוצי ההתפקדויות בשרת השני */
-export const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings"] as const;
+export const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings", "teleports", "events"] as const;
 export type MirrorKind = (typeof MIRROR_KINDS)[number];
 
 /** הפעולות שנשלחות לשרת השני. כל השאר נשאר רק בשרת הראשי. */
-export const MIRROR_ACTIONS = ["warn.give", "mgmt.warn.give", "blacklist.add", "staff.setrank", "staff.remove", "talk.add", "training.add"] as const;
+export const MIRROR_ACTIONS = ["warn.give", "mgmt.warn.give", "blacklist.add", "staff.setrank", "staff.remove", "talk.add", "training.add", "teleport.add", "event.add"] as const;
 
 export interface MirrorRow { action: string; payload?: unknown }
 
@@ -18,6 +18,8 @@ export function routeMirror(row: MirrorRow, rankLevels: Record<string, number>):
     case "blacklist.add": return "blacklist";
     case "talk.add": return "talks";
     case "training.add": return "trainings";
+    case "teleport.add": return "teleports";
+    case "event.add": return "events";
     // הסרה מהצוות נשלחת כהורדה בדרגה.
     // בלי סיבה אין טופס מאחורי השינוי (רול ידני, יציאה או Kick בדיסקורד), ובכוונה לא נשלח
     case "staff.remove": return p.reason ? "demote" : null;
@@ -128,6 +130,30 @@ export function renderMirror(
         `נושא: ${text(p.subject, 300)}`,
         `הערות: ${text(p.notes)}`,
       ], [target, ...trainees]);
+    }
+    case "teleports": {
+      const by = typeof p.by === "string" && /^\d{17,20}$/.test(p.by) ? p.by : null;
+      return message([
+        `שם ההנהלה ששיגר: ${by ? `<@${by}>` : NOT_GIVEN}`,
+        `סיבה: ${text(p.reason)}`,
+        `סיבה מפורטת: ${text(p.detail, 800)}`,
+        `מה שוגר: ${text(p.items, 800)}`,
+        `למי שוגר: ${target ? tag : text(p.to, 100)}`,
+        `איפה בוצע ההחזר: ${text(p.where, 200)}`,
+      ], [by, target].filter((x): x is string => !!x));
+    }
+    case "events": {
+      const attendees = ids(p.attendees);
+      return message([
+        `תיוג חברי ההנהלה שנכחו באיוונט: ${tags(attendees)}`,
+        `שם האיוונט: ${text(p.name, 200)}`,
+        `הסבר האיוונט בקצרה: ${text(p.summary, 600)}`,
+        `מה שוגר למטרת האיוונט: ${text(p.teleported, 600)}`,
+        `באיזה שעה התחיל האיוונט: ${text(p.start, 50)}`,
+        `באיזה שעה הסתיים האיוונט: ${text(p.end, 50)}`,
+        `האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: ${text(p.notice, 200)}`,
+        `סכום הפרס שניתן למנצחים: ${text(p.prize, 200)}`,
+      ], attendees);
     }
   }
 }

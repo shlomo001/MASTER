@@ -156,6 +156,28 @@ describe("talks and trainings", () => {
     expect((await post("/mgmt-log/trainings", { ...training, trainees: "" }, c)).status).toBe(400);
   });
 
+  it("teleport: management only, nothing required but not empty, logged for the second server", async () => {
+    const c = await as(U.mgmt);
+    expect((await post("/mgmt-log/teleports", { items: "radio x2", to: `<@${U.staff}>` }, c)).status).toBe(201);
+    const row = await prisma.auditLog.findFirst({ where: { action: "teleport.add" } });
+    expect(row).toMatchObject({ actor: U.mgmt, target: U.staff });
+    expect(row!.payload).toMatchObject({ by: U.mgmt, items: "radio x2", reason: "" });
+    expect((await post("/mgmt-log/teleports", {}, c)).status).toBe(400);
+    expect((await post("/mgmt-log/teleports", { items: "x", extra: 1 }, c)).status).toBe(400);
+    expect((await post("/mgmt-log/teleports", { items: "x" }, await as(U.manager))).status).toBe(403);
+    expect(await prisma.auditLog.count({ where: { action: "teleport.add" } })).toBe(1);
+  });
+
+  it("event record: management only, attendees parsed, not empty", async () => {
+    const c = await as(U.mgmt);
+    expect((await post("/mgmt-log/events", { attendees: `<@${U.mgmt}> ${U.other}`, name: "סומו", prize: "150 אלף" }, c)).status).toBe(201);
+    const row = await prisma.auditLog.findFirst({ where: { action: "event.add" } });
+    expect(row).toMatchObject({ actor: U.mgmt, target: null });
+    expect(row!.payload).toMatchObject({ attendees: [U.mgmt, U.other], name: "סומו", prize: "150 אלף", summary: "" });
+    expect((await post("/mgmt-log/events", {}, c)).status).toBe(400);
+    expect((await post("/mgmt-log/events", { name: "x" }, await as(U.staff))).status).toBe(403);
+  });
+
   describe("hiding from the site", () => {
     const seniorMgmt = "100000000000000106";
     const juniorMgmt = "100000000000000107";

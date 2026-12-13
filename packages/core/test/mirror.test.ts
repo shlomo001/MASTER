@@ -14,6 +14,8 @@ describe("routeMirror", () => {
     expect(route("blacklist.add")).toBe("blacklist");
     expect(route("talk.add")).toBe("talks");
     expect(route("training.add")).toBe("trainings");
+    expect(route("teleport.add")).toBe("teleports");
+    expect(route("event.add")).toBe("events");
   });
 
   it("a rank change splits by level", () => {
@@ -119,6 +121,41 @@ describe("renderMirror", () => {
 
   it("management warning with a date", () => {
     expect(render("mgmt.warn.give", { role: "x", reason: "y", expiresAt: "2026-12-01T10:00:00Z" }).content).toContain("תאריך תום האזהרה: 01/12/2026");
+  });
+
+  it("teleport: the channel format, tags who teleported and to whom", () => {
+    const m = render("teleport.add", { by: "222222222222222222", reason: "באג", detail: "נעלם לו רכב", items: "radio x2\nmoney x5000", to: "<@111111111111111111>", where: "בשרת" });
+    expect(m.content).toBe([
+      "שם ההנהלה ששיגר: <@222222222222222222>",
+      "סיבה: באג",
+      "סיבה מפורטת: נעלם לו רכב",
+      "מה שוגר: radio x2\nmoney x5000",
+      "למי שוגר: <@111111111111111111>",
+      "איפה בוצע ההחזר: בשרת",
+    ].join("\n"));
+    expect(m.users).toEqual(["222222222222222222", "111111111111111111"]);
+  });
+
+  it("teleport with empty fields and a name instead of an ID", () => {
+    const m = renderMirror({ action: "teleport.add", target: null, payload: { by: "222222222222222222", reason: "", detail: "", items: "radio", to: "Moshe_Cohen", where: "" }, createdAt: new Date() }, levels, ranks, null)!;
+    expect(m.content).toContain("סיבה: לא צוין");
+    expect(m.content).toContain("למי שוגר: Moshe_Cohen");
+    expect(m.users).toEqual(["222222222222222222"]);
+  });
+
+  it("event record: the channel format, tags the management who attended", () => {
+    const m = render("event.add", { attendees: ["222222222222222222", "333333333333333333"], name: "סומו", summary: "", teleported: "רכבים", start: "20:00", end: "21:00", notice: "איוונט ספונטני", prize: "150 אלף" }, null as unknown as string);
+    expect(m.content.split("\n")).toEqual([
+      "תיוג חברי ההנהלה שנכחו באיוונט: <@222222222222222222> <@333333333333333333>",
+      "שם האיוונט: סומו",
+      "הסבר האיוונט בקצרה: לא צוין",
+      "מה שוגר למטרת האיוונט: רכבים",
+      "באיזה שעה התחיל האיוונט: 20:00",
+      "באיזה שעה הסתיים האיוונט: 21:00",
+      "האם ניתנה התראה מראש בדיסקורד על האיוונט / איוונט ספונטני למי בשרת: איוונט ספונטני",
+      "סכום הפרס שניתן למנצחים: 150 אלף",
+    ]);
+    expect(m.users).toEqual(["222222222222222222", "333333333333333333"]);
   });
 
   it("talk tags the member and everyone who attended", () => {

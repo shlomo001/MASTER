@@ -489,3 +489,19 @@ dialog.palette:not([open]) { display: none; }
 dialog.palette input { width: 100%; font-size: 17px; }
 .palette-results { position: static; box-shadow: none; max-height: 55vh; }
 .palette-kind { display: block; font-size: 12px; font-weight: 700; color: var(--faint); margin-bottom: 4px; }
+
+/* ---------- התפקדויות: כפתור לכל סוג, וחלון עם הטופס ---------- */
+.record-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.record-btn {
+  display: grid; gap: 4px; justify-items: start; text-align: start; cursor: pointer; padding: 16px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  border-inline-start: 4px solid var(--gold); font: 600 16px var(--body);
+}
+.record-btn:hover, .record-btn:focus-visible { background: var(--surface-2); }
+.record-icon { font-size: 24px; }
+dialog.record-modal { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
+.record-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.tp-item { display: grid; grid-template-columns: 1fr 90px auto; gap: 6px; margin-top: 6px; }
+.tp-add { justify-self: start; margin-top: 6px; }
+.ev-prizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ev-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

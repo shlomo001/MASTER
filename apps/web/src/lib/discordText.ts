@@ -1,6 +1,6 @@
 /**
  * תצוגה מקדימה של הודעה בדיסקורד: מפרק את הטקסט לשורות ולחלקים, וה-React מציג אותם כטקסט רגיל (בלי HTML).
- * מה שנתמך: # ## ### כותרות, "- " רשימה, "> " ציטוט, **מודגש**, __קו תחתון__, תיוג <@ID> ותווים מוגנים (\*, \@, \<).
+ * מה שנתמך: # ## ### כותרות, "- " או "* " רשימה, "> " ציטוט, **מודגש**, __קו תחתון__, תיוג <@ID> ותווים מוגנים (\*, \@, \<).
  */
 export type Part = { t: "text" | "b" | "u" | "mention"; v: string };
 export interface Block { kind: "h1" | "h2" | "h3" | "li" | "quote" | "p" | "gap"; parts: Part[] }
@@ -34,7 +34,7 @@ export function parseDiscord(text: string): Block[] {
   return text.split("\n").map((line): Block => {
     const m = line.match(/^(#{1,3}) (.*)$/);
     if (m) return { kind: (["h1", "h2", "h3"] as const)[m[1]!.length - 1]!, parts: parseInline(m[2]!) };
-    if (line.startsWith("- ")) return { kind: "li", parts: parseInline(line.slice(2)) };
+    if (line.startsWith("- ") || line.startsWith("* ")) return { kind: "li", parts: parseInline(line.slice(2)) };
     if (line.startsWith("> ")) return { kind: "quote", parts: parseInline(line.slice(2)) };
     if (!line.trim()) return { kind: "gap", parts: [] };
     return { kind: "p", parts: parseInline(line) };
