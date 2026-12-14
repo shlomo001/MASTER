@@ -6,7 +6,7 @@ import { parseTraining, TRAINING_FORMAT_HINT } from "../lib/trainingText";
 import { CopyPreview } from "../discordPreview";
 import { idsIn, trainingText } from "../lib/records";
 import type { Cmd, CommandsData } from "../lib/commands";
-import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, useAction, useToast } from "../ui";
+import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, RANK_COLORS, useAction, useToast } from "../ui";
 import { CmdCode, rich } from "./Commands";
 import { TrainingForm } from "./MgmtLog";
 
@@ -32,8 +32,6 @@ function Body({ text }: { text: string }) {
   );
 }
 
-/** צבע לתגית הדרגה בכרטיסי ההדרכות, לפי הסדר */
-const RANK_COLORS = ["#9f43e2", "#2ecc71", "#018dff", "#11806a", "#e67e22", "#e84393"];
 
 /** סימן "!" עם הסבר שנפתח בלחיצה. ההסבר למדריך, לא להקראה */
 function Help({ label, text }: { label: string; text: string }) {

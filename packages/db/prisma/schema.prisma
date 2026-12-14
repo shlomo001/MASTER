@@ -468,6 +468,9 @@ model TalkNeed {
   cancelledBy String?
   cancelledAt DateTime?
   cancelWhy   String?
+  remindAt    DateTime? // תזכורת: מתי הבוט שולח הודעה פרטית למי שקבע אותה (remindTo). null = בלי תזכורת
+  remindTo    String?
+  remindedAt  DateTime? // מתי נשלחה. תזכורת נשלחת פעם אחת, וקביעה מחדש מאפסת
   createdBy   String
   createdAt   DateTime       @default(now())
   updatedBy   String
@@ -476,6 +479,7 @@ model TalkNeed {
   @@index([status])
   @@index([discordId])
   @@index([doneAt])
+  @@index([remindAt])
 }
 
 /** פקודה בעמוד הפקודות. כל חבר צוות רואה את הפקודות של הדרגה שלו ומתחתיה. נערך באתר, ולא נמחק: רק מוסתר */

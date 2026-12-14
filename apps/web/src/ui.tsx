@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { pageFor, toggleFavorite, useFavorites, useNavPages } from "./lib/favorites";
@@ -349,5 +349,41 @@ export function LockCheck({ kind, value, onChange }: { kind: "blacklist" | "rank
       <input type="checkbox" className="pick" checked={value} onChange={(e) => onChange(e.target.checked)} />
       🔒 נעילה: רק מי שבדרגה שלי ומעלה יוכל להוריד
     </label>
+  );
+}
+
+// ---------- לשוניות, תמונת פרופיל ותגית דרגה ----------
+
+/** לשוניות בתוך עמוד: כפתורים למעלה, ורק התוכן של הלשונית שנבחרה מוצג */
+export function Tabs<K extends string>({ tabs, value, onChange, label }: {
+  tabs: { key: K; label: ReactNode; count?: number }[]; value: K; onChange: (k: K) => void; label: string;
+}) {
+  return (
+    <div className="tabs" role="tablist" aria-label={label}>
+      {tabs.map((t) => (
+        <button key={t.key} type="button" role="tab" className="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)}>
+          {t.label}{t.count !== undefined && t.count > 0 && <span className="tab-count num">{t.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** צבע קבוע לכל דרגה לפי הסדר שלה (כמו בכרטיסי ההדרכות) */
+export const RANK_COLORS = ["#9f43e2", "#2ecc71", "#018dff", "#11806a", "#e67e22", "#e84393"];
+export const rankColor = (i: number): string => RANK_COLORS[((i % RANK_COLORS.length) + RANK_COLORS.length) % RANK_COLORS.length] ?? "#25c6ed";
+
+/** תגית דרגה עם נקודה בצבע הדרגה */
+export const RankTag = ({ name, color }: { name: string; color: string }) => (
+  <span className="role-tag" style={{ "--role": color } as CSSProperties}><i aria-hidden="true" />{name}</span>
+);
+
+/** תמונה עגולה: התמונה מדיסקורד אם יש, ואחרת האות הראשונה של השם על צבע הדרגה */
+export function Avatar({ name, src, color, size = 44 }: { name: string; src?: string | null; color?: string; size?: number }) {
+  const letter = [...name.replace(/[^\p{L}\p{N}]/gu, "")][0]?.toUpperCase() ?? "?";
+  return (
+    <span className="ava" style={{ "--role": color ?? "#25c6ed", width: size, height: size, fontSize: size * 0.42 } as CSSProperties} aria-hidden="true">
+      {src ? <img src={src} alt="" /> : letter}
+    </span>
   );
 }

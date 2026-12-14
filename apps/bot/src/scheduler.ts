@@ -4,7 +4,7 @@ import { pollActivitySource } from "./activitySource.js";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, runClosedWeek, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, runClosedWeek, sendDueTalkReminders, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -37,6 +37,8 @@ export function startScheduler(gw: DiscordGateway, client: Client) {
   cron.schedule("*/5 * * * *", () => run("activity-source", () => pollActivitySource(client)), TZ);
   // כל 10 דקות: נסגר שבוע (איפוס)? מי שלא עבר מינימום נכנס ל"צריכים שיחה", ונשלחת הודעה חדשה (דרך התור)
   cron.schedule("2-59/10 * * * *", () => run("talk-needs", () => runClosedWeek()), TZ);
+  // כל 5 דקות: תזכורות "צריכים שיחה" שהגיע זמנן (הודעה פרטית דרך התור)
+  cron.schedule("1-59/5 * * * *", () => run("talk-reminders", () => sendDueTalkReminders()), TZ);
 }
 
 /**

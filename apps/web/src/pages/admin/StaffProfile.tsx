@@ -1,56 +1,121 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, weekLabel } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
-import { Card, ConfirmDialog, DiscordId, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useMediaQuery, useStaff, type DurationValue } from "../../ui";
+import { Avatar, Card, ConfirmDialog, DiscordId, RankTag, Tabs, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useMediaQuery, useStaff, type DurationValue } from "../../ui";
 import { SitsCard, TimelineCard } from "../Me";
 import { TalkNeedsCard } from "./TalkNeeds";
-import { useRanks, useStaffFilter } from "./StaffList";
+import { useRankColor, useRanks, useStaffFilter } from "./StaffList";
 import { usePromote } from "./promote";
 import { WarningForm } from "./WarningForm";
 import { BarChart } from "../../charts";
 
-/** עמוד חבר צוות להנהלה: כל הפעולות שיש בבוט, במקום אחד. */
+type ProfileTab = "overview" | "manage" | "warnings" | "absences" | "notes";
+
+/** עמוד חבר צוות להנהלה: כותרת עם הפרטים החשובים, מספרים בשורה, והשאר מסודר בלשוניות. */
 export function StaffProfilePage() {
   const id = useParams().id!;
-  const can = useCan();
   const q = useQuery({ queryKey: ["staff-profile", id], queryFn: () => api<StaffProfile>(`/admin/staff/${id}`) });
   if (q.isLoading) return <PageHead title="חבר צוות" actions={<ProfileNav id={id} />} />;
   if (q.error) return (<><PageHead title="חבר צוות" actions={<ProfileNav id={id} />} /><Card desc={errText(q.error)} /></>);
-  const p = q.data!;
+  // key לפי האדם: במעבר בין אנשים כל הטפסים (דרגה, שם וכו') והלשונית נבנים מחדש
+  return <Profile key={q.data!.discordId} p={q.data!} />;
+}
+
+function Profile({ p }: { p: StaffProfile }) {
+  const can = useCan();
+  const color = useRankColor();
+  const [tab, setTab] = useState<ProfileTab>("overview");
   const removed = p.status === "REMOVED";
-  // key לפי האדם: במעבר בין אנשים כל הטפסים (דרגה, שם וכו') נבנים מחדש עם הערכים שלו
+  const promo = p.timeline.promo;
+  const tabs: { key: ProfileTab; label: string; count?: number }[] = [
+    { key: "overview", label: "סקירה" },
+    { key: "manage", label: "ניהול ופעולות" },
+    { key: "warnings", label: "אזהרות", count: p.warnings.length },
+    { key: "absences", label: "היעדרויות", count: p.absences.pending.length },
+    { key: "notes", label: "הערות ושיחות", count: p.notes.length + p.talkNeeds.length },
+  ];
   return (
-    <Fragment key={p.discordId}>
-      <PageHead title={p.niceName}
-        sub={<>{p.rankName} · {removed ? "הוסר מהצוות" : p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"} · בצוות מאז {day(p.joinedAt)} · <DiscordId id={p.discordId} /></>}
-        actions={<>
-          <ProfileNav id={p.discordId} />
-          {can("log") && <Link className="btn small" to={`/admin/log?member=${p.discordId}`}>📜 הפעולות שלו ביומן</Link>}
-        </>} />
-      {removed ? (can("staff.remove") ? <RemovedActions p={p} /> : <Card desc="הוא הוסר מהצוות." />) : (
-        <div className="grid-2">
-          <div className="stack">
-            {(can("staff.rank") || can("staff.edit")) && <Manage p={p} />}
-            <WarningsCard p={p} />
-            <HoldCard p={p} />
-            <TalkNeedsCard items={p.talkNeeds} />
+    <>
+      <section className="member-head" aria-label={`הפרופיל של ${p.niceName}`}>
+        <Avatar name={p.niceName} color={color(p.rankKey)} size={72} />
+        <div className="grow">
+          <h1 className="member-name"><bdi>{p.niceName}</bdi></h1>
+          <div className="btns">
+            <RankTag name={p.rankName} color={color(p.rankKey)} />
+            {removed ? <Tag tone="danger">הוסר מהצוות</Tag> : p.status === "ON_LEAVE" ? <Tag tone="info">🗓️ בהיעדרות</Tag> : <Tag tone="success">פעיל בצוות</Tag>}
+            {p.hold && <Tag tone="warning">⏸️ קידום מעוכב</Tag>}
+            {p.notSlot && <Tag>לא סלוט</Tag>}
           </div>
-          <div className="stack">
-            <Summary p={p} />
-            <ActivityHistoryCard p={p} />
-            <SitsCard sits={p.sits} />
-            <AbsenceCard p={p} />
-            <TimelineCard t={p.timeline} />
-            {can("message") && <MessageCard p={p} />}
-            <NotesCard p={p} />
-            {can("staff.remove") && <DangerZone p={p} />}
-          </div>
+          <div className="member-meta">בצוות מאז {day(p.joinedAt)} · <DiscordId id={p.discordId} /></div>
         </div>
+        <div className="member-tools">
+          <ProfileNav id={p.discordId} />
+          {can("log") && <Link className="btn small" to={`/admin/log?member=${p.discordId}`}>📜 ביומן</Link>}
+        </div>
+      </section>
+      {removed ? (can("staff.remove") ? <RemovedActions p={p} /> : <Card desc="הוא הוסר מהצוות." />) : (
+        <>
+          <div className="stat-tiles">
+            <div className={`stat-tile tone-${p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity]}`}>
+              <span className="stat-label">פעילות</span>
+              <strong className="stat-value">{p.notSlot ? "לא נספר" : p.activityPct !== null ? `${p.activityPct}%` : ACTIVITY[p.activity]}</strong>
+              <small>{ACTIVITY[p.activity]}</small>
+            </div>
+            <div className={`stat-tile tone-${p.score === 0 ? "success" : p.score >= 3 ? "danger" : "warning"}`}>
+              <span className="stat-label">ציון אזהרות</span>
+              <strong className="stat-value">{SCORE[p.score] ?? p.score}</strong>
+              <small>{p.warnings.length} פעילות</small>
+            </div>
+            <div className="stat-tile tone-gold">
+              <span className="stat-label">ימים בדרגה</span>
+              <strong className="stat-value num">{promo.daysInRank}</strong>
+              <small>מ-{day(p.rankSince)}</small>
+            </div>
+            <div className={`stat-tile tone-${p.hold ? "warning" : "info"}`}>
+              <span className="stat-label">קידום הבא</span>
+              <strong className="stat-value">{promo.nextRankName ? (promo.daysLeft ? `עוד ${promo.daysLeft} ימים` : "עבר את הזמן") : "דרגה עליונה"}</strong>
+              {promo.nextRankName && <small>{promo.nextRankName}</small>}
+            </div>
+          </div>
+          <Tabs label="אזורים בפרופיל" value={tab} onChange={setTab} tabs={tabs} />
+          {tab === "overview" && (
+            <div className="grid-2">
+              <div className="stack">
+                <Summary p={p} />
+                <TimelineCard t={p.timeline} />
+              </div>
+              <div className="stack">
+                <ActivityHistoryCard p={p} />
+                <SitsCard sits={p.sits} />
+              </div>
+            </div>
+          )}
+          {tab === "manage" && (
+            <div className="grid-2">
+              <div className="stack">
+                {(can("staff.rank") || can("staff.edit")) ? <Manage p={p} /> : <Card desc="אין לך הרשאה לשנות דרגה או פרטים." />}
+                <HoldCard p={p} />
+              </div>
+              <div className="stack">
+                {can("message") && <MessageCard p={p} />}
+                {can("staff.remove") && <DangerZone p={p} />}
+              </div>
+            </div>
+          )}
+          {tab === "warnings" && <WarningsCard p={p} />}
+          {tab === "absences" && <AbsenceCard p={p} />}
+          {tab === "notes" && (
+            <div className="grid-2">
+              <NotesCard p={p} />
+              <TalkNeedsCard items={p.talkNeeds} />
+            </div>
+          )}
+        </>
       )}
-    </Fragment>
+    </>
   );
 }
 

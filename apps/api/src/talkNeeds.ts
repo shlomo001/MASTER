@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ng/db";
 import {
-  addTalkNeed, cancelTalkNeed, NgError, parseUserIds, TALK_ATTENDEES_MAX, completeTalkNeed, getSettings, getTalkBoardRef, lookupMember, repostTalkBoard, talkNeedList,
+  addTalkNeed, cancelTalkNeed, NgError, parseUserIds, TALK_ATTENDEES_MAX, completeTalkNeed, getSettings, getTalkBoardRef, lookupMember, repostTalkBoard, setTalkReminder, talkNeedList,
   TALK_CANCEL_MAX, TALK_OUTCOME_MAX, TALK_PLAN_MAX, TALK_REASON_MAX, updateTalkNeed, waitingSummary,
 } from "@ng/core";
 import { displayNames } from "./admin.js";
@@ -22,7 +22,7 @@ export function registerTalkNeeds(app: Hono<Env>, deps: Deps) {
       canEdit ? prisma.staffMember.findMany({ where: { status: { not: "REMOVED" } }, include: { rank: true }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }] }) : null,
     ]);
     // מי סימן ומי הוסיף (system = אוטומטי, בלי שם)
-    const names = await displayNames(deps, [...list.open, ...list.done].flatMap((t) => [t.createdBy, t.doneBy ?? ""]));
+    const names = await displayNames(deps, [...list.open, ...list.done].flatMap((t) => [t.createdBy, t.doneBy ?? "", t.remindTo ?? ""]));
     return c.json({
       ...list, canEdit, channelSet: !!talkBoardChannelId, board, names: Object.fromEntries(names),
       ...(members ? { members: members.map((m) => ({ discordId: m.discordId, niceName: m.niceName, rankName: m.rank.displayName })) } : {}),
@@ -58,6 +58,12 @@ export function registerTalkNeeds(app: Hono<Env>, deps: Deps) {
     const b = await body(c, z.object({ why: text(TALK_CANCEL_MAX) }).strict());
     await cancelTalkNeed(c.get("actor"), c.req.param("id"), b.why);
     return c.json({ ok: true });
+  });
+
+  // תזכורת בהודעה פרטית למי שקבע אותה. at = null מבטל
+  app.post("/admin/talk-needs/:id/remind", async (c) => {
+    const b = await body(c, z.object({ at: z.iso.datetime({ offset: true }).nullable() }).strict());
+    return c.json(await setTalkReminder(c.get("actor"), c.req.param("id"), b.at ? new Date(b.at) : null));
   });
 
   // הבוט שולח הודעה חדשה, והתפריט בהודעה הקודמת יורד
