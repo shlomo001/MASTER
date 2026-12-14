@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useMatch, useSearchParams } from "react-router-dom";
 import { api, post } from "../../lib/api";
 import { ACTIVITY, ACTIVITY_ICON } from "../../lib/format";
 import type { Activity, Rank, StaffRow } from "../../lib/types";
-import { Card, ConfirmDialog, DiscordId, Empty, ExportButton, PageHead, Tag, useAction, useBulk, useCan, useMediaQuery, useToast, errText } from "../../ui";
+import { Avatar, Card, ConfirmDialog, Empty, ExportButton, PageHead, RankTag, rankColor, Tag, useAction, useBulk, useCan, useMediaQuery, useStaff, useToast, errText } from "../../ui";
 
 export const useRanks = () =>
   useQuery({ queryKey: ["config"], queryFn: () => api<{ ranks: Rank[] }>("/admin/config"), select: (d) => d.ranks });
@@ -34,58 +34,82 @@ export function useStaffFilter() {
   return { rank, activity, q, set, query, list, href, listHref };
 }
 
-/** הרשימה עצמה: חיפוש, סינונים, שורות ופעולה על המסומנים. selectedId מודגש (בתצוגה ליד הפרופיל). */
+/** צבע לכל דרגה לפי הסדר שלה בהגדרות (אותו צבע בכל מקום באתר) */
+export function useRankColor() {
+  const ranks = useRanks();
+  return (key: string) => rankColor(Math.max(0, ranks.data?.findIndex((r) => r.key === key) ?? 0));
+}
+
+/** הרשימה עצמה: חיפוש, סינון בלחיצה לפי דרגה ופעילות, כרטיס לכל חבר צוות ופעולה על המסומנים. selectedId מודגש (בתצוגה ליד הפרופיל). */
 export function StaffListPanel({ selectedId, compact = false }: { selectedId?: string; compact?: boolean }) {
   const f = useStaffFilter();
   const ranks = useRanks();
+  const all = useStaff();
+  const color = useRankColor();
   const can = useCan();
   const bulkable = can("warnings") || can("message");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const list = f.list;
+  const total = all.data?.length;
+  const perRank = (key: string) => all.data?.filter((m) => m.rankKey === key).length ?? 0;
+  const perActivity = (a: Activity) => all.data?.filter((m) => m.activity === a && (!f.rank || m.rankKey === f.rank)).length ?? 0;
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allPicked = list.length > 0 && list.every((m) => picked.has(m.discordId));
   return (
     <>
-      <Card className={compact ? "staff-panel" : "mt"} title={`רשימת הצוות${f.query.data ? ` (${list.length})` : ""}`} actions={
-        <>
+      <Card className={compact ? "staff-panel" : "mt"} title="חיפוש וסינון">
+        <input type="search" className="list-search" value={f.q} placeholder="חיפוש לפי שם או Discord ID" aria-label="חיפוש ברשימת הצוות"
+          onChange={(e) => f.set("q", e.target.value)} />
+        <div className="chips filter-chips" role="group" aria-label="סינון לפי דרגה">
+          <button type="button" className="chip" aria-pressed={!f.rank} onClick={() => f.set("rank", "")}>
+            <i className="dot" style={{ "--role": "#99aab5" } as CSSProperties} />כל הדרגות{total !== undefined && <b className="num">{total}</b>}
+          </button>
+          {ranks.data?.filter((r) => perRank(r.key) > 0 || f.rank === r.key).map((r) => (
+            <button key={r.key} type="button" className="chip" aria-pressed={f.rank === r.key} onClick={() => f.set("rank", f.rank === r.key ? "" : r.key)}>
+              <i className="dot" style={{ "--role": color(r.key) } as CSSProperties} />{r.displayName}<b className="num">{perRank(r.key)}</b>
+            </button>
+          ))}
+        </div>
+        <div className="chips filter-chips" role="group" aria-label="סינון לפי פעילות">
+          <button type="button" className="chip" aria-pressed={!f.activity} onClick={() => f.set("activity", "")}>כל הפעילות</button>
+          {(Object.keys(ACTIVITY) as Activity[]).map((a) => (
+            <button key={a} type="button" className="chip" aria-pressed={f.activity === a} onClick={() => f.set("activity", f.activity === a ? "" : a)}>
+              {ACTIVITY_ICON[a]} {ACTIVITY[a]}<b className="num">{perActivity(a)}</b>
+            </button>
+          ))}
+        </div>
+        <div className="list-foot">
+          <span className="hint">מוצגים {list.length}{total !== undefined ? ` מתוך ${total}` : ""} חברי צוות</span>
           {bulkable && list.length > 0 && (
             <label className="inline-check"><input type="checkbox" className="pick" checked={allPicked}
-              onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((m) => m.discordId)))} /> בחירת כולם</label>
+              onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((m) => m.discordId)))} /> בחירת כל המוצגים</label>
           )}
-          <select aria-label="סינון לפי דרגה" value={f.rank} onChange={(e) => f.set("rank", e.target.value)}>
-            <option value="">כל הדרגות</option>
-            {ranks.data?.map((r) => <option key={r.key} value={r.key}>{r.displayName}</option>)}
-          </select>
-          <select aria-label="סינון לפי פעילות" value={f.activity} onChange={(e) => f.set("activity", e.target.value)}>
-            <option value="">כל הפעילות</option>
-            {(Object.keys(ACTIVITY) as Activity[]).map((a) => <option key={a} value={a}>{ACTIVITY[a]}</option>)}
-          </select>
-        </>
-      }>
-        <input type="search" className="list-search" value={f.q} placeholder="🔎 חיפוש ברשימה לפי שם או ID" aria-label="חיפוש ברשימת הצוות"
-          onChange={(e) => f.set("q", e.target.value)} />
-        {list.length ? (
-          <ul className="rows">
-            {list.map((m) => (
-              <li className={`row row-link${m.discordId === selectedId ? " selected" : ""}`} key={m.discordId}
-                aria-current={m.discordId === selectedId ? "page" : undefined}>
-                {bulkable && <input type="checkbox" className="pick" aria-label={`בחירה: ${m.niceName}`} checked={picked.has(m.discordId)} onChange={() => toggle(m.discordId)} />}
-                <span aria-label={ACTIVITY[m.activity]} title={ACTIVITY[m.activity]}>{ACTIVITY_ICON[m.activity]}</span>
-                <div className="grow">
-                  <Link className="title" to={f.href(m.discordId)}>{m.niceName}</Link>
-                  <div className="meta">{m.rankName}{m.activityPct !== null && !m.notSlot ? ` · ${m.activityPct}%` : ""}</div>
-                  <DiscordId id={m.discordId} />
-                </div>
+        </div>
+      </Card>
+      {list.length ? (
+        <ul className={`member-list${compact ? " compact" : ""}`}>
+          {list.map((m) => (
+            <li className={`member-card row-link${m.discordId === selectedId ? " selected" : ""}`} key={m.discordId}
+              aria-current={m.discordId === selectedId ? "page" : undefined}>
+              {bulkable && <input type="checkbox" className="pick" aria-label={`בחירה: ${m.niceName}`} checked={picked.has(m.discordId)} onChange={() => toggle(m.discordId)} />}
+              <Avatar name={m.niceName} color={color(m.rankKey)} size={compact ? 38 : 46} />
+              <div className="grow member-who">
+                <Link className="title stretch" to={f.href(m.discordId)}><bdi>{m.niceName}</bdi></Link>
+                <RankTag name={m.rankName} color={color(m.rankKey)} />
+              </div>
+              <div className="member-state">
+                {m.notSlot ? <Tag>לא סלוט</Tag> : (
+                  <span className={`act act-${m.activity}`}>{ACTIVITY[m.activity]}{m.activityPct !== null ? <span className="num"> · {m.activityPct}%</span> : ""}</span>
+                )}
                 <div className="flags">
                   {m.onLeave && <Tag tone="info">🗓️{compact ? "" : " בהיעדרות"}</Tag>}
                   {m.held && <Tag tone="warning">⏸️{compact ? "" : " קידום מעוכב"}</Tag>}
-                  {m.notSlot && <Tag>לא סלוט</Tag>}
                 </div>
-              </li>
-            ))}
-          </ul>
-        ) : <Empty>{f.query.isLoading ? "טוען..." : "לא נמצאו חברי צוות שמתאימים לסינון."}</Empty>}
-      </Card>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <Card className="mt"><Empty>{f.query.isLoading ? "טוען..." : "לא נמצאו חברי צוות שמתאימים לסינון."}</Empty></Card>}
       {picked.size > 0 && <BulkBar people={list.filter((m) => picked.has(m.discordId)).map((m) => ({ id: m.discordId, name: m.niceName }))} onDone={() => setPicked(new Set())} />}
     </>
   );
@@ -104,7 +128,7 @@ export function StaffWorkspace() {
     if (selected) return <Outlet />;
     return (
       <>
-        <PageHead title="צוות" actions={<ExportButton kind="staff" />} />
+        <PageHead title="הצוות שלי" sub="כל חברי הצוות לפי דרגה ופעילות. לחיצה על חבר צוות פותחת את הפרופיל שלו." actions={<ExportButton kind="staff" />} />
         {can("staff.add") && <AddStaff ranks={ranks.data ?? []} />}
         <StaffListPanel />
       </>
@@ -118,7 +142,7 @@ export function StaffWorkspace() {
       <section className="ws-main">
         {selected ? <Outlet /> : (
           <>
-            <PageHead title="צוות" sub="בחר חבר צוות מהרשימה כדי לראות את הפרופיל שלו." actions={<ExportButton kind="staff" />} />
+            <PageHead title="הצוות שלי" sub="בחר חבר צוות מהרשימה כדי לראות את הפרופיל שלו." actions={<ExportButton kind="staff" />} />
             {can("staff.add") && <AddStaff ranks={ranks.data ?? []} />}
           </>
         )}
@@ -131,7 +155,9 @@ function AddStaff({ ranks }: { ranks: Rank[] }) {
   const act = useAction();
   const [form, setForm] = useState({ discordId: "", rankKey: "" });
   return (
-    <Card tone="gold" title="צירוף לצוות" desc="השם נלקח מהשם שלו בשרת. הבוט נותן לו רול, כינוי וחדר אישי.">
+    <details className="card tone-gold add-staff">
+      <summary className="card-title">➕ צירוף חבר צוות חדש</summary>
+      <p className="card-desc mt">השם נלקח מהשם שלו בשרת. הבוט נותן לו רול, כינוי וחדר אישי.</p>
       <form className="form mt" onSubmit={async (e) => {
         e.preventDefault();
         if (await act(() => post("/admin/staff", form), "חבר הצוות צורף. הכינוי, הרול והחדר יתעדכנו בדיסקורד בעוד כמה שניות.")) setForm({ discordId: "", rankKey: "" });
@@ -147,7 +173,7 @@ function AddStaff({ ranks }: { ranks: Rank[] }) {
         </div>
         <div className="btns"><button className="btn primary">צירוף לצוות</button></div>
       </form>
-    </Card>
+    </details>
   );
 }
 

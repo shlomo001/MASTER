@@ -1,26 +1,19 @@
-import { useContext, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { day } from "../../lib/format";
 import type { Notice, Waiting } from "../../lib/types";
-import { Card, Empty, Field, FavoriteStar, MeContext, Tag, useStaff } from "../../ui";
+import { Card, Empty, Field, Tag } from "../../ui";
 import { NavIcon } from "../../icons";
 import { useFavorites, useNavPages } from "../../lib/favorites";
 import type { AbsencesData } from "./Absences";
 import type { Status } from "./System";
 import { ReportCard } from "./WeeklyReport";
 
-const greeting = (h: number) => (h < 5 ? "לילה טוב" : h < 12 ? "בוקר טוב" : h < 17 ? "אחר הצהריים טובים" : h < 21 ? "ערב טוב" : "לילה טוב");
-
-/** פתיח של עמוד הבית: ברכה, קיצורי דרך, מספרים חשובים ומועדפים (תצוגה בלבד, מאותם נתונים) */
-function Welcome({ staffCount, pending, w }: { staffCount: number | undefined; pending: number; w: Waiting | undefined }) {
-  const me = useContext(MeContext);
+/** קיצורי דרך להנהלה: מה בא לעשות, מספרים חשובים ומועדפים (תצוגה בלבד, מאותם נתונים) */
+function Shortcuts({ pending, w }: { pending: number; w: Waiting | undefined }) {
   const pages = useNavPages();
   const favs = useFavorites().map((to) => pages.find((p) => p.to === to)).filter((p) => !!p);
-  useEffect(() => { document.title = "סקירה · ניהול צוות New Gamers"; }, []);
-  const now = new Date();
-  const name = me?.user.name ?? "";
   const quick = [
     { to: "/admin/absences", title: "אישור היעדרויות", desc: "בקשות שמחכות לטיפול" },
     { to: "/records", title: "רישום התפקדות", desc: "שיחה, הדרכה, חסימה, שיגור" },
@@ -33,20 +26,6 @@ function Welcome({ staffCount, pending, w }: { staffCount: number | undefined; p
   ].filter((p) => pages.some((x) => x.to === p.to));
   return (
     <>
-      <header className="page-head welcome">
-        <div className="welcome-row">
-          <span className="welcome-ring">{me?.user.avatar ? <img src={me.user.avatar} alt="" /> : name.slice(0, 1)}</span>
-          <div>
-            <h1 className="page-title"><em>{greeting(now.getHours())}</em>, <bdi>{name}</bdi></h1>
-            <p className="page-sub">{now.toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" })} · {staffCount ?? "…"} חברי צוות</p>
-            <div className="btns welcome-actions">
-              <Link className="btn primary" to="/me">לעמוד שלי</Link>
-              {pages.some((p) => p.to === "/admin/staff") && <Link className="btn" to="/admin/staff">לכל הצוות</Link>}
-            </div>
-          </div>
-        </div>
-        <FavoriteStar />
-      </header>
       {quick.length > 0 && <>
         <h2 className="sec-title"><span className="sec-mark" aria-hidden="true">!</span>מה בא לעשות?</h2>
         <div className="launch-grid">
@@ -116,9 +95,8 @@ function WaitingCard({ w }: { w: Waiting | undefined }) {
   );
 }
 
-/** סקירה להנהלה: מה דורש טיפול עכשיו, והדוח השבועי. מצב המערכת: רק לבעלים. */
-export function Overview({ owner }: { owner: boolean }) {
-  const staff = useStaff();
+/** סקירת הנהלה (לשונית בעמוד שלי): מה דורש טיפול עכשיו, והדוח השבועי. מצב המערכת: רק לבעלים. */
+export function ManagerOverview({ owner }: { owner: boolean }) {
   const report = useQuery({ queryKey: ["report"], queryFn: () => api<Notice>("/admin/report") });
   const absences = useQuery({ queryKey: ["absences"], queryFn: () => api<AbsencesData>("/admin/absences") });
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<Status>("/admin/status"), refetchInterval: 30_000, enabled: owner });
@@ -126,7 +104,7 @@ export function Overview({ owner }: { owner: boolean }) {
   const pending = absences.data?.pending ?? [];
   return (
     <>
-      <Welcome staffCount={staff.data?.length} pending={pending.length} w={waiting.data} />
+      <Shortcuts pending={pending.length} w={waiting.data} />
       <div className="grid-2">
         <Card tone={pending.length ? "warning" : "success"} title="📝 בקשות היעדרות שממתינות"
           actions={<Link className="btn small" to="/admin/absences">לכל ההיעדרויות</Link>}>

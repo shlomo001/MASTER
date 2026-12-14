@@ -1,37 +1,52 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
 import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, weekLabel } from "../lib/format";
 import { rankStatus } from "../lib/rankStatus";
 import type { MyProfile, SitHistory, Timeline } from "../lib/types";
 import { BarChart } from "../charts";
-import { Card, ConfirmDialog, Empty, errText, Field, MeContext, PageHead, Tag, useToast } from "../ui";
+import { Avatar, Card, ConfirmDialog, DiscordId, Empty, errText, FavoriteStar, Field, MeContext, RankTag, Tabs, Tag, useCan, useToast } from "../ui";
+import { ManagerOverview } from "./admin/Overview";
 import { MyMgmtCard } from "./Mgmt";
 
-/** העמוד האישי: רק הנתונים של מי שמחובר (ה-API לא מחזיר שום דבר אחר). */
+/** העמוד האישי: רק הנתונים של מי שמחובר (ה-API לא מחזיר שום דבר אחר). להנהלה: גם לשונית "סקירת הנהלה". */
 export function MePage() {
-  const me = useContext(MeContext);
-  // חבר הנהלה שאינו בצוות: רק האזהרות שלו כהנהלה
-  if (me && me.staff === false) {
-    return (
-      <>
-        <PageHead title="העמוד שלי" />
-        {me.mgmtMember ? <div className="stack"><MyMgmtCard /></div> : <Card tone="neutral" desc="אין כאן מידע עליך כרגע." />}
-      </>
-    );
-  }
-  return <StaffMePage mgmt={!!me?.mgmtMember} />;
-}
-
-function StaffMePage({ mgmt }: { mgmt: boolean }) {
-  const q = useQuery({ queryKey: ["my-profile"], queryFn: () => api<MyProfile>("/me/profile") });
-  if (q.isLoading) return <PageHead title="העמוד שלי" />;
-  if (q.error) return (<><PageHead title="העמוד שלי" /><Card tone="neutral" desc={errText(q.error)} /></>);
-  const p = q.data!;
+  const me = useContext(MeContext)!;
+  const can = useCan();
+  const [params, setParams] = useSearchParams();
+  const seesMgmt = me.role === "manager" && can("view");
+  const tab = seesMgmt && params.get("tab") === "mgmt" ? "mgmt" : "me";
+  const setTab = (t: string) => setParams((p) => { const n = new URLSearchParams(p); if (t === "mgmt") n.set("tab", t); else n.delete("tab"); return n; }, { replace: true });
+  const staff = me.staff !== false;
+  const q = useQuery({ queryKey: ["my-profile"], queryFn: () => api<MyProfile>("/me/profile"), enabled: staff });
+  useEffect(() => { document.title = "העמוד שלי · ניהול צוות New Gamers"; }, []);
+  const p = q.data;
   return (
     <>
-      <RankHero p={p} />
-      {mgmt && <div className="stack mt"><MyMgmtCard /></div>}
+      <ProfileHero p={p} />
+      {seesMgmt && (
+        <Tabs label="העמוד שלי" value={tab} onChange={setTab}
+          tabs={[{ key: "me", label: "הפרופיל שלי" }, { key: "mgmt", label: "סקירת הנהלה" }]} />
+      )}
+      {tab === "mgmt" ? <ManagerOverview owner={can("system")} /> : (
+        !staff ? (
+          <div className="stack">
+            <ProfileDetails p={undefined} />
+            {me.mgmtMember ? <MyMgmtCard /> : <Card tone="neutral" desc="אין כאן מידע עליך כחבר צוות." />}
+          </div>
+        ) : q.error ? <Card tone="neutral" desc={errText(q.error)} />
+          : !p ? <Card desc="טוען..." />
+          : <StaffMe p={p} mgmt={!!me.mgmtMember} />
+      )}
+    </>
+  );
+}
+
+function StaffMe({ p, mgmt }: { p: MyProfile; mgmt: boolean }) {
+  return (
+    <>
+      <StatTiles p={p} />
       {p.hold && (
         <Card tone="warning" title="⏸️ הקידום שלך מעוכב" className="mt">
           <div className="fields">
@@ -40,44 +55,113 @@ function StaffMePage({ mgmt }: { mgmt: boolean }) {
           </div>
         </Card>
       )}
-      <div className="grid-2" style={{ marginTop: 16 }}>
-        <Absences p={p} />
+      {mgmt && <div className="stack mt"><MyMgmtCard /></div>}
+      <div className="grid-2 mt">
         <div className="stack">
-          <Warnings p={p} />
+          <ProfileDetails p={p} />
           <ActivityCard p={p} />
-          <SitsCard sits={p.sits} />
+          <Warnings p={p} />
+        </div>
+        <div className="stack">
           <TimelineCard t={p.timeline} />
+          <Absences p={p} />
+          <SitsCard sits={p.sits} />
         </div>
       </div>
     </>
   );
 }
 
-function RankHero({ p }: { p: MyProfile }) {
-  const { promo } = p.timeline;
-  const pct = promo.minDays ? Math.min(100, Math.round((promo.daysInRank / promo.minDays) * 100)) : 100;
-  const status = rankStatus(promo, !!p.hold);
+const greeting = (h: number) => (h < 5 ? "לילה טוב" : h < 12 ? "בוקר טוב" : h < 17 ? "צהריים טובים" : h < 21 ? "ערב טוב" : "לילה טוב");
+const israelTime = (d: Date) => d.toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const israelHour = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", hour: "2-digit", hourCycle: "h23" }).format(d));
+
+/** הכותרת של העמוד האישי: תמונה, שם, דרגה, ברכה ושעה, והדרך לקידום הבא */
+function ProfileHero({ p }: { p: MyProfile | undefined }) {
+  const me = useContext(MeContext)!;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(t); }, []);
+  const name = p?.niceName ?? me.user.name;
+  const role = me.owner ? "בעלים" : me.role === "manager" ? "הנהלה" : "צוות";
+  const promo = p?.timeline.promo;
+  const pct = promo?.minDays ? Math.min(100, Math.round((promo.daysInRank / promo.minDays) * 100)) : 100;
   return (
-    <section className="hero" aria-label="הדרגה שלך">
-      <img src="/brand.gif" alt="" />
-      <div>
-        <div className="hero-rank">{p.rankName}</div>
-        <div className="hero-name">{p.niceName}</div>
-        <div className="hero-meta">בצוות מאז {day(p.joinedAt)} · {promo.daysInRank} ימים בדרגה</div>
+    <section className="me-hero" aria-label="הפרופיל שלך">
+      <div className="me-hero-main">
+        <Avatar name={name} src={me.user.avatar} size={104} color="var(--gold)" />
+        <div className="me-hero-text">
+          <div className="me-eyebrow">NEW GAMERS / {role}</div>
+          <h1 className="me-hero-name"><bdi>{name}</bdi></h1>
+          <div className="btns">
+            {p ? <RankTag name={p.rankName} color="#eec354" /> : <RankTag name={role} color="#eec354" />}
+            {p && <Tag tone={p.status === "ON_LEAVE" ? "info" : "success"}>{p.status === "ON_LEAVE" ? "🗓️ בהיעדרות" : "פעיל בצוות"}</Tag>}
+          </div>
+          {p && <div className="me-hero-meta">בצוות מאז {day(p.joinedAt)} · {p.timeline.promo.daysInRank} ימים בדרגה</div>}
+        </div>
       </div>
-      {promo.nextRankName && (
+      <div className="me-hero-side">
+        <span className="me-verified">✓ מחובר עם Discord</span>
+        <strong className="me-greet">{greeting(israelHour(now))}</strong>
+        <span className="me-clock num">{israelTime(now)}</span>
+        <div className="btns">
+          <Link className="btn small" to="/commands">פקודות</Link>
+        </div>
+      </div>
+      {p && promo?.nextRankName && (
         <div className="track">
           <div className="track-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="הדרך לקידום הבא">
             <div className={`track-fill ${p.hold ? "held" : ""}`} style={{ width: `${pct}%` }} />
           </div>
           <div className="track-legend">
-            <span>{status}</span>
+            <span>הדרך ל{promo.nextRankName}: {rankStatus(promo, !!p.hold)}</span>
             {promo.blockers.length > 0 && <span>מה חוסם: {promo.blockers.join(" · ")}</span>}
             {promo.note && <span>⚠️ {promo.note}</span>}
           </div>
         </div>
       )}
+      <FavoriteStar />
     </section>
+  );
+}
+
+/** ארבעה מספרים בשורה: פעילות, אזהרות, קידום, היעדרויות */
+function StatTiles({ p }: { p: MyProfile }) {
+  const promo = p.timeline.promo;
+  const tiles = [
+    { label: "פעילות השבוע", value: p.notSlot ? "לא נספר" : p.activityPct !== null ? `${p.activityPct}%` : ACTIVITY[p.activity], tone: p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity] },
+    { label: "ציון אזהרות", value: SCORE[p.score] ?? String(p.score), sub: `${p.warnings.length} פעילות`, tone: p.score === 0 ? "success" : p.score >= 3 ? "danger" : "warning" },
+    { label: "קידום הבא", value: promo.nextRankName ? (promo.daysLeft ? `עוד ${promo.daysLeft} ימים` : "עבר את הזמן") : "דרגה עליונה", sub: promo.nextRankName ?? undefined, tone: p.hold ? "warning" : "gold" },
+    { label: "היעדרויות", value: String(p.absences.leaves.length), sub: p.absences.pending.length ? `${p.absences.pending.length} ממתינות` : "קרובות", tone: "info" },
+  ] as const;
+  return (
+    <div className="stat-tiles">
+      {tiles.map((t) => (
+        <div key={t.label} className={`stat-tile tone-${t.tone}`}>
+          <span className="stat-label">{t.label}</span>
+          <strong className="stat-value">{t.value}</strong>
+          {"sub" in t && t.sub && <small>{t.sub}</small>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** פרטי הפרופיל: מה שהפאנל יודע עליך, עם העתקת ה-ID */
+function ProfileDetails({ p }: { p: MyProfile | undefined }) {
+  const me = useContext(MeContext)!;
+  return (
+    <Card title="🪪 פרטי הפרופיל">
+      <div className="fields">
+        <Field name="שם בפאנל"><bdi>{p?.niceName ?? me.user.name}</bdi></Field>
+        <Field name="שם בדיסקורד"><bdi>{me.user.name}</bdi></Field>
+        {p && <Field name="דרגה">{p.rankName}</Field>}
+        <Field name="תפקיד באתר">{me.owner ? "בעלים" : me.role === "manager" ? "הנהלה" : "חבר צוות"}</Field>
+        {p && <Field name="בצוות מאז">{day(p.joinedAt)}</Field>}
+        {p && <Field name="בדרגה מאז">{day(p.rankSince)}</Field>}
+        <Field name="Discord ID" wide><DiscordId id={me.user.discordId} /></Field>
+      </div>
+      <p className="hint" style={{ marginTop: 10 }}>השם והדרגה נלקחים מהצוות בדיסקורד. החיבור משמש רק לזיהוי שלך באתר.</p>
+    </Card>
   );
 }
 
