@@ -17,7 +17,7 @@ process.env.MANAGER_ROLE_ID = "MGR";
 const view = (o: Partial<TalkNeedView>): TalkNeedView => ({
   id: "t", number: 1, discordId: U.helper, niceName: "דני", rankKey: "helper", rankName: "הלפר", rankLevel: 1, serious: false, auto: true,
   weekStart: null, reason: "לא עבר מינימום: 12/30 טיקטים", plan: "", status: "OPEN", outcome: null, doneBy: null, doneAt: null, doneVia: null,
-  createdBy: "system", createdAt: new Date(), ...o,
+  createdBy: "system", createdAt: new Date(), remindAt: null, remindTo: null, ...o,
 });
 const list = (open: TalkNeedView[], done: TalkNeedView[] = []): TalkNeedList => ({ open, done, since: new Date() });
 const desc = (p: ReturnType<typeof renderTalkBoard>) => p.embeds[0]!.data.description ?? "";
