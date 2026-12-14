@@ -18,6 +18,7 @@ export function TalkNeedsPage() {
   const [done, setDone] = useState<TalkNeed | null>(null);
   const [cancel, setCancel] = useState<TalkNeed | null>(null);
   const [edit, setEdit] = useState<TalkNeed | null>(null);
+  const [remind, setRemind] = useState<TalkNeed | null>(null);
   const [repost, setRepost] = useState(false);
   const d = q.data;
   const serious = d?.open.filter((t) => t.serious) ?? [];
@@ -40,9 +41,9 @@ export function TalkNeedsPage() {
             <Card tone={serious.length ? "danger" : d.open.length ? "warning" : "success"} title={`🗣️ ממתינים לשיחה (${d.open.length})`}>
               {!d.open.length ? <Empty>אין כרגע מי שממתין לשיחה.</Empty> : (
                 <>
-                  {serious.length > 0 && <Group title="🔴 חמורים" items={serious} d={d} onDone={setDone} onCancel={setCancel} onEdit={setEdit} withRank />}
+                  {serious.length > 0 && <Group title="🔴 חמורים" items={serious} d={d} onDone={setDone} onCancel={setCancel} onEdit={setEdit} onRemind={setRemind} withRank />}
                   {ranks.map((r) => (
-                    <Group key={r} title={r} items={rest.filter((t) => (t.rankName ?? "בלי דרגה") === r)} d={d} onDone={setDone} onCancel={setCancel} onEdit={setEdit} />
+                    <Group key={r} title={r} items={rest.filter((t) => (t.rankName ?? "בלי דרגה") === r)} d={d} onDone={setDone} onCancel={setCancel} onEdit={setEdit} onRemind={setRemind} />
                   ))}
                 </>
               )}
@@ -75,6 +76,7 @@ export function TalkNeedsPage() {
         onClose={() => setCancel(null)}
         onConfirm={(why) => act(() => post(`/admin/talk-needs/${cancel!.id}/cancel`, { why }), "הרשומה בוטלה.")} />
       <EditDialog t={edit} onClose={() => setEdit(null)} />
+      <RemindDialog t={remind} names={d?.names ?? {}} onClose={() => setRemind(null)} />
       <ConfirmDialog open={repost} tone="info" title="פרסום מחדש בדיסקורד" confirm="פרסום"
         body={<p>הבוט שולח את הרשימה כהודעה חדשה בערוץ שנבחר. ההודעה הקודמת לא נמחקת: רק התפריט שלה יורד. אף אחד לא מקבל התראה.</p>}
         onClose={() => setRepost(false)}
@@ -90,9 +92,9 @@ function Person({ t }: { t: TalkNeed }) {
   return can("view") ? <Link to={`/admin/staff/${t.discordId}`}>{name}</Link> : name;
 }
 
-function Group({ title, items, d, withRank, onDone, onCancel, onEdit }: {
+function Group({ title, items, d, withRank, onDone, onCancel, onEdit, onRemind }: {
   title: string; items: TalkNeed[]; d: TalkNeedsData; withRank?: boolean;
-  onDone: (t: TalkNeed) => void; onCancel: (t: TalkNeed) => void; onEdit: (t: TalkNeed) => void;
+  onDone: (t: TalkNeed) => void; onCancel: (t: TalkNeed) => void; onEdit: (t: TalkNeed) => void; onRemind: (t: TalkNeed) => void;
 }) {
   return (
     <Fragment>
@@ -104,12 +106,14 @@ function Group({ title, items, d, withRank, onDone, onCancel, onEdit }: {
               <div className="title"><Person t={t} />{withRank && t.rankName ? ` · ${t.rankName}` : ""} {t.serious && <Tag tone="danger">חמור</Tag>}</div>
               <div className="meta">{t.reason}</div>
               {t.plan ? <div className="meta">תוכנית: {t.plan}</div> : d.canEdit && <div className="hint">אין עדיין תוכנית לשיחה.</div>}
+              {t.remindAt && <div className="meta">⏰ תזכורת ל<bdi>{d.names[t.remindTo ?? ""] ?? "מי שקבע"}</bdi>: {moment(t.remindAt)}</div>}
               <div className="hint">#{t.number} · {t.weekStart ? "נוסף אוטומטית" : <>נוסף על ידי <bdi>{d.names[t.createdBy] ?? t.createdBy}</bdi></>} · {day(t.createdAt)}</div>
             </div>
             {d.canEdit && (
               <div className="btns">
                 <button className="btn small primary" onClick={() => onDone(t)}>הייתה שיחה</button>
                 <button className="btn small" onClick={() => onEdit(t)}>עריכה</button>
+                <button className="btn small" onClick={() => onRemind(t)}>{t.remindAt ? "⏰ תזכורת" : "⏰ תזכורת לי"}</button>
                 <button className="btn small" onClick={() => onCancel(t)}>ביטול</button>
               </div>
             )}
@@ -252,5 +256,49 @@ export function TalkNeedsCard({ items }: { items: TalkNeed[] }) {
         </ul>
       ) : <Empty>לא נדרשה איתו שיחה.</Empty>}
     </Card>
+  );
+}
+
+/** ערך לשדה datetime-local: השעה המקומית של הדפדפן, בלי שניות */
+const localInput = (d: Date) => new Date(+d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+/** מחר / בעוד X ימים, ב-10:00 בבוקר */
+const daysAhead = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(10, 0, 0, 0); return localInput(d); };
+const QUICK = [{ label: "מחר", days: 1 }, { label: "בעוד 3 ימים", days: 3 }, { label: "בעוד שבוע", days: 7 }, { label: "בעוד שבועיים", days: 14 }, { label: "בעוד חודש", days: 30 }];
+
+/** תזכורת: בזמן שנבחר הבוט שולח לך הודעה פרטית, אם השיחה עדיין ממתינה */
+function RemindDialog({ t, names, onClose }: { t: TalkNeed | null; names: Record<string, string>; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const act = useAction();
+  const [at, setAt] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (t && !ref.current?.open) { setAt(t.remindAt ? localInput(new Date(t.remindAt)) : daysAhead(7)); ref.current?.showModal(); }
+    if (!t && ref.current?.open) ref.current.close();
+  }, [t]);
+  const save = async (value: string | null) => {
+    setBusy(true);
+    try {
+      const ok = await act(() => post(`/admin/talk-needs/${t!.id}/remind`, { at: value ? new Date(value).toISOString() : null }),
+        value ? `נקבעה תזכורת ל-${new Date(value).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}. הבוט ישלח לך הודעה פרטית.` : "התזכורת בוטלה.");
+      if (ok) onClose();
+    } finally { setBusy(false); }
+  };
+  return (
+    <dialog ref={ref} className="tone-info" onClose={onClose}>
+      <form className="form" method="dialog" onSubmit={(e) => { e.preventDefault(); void save(at); }}>
+        <h2 className="card-title">⏰ תזכורת: שיחה עם {t?.niceName}</h2>
+        <p>בזמן שתבחר הבוט ישלח לך הודעה פרטית בדיסקורד עם הסיבה והתוכנית. אם השיחה כבר התקיימה או בוטלה, לא תישלח תזכורת.</p>
+        {t?.remindAt && t.remindTo && <p className="hint">יש כבר תזכורת ל<bdi>{names[t.remindTo] ?? t.remindTo}</bdi>. שמירה תחליף אותה, והתזכורת תגיע אליך.</p>}
+        <div className="chips">
+          {QUICK.map((q) => <button key={q.days} type="button" className="chip" aria-pressed={at === daysAhead(q.days)} onClick={() => setAt(daysAhead(q.days))}>{q.label}</button>)}
+        </div>
+        <label className="lbl">תאריך ושעה<input type="datetime-local" required value={at} min={localInput(new Date())} onChange={(e) => setAt(e.target.value)} /></label>
+        <div className="btns">
+          <button className="btn primary" disabled={busy || !at}>{busy ? "רגע..." : "שמירת תזכורת"}</button>
+          {t?.remindAt && <button type="button" className="btn danger" disabled={busy} onClick={() => void save(null)}>ביטול התזכורת</button>}
+          <button type="button" className="btn" onClick={onClose}>סגירה</button>
+        </div>
+      </form>
+    </dialog>
   );
 }

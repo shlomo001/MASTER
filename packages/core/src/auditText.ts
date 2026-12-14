@@ -190,6 +190,9 @@ export function describeAudit(
       if (p.talk) fields.push({ name: "התפקדות שיחה", value: `#${p.talk}`, inline: true });
       break;
     case "talkneed.cancel": title = `🚫 "צריכים שיחה" ${num} בוטל`; break;
+    case "talkneed.remind": title = p.at ? `⏰ נקבעה תזכורת ל"צריכים שיחה" ${num}` : `⏰ בוטלה התזכורת ל"צריכים שיחה" ${num}`;
+      if (p.at) fields.push({ name: "מתי", value: date(p.at)!, inline: true });
+      break;
     case "talkneed.board": title = `🗣️ הודעת "צריכים שיחה" פורסמה מחדש`; break;
     default: {
       title = `⚙️ ${row.action.startsWith("cmd.") ? "/" + row.action.slice(4).replace(/\./g, " ") : row.action}`;

@@ -8,6 +8,7 @@ import { getSettings } from "./settings.js";
 import { currentSitWeek } from "./sits.js";
 import { addTalk } from "./talks.js";
 import { NgError, type Actor } from "./types.js";
+import type { Notice } from "./notice.js";
 
 /**
  * "צריכים שיחה": חברי צוות שההנהלה צריכה לדבר איתם.
@@ -237,12 +238,74 @@ export async function cancelTalkNeed(actor: Actor, id: string, why: string) {
   });
 }
 
+// ---------- תזכורת בהודעה פרטית ----------
+
+/** עד כמה זמן קדימה אפשר לקבוע תזכורת */
+export const TALK_REMIND_MAX_DAYS = 180;
+const DAY_MS = 86_400_000;
+
+/**
+ * קביעת תזכורת (או ביטולה, at = null). בזמן שנקבע הבוט שולח הודעה פרטית למי שקבע אותה,
+ * פעם אחת, וכל עוד השיחה עדיין ממתינה. קביעה מחדש מחליפה את הקודמת.
+ */
+export async function setTalkReminder(actor: Actor, id: string, at: Date | null, now = new Date()) {
+  const t = await requireOpen(id);
+  if (at) {
+    if (Number.isNaN(+at)) throw new NgError("מועד התזכורת לא תקין");
+    if (+at <= +now + 60_000) throw new NgError("מועד התזכורת צריך להיות בעתיד");
+    if (+at > +now + TALK_REMIND_MAX_DAYS * DAY_MS) throw new NgError(`אפשר לקבוע תזכורת עד ${TALK_REMIND_MAX_DAYS} ימים קדימה`);
+  } else if (!t.remindAt) return t;
+  return prisma.$transaction(async (tx) => {
+    const u = await tx.talkNeed.update({
+      where: { id },
+      data: { remindAt: at, remindTo: at ? actor.id : null, remindedAt: null, updatedBy: actor.id },
+    });
+    await audit(actor, "talkneed.remind", t.discordId, { number: t.number, at: at?.toISOString() ?? null }, tx);
+    return u;
+  });
+}
+
+/**
+ * נקרא מהבוט כל כמה דקות: תזכורות שהגיע זמנן. כל אחת נשלחת פעם אחת (גם כששני תהליכים רצים),
+ * דרך התור, כך שכישלון זמני בדיסקורד ינוסה שוב. שיחה שכבר התקיימה או בוטלה לא מזכירה.
+ */
+export async function sendDueTalkReminders(now = new Date()) {
+  const due = await prisma.talkNeed.findMany({ where: { status: "OPEN", remindedAt: null, remindTo: { not: null }, remindAt: { lte: now } } });
+  if (!due.length) return 0;
+  const staff = await prisma.staffMember.findMany({ where: { discordId: { in: due.map((t) => t.discordId) } }, include: { rank: true } });
+  let sent = 0;
+  for (const t of due) {
+    const m = staff.find((x) => x.discordId === t.discordId);
+    const ok = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.talkNeed.updateMany({ where: { id: t.id, status: "OPEN", remindedAt: null, remindAt: t.remindAt }, data: { remindedAt: now } });
+      if (!count) return false;
+      const message: Notice = {
+        tone: t.serious ? "danger" : "warning",
+        title: `⏰ תזכורת: שיחה עם ${m?.niceName ?? "חבר צוות"}`,
+        description: `ביקשת תזכורת לשיחה עם <@${t.discordId}>. היא עדיין ממתינה ב"צריכים שיחה".`,
+        fields: [
+          ...(m ? [{ name: "דרגה", value: m.rank.displayName, inline: true }] : []),
+          { name: "רשומה", value: `#${t.number}${t.serious ? " · חמור" : ""}`, inline: true },
+          { name: "סיבה", value: t.reason.slice(0, 1000) },
+          ...(t.plan ? [{ name: "תוכנית לשיחה", value: t.plan.slice(0, 1000) }] : []),
+        ],
+      };
+      await enqueue("dm", { discordId: t.remindTo, message }, tx);
+      return true;
+    });
+    if (ok) sent++;
+  }
+  return sent;
+}
+
 export interface TalkNeedView {
   id: string; number: number; discordId: string;
   niceName: string | null; rankKey: string | null; rankName: string | null; rankLevel: number;
   serious: boolean; auto: boolean; weekStart: Date | null; reason: string; plan: string;
   status: TalkNeed["status"]; outcome: string | null; doneBy: string | null; doneAt: Date | null; doneVia: string | null;
   createdBy: string; createdAt: Date;
+  /** תזכורת שעוד לא נשלחה: מתי ולמי */
+  remindAt: Date | null; remindTo: string | null;
 }
 
 async function views(rows: TalkNeed[]): Promise<TalkNeedView[]> {
@@ -254,6 +317,7 @@ async function views(rows: TalkNeed[]): Promise<TalkNeedView[]> {
       niceName: m?.niceName ?? null, rankKey: m?.rankKey ?? null, rankName: m?.rank.displayName ?? null, rankLevel: m?.rank.level ?? 0,
       serious: r.serious, auto: r.auto, weekStart: r.weekStart, reason: r.reason, plan: r.plan,
       status: r.status, outcome: r.outcome, doneBy: r.doneBy, doneAt: r.doneAt, doneVia: r.doneVia, createdBy: r.createdBy, createdAt: r.createdAt,
+      remindAt: r.remindedAt ? null : r.remindAt, remindTo: r.remindedAt ? null : r.remindTo,
     };
   });
 }
