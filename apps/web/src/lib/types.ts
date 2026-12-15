@@ -104,6 +104,8 @@ export interface TalkNeed {
   serious: boolean; auto: boolean; weekStart: string | null; reason: string; plan: string;
   status: "OPEN" | "DONE" | "CANCELLED"; outcome: string | null; doneBy: string | null; doneAt: string | null; doneVia: "web" | "discord" | null;
   createdBy: string; createdAt: string;
+  /** תזכורת שעוד לא נשלחה: מתי, ולמי (מי שקבע אותה) */
+  remindAt?: string | null; remindTo?: string | null;
 }
 export interface TalkNeedsData {
   open: TalkNeed[]; done: TalkNeed[]; since: string;

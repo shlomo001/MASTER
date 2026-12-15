@@ -468,6 +468,9 @@ model TalkNeed {
   cancelledBy String?
   cancelledAt DateTime?
   cancelWhy   String?
+  remindAt    DateTime? // תזכורת: מתי הבוט שולח הודעה פרטית למי שקבע אותה (remindTo). null = בלי תזכורת
+  remindTo    String?
+  remindedAt  DateTime? // מתי נשלחה. תזכורת נשלחת פעם אחת, וקביעה מחדש מאפסת
   createdBy   String
   createdAt   DateTime       @default(now())
   updatedBy   String
@@ -476,6 +479,7 @@ model TalkNeed {
   @@index([status])
   @@index([discordId])
   @@index([doneAt])
+  @@index([remindAt])
 }
 
 /** פקודה בעמוד הפקודות. כל חבר צוות רואה את הפקודות של הדרגה שלו ומתחתיה. נערך באתר, ולא נמחק: רק מוסתר */
@@ -582,4 +586,54 @@ model AiUsage {
 
   @@index([createdAt])
   @@index([discordId, createdAt])
+}
+
+/** הודעה למועמדים: תבנית לכל סוג ("התקבל לצוות", "הדרכה"). טקסט ותמונה, שניהם לא חובה */
+model CandidateTemplate {
+  kind       String   @id // accepted | training
+  text       String   @default("")
+  image      Bytes?
+  imageType  String?
+  updatedAt  DateTime @updatedAt
+  updatedBy  String?
+}
+
+enum CandidateMessageStatus {
+  PENDING
+  SENT
+  BLOCKED
+  FAILED
+  SKIPPED
+}
+
+/** סבב שליחה אחד מהאתר: הטקסט והתמונה כפי שהיו ברגע השליחה */
+model CandidateBatch {
+  id        String   @id @default(cuid())
+  number    Int      @unique @default(autoincrement())
+  kind      String
+  text      String
+  image     Bytes?
+  imageType String?
+  by        String
+  createdAt DateTime @default(now())
+  messages  CandidateMessage[]
+
+  @@index([createdAt])
+}
+
+/** הודעה לאדם אחד בסבב. ייחודי לסבב + אדם: אף פעם לא נשלח פעמיים */
+model CandidateMessage {
+  id           String                 @id @default(cuid())
+  batchId      String
+  batch        CandidateBatch         @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  discordId    String
+  status       CandidateMessageStatus @default(PENDING)
+  error        String?
+  attempts     Int                    @default(0)
+  /** תפוס לשליחה עד הזמן הזה, כדי ששני תהליכים לא ישלחו אותה הודעה */
+  sendingUntil DateTime?
+  sentAt       DateTime?
+
+  @@unique([batchId, discordId])
+  @@index([status])
 }

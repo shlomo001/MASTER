@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma, type WarningType } from "@ng/db";
 import {
   addStaff, addTalkNeed, cancelTalkNeed, completeTalkNeed, describeAudit, memberTalkNeeds, queueWeek, routeAudit, routeMirror,
-  runClosedWeek, seedRanks, startOfIsraelWeek, talkNeedList, updateSettings, updateTalkNeed, type Actor,
+  runClosedWeek, seedRanks, sendDueTalkReminders, setTalkReminder, startOfIsraelWeek, talkNeedList, updateSettings, updateTalkNeed, type Actor,
 } from "../src/index.js";
 
 /**
@@ -349,5 +349,46 @@ describe("the list", () => {
     await prisma.talkNeed.update({ where: { id: t.id }, data: { doneAt: new Date(+W1 + DAY) } });
     expect((await talkNeedList(during(W3))).done).toEqual([]);
     expect((await memberTalkNeeds(U.helper)).map((x) => x.outcome)).toEqual(["דיברנו"]);
+  });
+});
+
+describe("reminder by private message", () => {
+  const now = new Date("2026-12-14T12:00:00Z");
+  const dms = () => prisma.pendingAction.findMany({ where: { kind: "dm" }, orderBy: { createdAt: "asc" } });
+
+  it("is sent once, to whoever set it, with the reason and the plan", async () => {
+    const t = await addTalkNeed(mgr, { discordId: U.helper, reason: "איחורים", plan: "לדבר על זמנים" });
+    await setTalkReminder(mgr, t.id, new Date(+now + DAY), now);
+    expect(await sendDueTalkReminders(now)).toBe(0);
+    expect(await sendDueTalkReminders(new Date(+now + DAY + 1000))).toBe(1);
+    expect(await sendDueTalkReminders(new Date(+now + 2 * DAY))).toBe(0);
+    const [dm] = await dms();
+    expect(dm!.payload).toMatchObject({ discordId: mgr.id });
+    expect(JSON.stringify(dm!.payload)).toContain("איחורים");
+    expect(JSON.stringify(dm!.payload)).toContain("לדבר על זמנים");
+    expect((await talkNeedList(now)).open[0]!.remindAt).toBeNull();
+  });
+
+  it("is not sent after the talk took place, nor after it was cancelled", async () => {
+    const a = await addTalkNeed(mgr, { discordId: U.helper, reason: "x" });
+    const b = await addTalkNeed(mgr, { discordId: U.helper2, reason: "y" });
+    await setTalkReminder(mgr, a.id, new Date(Date.now() + DAY));
+    await setTalkReminder(mgr, b.id, new Date(Date.now() + DAY));
+    await completeTalkNeed(mgr, a.id, "דיברנו", "web");
+    await cancelTalkNeed(mgr, b.id, "טעות");
+    expect(await sendDueTalkReminders(new Date(Date.now() + 2 * DAY))).toBe(0);
+    expect(await dms()).toEqual([]);
+  });
+
+  it("must be in the future and not too far, can be replaced and cancelled, and is logged", async () => {
+    const t = await addTalkNeed(mgr, { discordId: U.helper, reason: "x" });
+    await expect(setTalkReminder(mgr, t.id, new Date(+now - DAY), now)).rejects.toThrow("בעתיד");
+    await expect(setTalkReminder(mgr, t.id, new Date(+now + 400 * DAY), now)).rejects.toThrow("ימים קדימה");
+    await setTalkReminder(mgr, t.id, new Date(+now + DAY), now);
+    await setTalkReminder(sys, t.id, new Date(+now + 3 * DAY), now);
+    expect(await sendDueTalkReminders(new Date(+now + 2 * DAY))).toBe(0);
+    await setTalkReminder(mgr, t.id, null, now);
+    expect(await sendDueTalkReminders(new Date(+now + 4 * DAY))).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: "talkneed.remind" } })).toBe(3);
   });
 });

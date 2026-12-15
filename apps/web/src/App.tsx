@@ -8,7 +8,6 @@ import { MgmtPage } from "./pages/Mgmt";
 import { MgmtLogPage } from "./pages/MgmtLog";
 import { CommandsPage } from "./pages/Commands";
 import { TrainingsPage } from "./pages/Trainings";
-import { Overview } from "./pages/admin/Overview";
 import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
 import { WarningsPage } from "./pages/admin/Warnings";
@@ -28,6 +27,7 @@ import { TalkNeedsPage } from "./pages/admin/TalkNeeds";
 import { AssistantPage } from "./pages/admin/Assistant";
 import { LookupPage } from "./pages/admin/Lookup";
 import { DiscordTimePage } from "./pages/admin/DiscordTime";
+import { CandidatesPage } from "./pages/admin/Candidates";
 import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
 import { CommandPalette } from "./palette";
@@ -87,8 +87,8 @@ function LogoutButton() {
 
 /** כל פריט בתפריט: ההרשאה שהוא דורש (השרת אוכף בכל מקרה). "owner" = רק הבעלים */
 const NAV: { to: string; label: string; icon: string; group?: string; need: Perm | Perm[] | "owner" }[] = [
-  { to: "/admin", label: "סקירה", icon: "📊", group: "הנהלה", need: "view" },
-  { to: "/admin/staff", label: "צוות", icon: "👥", need: "view" },
+  // "סקירה" עברה ללשונית "סקירת הנהלה" בעמוד שלי
+  { to: "/admin/staff", label: "הצוות שלי", icon: "👥", group: "הנהלה", need: "view" },
   { to: "/admin/absences", label: "היעדרויות", icon: "🗓️", need: "view" },
   { to: "/admin/warnings", label: "אזהרות", icon: "⚠️", need: "view" },
   { to: "/admin/activity", label: "פעילות", icon: "📈", need: "view" },
@@ -96,6 +96,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/talks", label: "צריכים שיחה", icon: "🗣️", need: ["view", "talks"] },
   { to: "/admin/sits", label: "צפיות בסיטים", icon: "👀", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
+  // מועמדים (עוד לא בצוות): הודעה פרטית מהבוט, באותה הרשאה של הודעה לחבר צוות
+  { to: "/admin/candidates", label: "הודעות למועמדים", icon: "📬", need: "message" },
   { to: "/admin/lists", label: "בונה רשימות", icon: "📝", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
   // הבדיקה לפי Discord ID פתוחה לכל מי שרואה את האתר. הרשימה המלאה והחסימה: לפי ההרשאות בעמוד
@@ -118,7 +120,7 @@ function Shell({ me }: { me: Me }) {
   const mgmtPage = loc.pathname === "/mgmt" || loc.pathname.startsWith("/mgmt/");
   const manager = me.role === "manager";
   const seesTrainings = me.owner || manager || !!me.mgmtMember || !!me.mgmtAdmin;
-  const home = manager ? "/admin" : "/me";
+  const home = "/me";
   const can = (need: Perm | Perm[] | "owner") => me.owner || (need !== "owner" && (Array.isArray(need) ? need : [need]).some((k) => me.perms.includes(k)));
   const pending = usePendingRequests(manager && can("absences"));
   const allowed = (path: string) => NAV.some((n) => n.to === path && can(n.need));
@@ -191,7 +193,8 @@ function Shell({ me }: { me: Me }) {
             {can("ai") && <Route path="/admin/assistant" element={<AssistantPage />} />}
             {manager && (
               <>
-                {allowed("/admin") && <Route path="/admin" element={<Overview owner={can("system")} />} />}
+                {/* הסקירה הישנה: עכשיו לשונית בעמוד שלי */}
+                <Route path="/admin" element={<Navigate to="/me?tab=mgmt" replace />} />
                 {allowed("/admin/staff") && (
                   <Route path="/admin/staff" element={<StaffWorkspace />}>
                     <Route index element={null} />
@@ -205,6 +208,7 @@ function Shell({ me }: { me: Me }) {
                 {allowed("/admin/discord-time") && <Route path="/admin/discord-time" element={<DiscordTimePage />} />}
                 {allowed("/admin/sits") && <Route path="/admin/sits" element={<SitsPage />} />}
                 {allowed("/admin/promo") && <Route path="/admin/promo" element={<PromoPage />} />}
+                {allowed("/admin/candidates") && <Route path="/admin/candidates" element={<CandidatesPage />} />}
                 {allowed("/admin/lists") && <Route path="/admin/lists" element={<ListsPage />} />}
                 {allowed("/admin/rankholds") && <Route path="/admin/rankholds" element={<RankHoldsPage />} />}
                 {allowed("/admin/blacklist") && <Route path="/admin/blacklist" element={<BlacklistPage />} />}

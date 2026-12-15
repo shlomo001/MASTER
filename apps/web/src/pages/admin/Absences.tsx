@@ -28,8 +28,9 @@ export function AbsencesPage() {
   const allPicked = !!d?.pending.length && d.pending.every((r) => picked.has(r.id));
   return (
     <>
-      <PageHead title="היעדרויות" sub="בקשות לאישור, מי בהיעדרות עכשיו ומי בקרוב" />
-      <Card tone={d?.pending.length ? "warning" : "success"} title={`📝 בקשות שממתינות לאישור${d ? ` (${d.pending.length})` : ""}`}
+      <PageHead title="היעדרויות" sub="רישום ישיר למעלה, ומתחתיו בקשות לאישור, מי בהיעדרות עכשיו ומי בקרוב" />
+      {can && <AddAbsence />}
+      <Card className={can ? "mt" : undefined} tone={d?.pending.length ? "warning" : "success"} title={`📝 בקשות שממתינות לאישור${d ? ` (${d.pending.length})` : ""}`}
         desc="אישור או דחייה כאן מעדכנים גם את הכרטיס בערוץ הבקשות בדיסקורד, והמבקש מקבל הודעה פרטית."
         actions={can && (d?.pending.length ?? 0) > 1 && (
           <label className="inline-check"><input type="checkbox" className="pick" checked={allPicked}
@@ -100,8 +101,6 @@ export function AbsencesPage() {
         </Card>
       </div>
 
-      {can && <AddAbsence />}
-
       <ConfirmDialog open={denyAll} tone="danger" title={`דחיית ${chosen.length} בקשות`} confirm="דחיית כולן"
         body={<p>{people.map((p) => p.name).join(", ")}</p>}
         reasonLabel="סיבה (לא חובה, תישלח לכל המבקשים)" onClose={() => setDenyAll(false)}
@@ -121,7 +120,7 @@ function AddAbsence() {
   const can = useCan()("absences");
   const [form, setForm] = useState({ discordId: "", from: isoDay(), to: isoDay(), reason: "" });
   return (
-    <Card className="mt" tone="gold" title="רישום היעדרות ישיר" desc="בלי בקשה, למשל כשמישהו ביקש בעל פה.">
+    <Card tone="gold" title="➕ רישום היעדרות ישיר" desc="בלי בקשה, למשל כשמישהו ביקש בעל פה.">
       <form className="form mt" onSubmit={async (e) => {
         e.preventDefault();
         if (await act(() => post("/admin/absences", form), "ההיעדרות נרשמה.")) setForm({ discordId: "", from: isoDay(), to: isoDay(), reason: "" });

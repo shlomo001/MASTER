@@ -10,7 +10,7 @@ const handlers = (over: Partial<Handlers> = {}): Handlers => ({
   sync_member: vi.fn(async () => {}), dm: vi.fn(async () => {}), alert: vi.fn(async () => {}), report: vi.fn(async () => {}),
   expel_member: vi.fn(async () => {}), channel_decision: vi.fn(async () => {}), post_leave_request: vi.fn(async () => {}),
   refresh_leave_request: vi.fn(async () => {}), import_message: vi.fn(async () => {}), sync_mgmt: vi.fn(async () => {}), register_commands: vi.fn(async () => {}),
-  talk_board: vi.fn(async () => {}),
+  talk_board: vi.fn(async () => {}), candidate_dm: vi.fn(async () => {}),
   ...over,
 });
 
@@ -62,7 +62,9 @@ describe("bot executes the website's queue", () => {
 
   it("two workers never take the same action, and a crashed worker's action comes back", async () => {
     for (let i = 0; i < 10; i++) await enqueue("alert", { message: `m${i}` });
-    const now = new Date();
+    // שנייה קדימה: המסד שומר את nextAttemptAt (ברירת מחדל now()) מעוגל לאלפית, ולפעמים זה עיגול כלפי מעלה,
+    // אחרי השעה שנלקחה כאן. בלי המרווח, הפעולה האחרונה עוד "לא בזמן" והבדיקה מקבלת 9 במקום 10
+    const now = new Date(Date.now() + 1_000);
     const [a, b] = await Promise.all([claimPending(10, MAX_ATTEMPTS, now), claimPending(10, MAX_ATTEMPTS, now)]);
     const ids = [...a, ...b].map((r) => r.id);
     expect(ids).toHaveLength(10);
