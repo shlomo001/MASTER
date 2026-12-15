@@ -27,6 +27,7 @@ import { TalkNeedsPage } from "./pages/admin/TalkNeeds";
 import { AssistantPage } from "./pages/admin/Assistant";
 import { LookupPage } from "./pages/admin/Lookup";
 import { DiscordTimePage } from "./pages/admin/DiscordTime";
+import { CandidatesPage } from "./pages/admin/Candidates";
 import { PageErrorBoundary } from "./errorBoundary";
 import { MeContext, StaffSearch } from "./ui";
 import { CommandPalette } from "./palette";
@@ -95,6 +96,8 @@ const NAV: { to: string; label: string; icon: string; group?: string; need: Perm
   { to: "/admin/talks", label: "צריכים שיחה", icon: "🗣️", need: ["view", "talks"] },
   { to: "/admin/sits", label: "צפיות בסיטים", icon: "👀", need: "view" },
   { to: "/admin/promo", label: "קידומים", icon: "⬆️", need: "view" },
+  // מועמדים (עוד לא בצוות): הודעה פרטית מהבוט, באותה הרשאה של הודעה לחבר צוות
+  { to: "/admin/candidates", label: "הודעות למועמדים", icon: "📬", need: "message" },
   { to: "/admin/lists", label: "בונה רשימות", icon: "📝", need: "view" },
   { to: "/admin/rankholds", label: "עיכובי דרגה", icon: "⏸️", need: "view" },
   // הבדיקה לפי Discord ID פתוחה לכל מי שרואה את האתר. הרשימה המלאה והחסימה: לפי ההרשאות בעמוד
@@ -205,6 +208,7 @@ function Shell({ me }: { me: Me }) {
                 {allowed("/admin/discord-time") && <Route path="/admin/discord-time" element={<DiscordTimePage />} />}
                 {allowed("/admin/sits") && <Route path="/admin/sits" element={<SitsPage />} />}
                 {allowed("/admin/promo") && <Route path="/admin/promo" element={<PromoPage />} />}
+                {allowed("/admin/candidates") && <Route path="/admin/candidates" element={<CandidatesPage />} />}
                 {allowed("/admin/lists") && <Route path="/admin/lists" element={<ListsPage />} />}
                 {allowed("/admin/rankholds") && <Route path="/admin/rankholds" element={<RankHoldsPage />} />}
                 {allowed("/admin/blacklist") && <Route path="/admin/blacklist" element={<BlacklistPage />} />}

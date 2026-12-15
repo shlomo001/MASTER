@@ -27,3 +27,16 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });
 export const patch = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PATCH", body });
 export const put = <T = unknown>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
+
+/** העלאת קובץ גולמי (תמונה), לא JSON */
+export async function putFile<T = unknown>(path: string, file: Blob): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: "PUT",
+    headers: { "content-type": file.type, "x-ng-csrf": "1", "x-ng-site": location.host },
+    credentials: "same-origin",
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError((data as { error?: string } | null)?.error ?? "משהו השתבש. נסה שוב.", res.status);
+  return data as T;
+}

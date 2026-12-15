@@ -9,6 +9,7 @@ import { prisma } from "@ng/db";
 import {
   audit, cancelLeaveRequest, createSession, deleteSession, deleteUserSessions, enqueue, getSession, leaseHolder, leaveRange, managerRoleId, myProfile, NgError,
   getSettings, permsFor, queueGateway, requestLeave, SESSION_TTL_MS, type DiscordGateway, type PermKey, type WebRole,
+  CANDIDATE_MAX_IMAGE,
 } from "@ng/core";
 import { requiredPerm } from "./routePerms.js";
 import { registerAdmin } from "./admin.js";
@@ -17,6 +18,7 @@ import { registerMgmtLog } from "./mgmtLog.js";
 import { registerSits, sitProfile } from "./sits.js";
 import { registerLists } from "./lists.js";
 import { registerTalkNeeds } from "./talkNeeds.js";
+import { registerCandidates } from "./candidates.js";
 import { registerContent } from "./content.js";
 import { registerAi, type AiDeps } from "./ai/route.js";
 import type { Config } from "./config.js";
@@ -37,6 +39,8 @@ export interface Deps {
 }
 
 const SESSION_COOKIE = "ng_session";
+/** הנתיב היחיד שמקבל קובץ גדול */
+const IMAGE_UPLOAD = /^\/api\/admin\/candidates\/templates\/[a-z]+\/image$/;
 const OAUTH_COOKIE = "ng_oauth";
 /**
  * הרולים נבדקים מול דיסקורד בכל טעינת דף (/api/me) ובכל פעולה.
@@ -81,7 +85,10 @@ export function createApp(deps: Deps) {
       requestId: id, method: c.req.method, path, status, ms: Date.now() - started, ip: clientIp(c),
     });
   });
-  app.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "הבקשה גדולה מדי" }, 413) }));
+  // כל בקשה עד 64KB. רק העלאת תמונה להודעה למועמדים גדולה יותר (קצת מעל 5MB, הבדיקה המדויקת ב-core)
+  const smallBody = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "הבקשה גדולה מדי" }, 413) });
+  const imageBody = bodyLimit({ maxSize: CANDIDATE_MAX_IMAGE + 64 * 1024, onError: (c) => c.json({ error: "התמונה גדולה מדי (עד 5MB)" }, 413) });
+  app.use("*", (c, next) => (c.req.method === "PUT" && IMAGE_UPLOAD.test(c.req.path) ? imageBody : smallBody)(c, next));
 
   app.onError((err, c) => {
     if (err instanceof NgError) {
@@ -304,6 +311,7 @@ export function createApp(deps: Deps) {
   registerSits(app, deps);
   registerLists(app);
   registerTalkNeeds(app, deps);
+  registerCandidates(app, deps);
   registerAi(app, deps);
   registerContent(app);
   registerMgmt(app, deps, gw, auth);

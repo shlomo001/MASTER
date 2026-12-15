@@ -28,6 +28,7 @@ export * from "./sessions.js";
 export * from "./report.js";
 export * from "./perms.js";
 export * from "./auditText.js";
+export * from "./candidates.js";
 export * from "./mirror.js";
 export * from "./talks.js";
 export * from "./talkNeeds.js";
