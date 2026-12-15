@@ -81,6 +81,23 @@ export function describeAudit(
       if (failed.length) fields.push({ name: `לא נשלח ל-${failed.length}`, value: namesList(failed) });
       break;
     }
+    case "candidates.send": {
+      const kindName = p.kind === "training" ? "הדרכה" : "התקבל לצוות";
+      const to = Array.isArray(p.to) ? (p.to as string[]).map((id) => `<@${id}>`) : [];
+      title = `📬 הודעה למועמדים (${kindName}) · סבב #${String(p.number ?? p.batch ?? "-")}`;
+      fields.push(
+        { name: "ההודעה", value: String(p.text || "(רק תמונה)").slice(0, 1000) },
+        { name: "תמונה", value: p.image ? "כן" : "לא", inline: true },
+        { name: "נכנסו לתור", value: String(p.queued ?? 0), inline: true },
+        { name: "דולגו", value: String(p.skipped ?? 0), inline: true },
+        { name: `נמענים (${to.length})`, value: namesList(to) },
+      );
+      break;
+    }
+    case "candidates.template":
+      title = `📬 עודכנה תבנית הודעה למועמדים (${p.kind === "training" ? "הדרכה" : "התקבל לצוות"})`;
+      fields.push({ name: "מה השתנה", value: p.what === "text" ? "טקסט" : p.what === "image" ? "תמונה" : "התמונה הוסרה", inline: true });
+      break;
     case "config.permissions":
       title = "🔐 ההרשאות עודכנו";
       fields.push({ name: "פעולות בטבלה", value: String(Object.keys(p).length) });

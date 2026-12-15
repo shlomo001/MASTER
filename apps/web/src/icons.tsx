@@ -13,6 +13,7 @@ const PATHS: Record<string, string> = {
   "/admin/talks": "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
   "/admin/sits": "M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   "/admin/promo": "M12 19V5M5 12l7-7 7 7",
+  "/admin/candidates": "M4 4h16v16H4zM4 6l8 7 8-7",
   "/admin/lists": "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   "/admin/rankholds": "M6 4h4v16H6zM14 4h4v16h-4z",
   "/admin/blacklist": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM4.9 4.9l14.2 14.2",

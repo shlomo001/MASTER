@@ -981,3 +981,14 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 .add-staff > summary::after { content: "▾"; margin-inline-start: auto; color: var(--muted); }
 .add-staff[open] > summary::after { content: "▴"; }
 @media (max-width: 700px) { .me-hero { padding-left: 16px; padding-top: 58px; } }
+
+/* ---------- הודעות למועמדים ---------- */
+.cand-image { display: grid; gap: 8px; justify-items: start; margin-top: 6px; }
+.cand-image img { max-width: 100%; max-height: 220px; border-radius: 12px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
+/* כרטיס כמו של הבוט בדיסקורד: פס צבע בצד, טקסט ותמונה */
+.dc-embed {
+  display: grid; gap: 10px; background: #2b2d31; border-radius: 8px; border-inline-start: 4px solid var(--info);
+  padding: 12px 14px;
+}
+.dc-embed .dc { background: transparent; padding: 0; max-height: none; }
+.dc-embed img { max-width: 100%; border-radius: 6px; }

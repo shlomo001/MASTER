@@ -20,6 +20,7 @@ export const QUEUE_KINDS = [
   "sync_mgmt", // רשימת ההנהלה מחדש (אחרי שינוי בהגדרות ההנהלה). קריאה בלבד מדיסקורד
   "register_commands", // רישום הפקודות מחדש (אחרי שנקבע שרת שני)
   "talk_board", // הודעת "צריכים שיחה": עדכון, או הודעה חדשה (repost)
+  "candidate_dm", // הודעה פרטית למועמד (התקבל לצוות / הדרכה), לפי סבב מהאתר
 ] as const;
 export type QueueKind = (typeof QUEUE_KINDS)[number];
 
@@ -51,6 +52,7 @@ const PAYLOADS: Record<QueueKind, z.ZodType> = {
   sync_mgmt: z.object({}).loose(),
   register_commands: z.object({}).loose(),
   talk_board: z.object({ repost: z.boolean() }).loose(),
+  candidate_dm: z.object({ messageId: z.string().min(1) }).loose(),
 };
 
 export function parseQueuePayload(kind: QueueKind, payload: unknown): unknown {

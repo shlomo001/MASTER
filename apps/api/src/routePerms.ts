@@ -62,6 +62,11 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["GET", /^\/api\/admin\/status$/, "system"],
   ["POST", /^\/api\/admin\/staff\/\d+\/message$/, "message"],
   ["POST", /^\/api\/admin\/staff\/message-bulk$/, "message"],
+  // הודעות למועמדים (מי שעוד לא בצוות): אותה הרשאה של הודעה ישירה
+  ["GET", /^\/api\/admin\/candidates(\/templates\/[a-z]+\/image|\/batches\/[a-z0-9]+)?$/, "message"],
+  ["PUT", /^\/api\/admin\/candidates\/templates\/[a-z]+(\/image)?$/, "message"],
+  ["DELETE", /^\/api\/admin\/candidates\/templates\/[a-z]+\/image$/, "message"],
+  ["POST", /^\/api\/admin\/candidates\/(check|send)$/, "message"],
   ["GET", /^\/api\/admin\/log$/, "log"],
   ["GET", /^\/api\/admin\/reports(\/[a-z0-9]+)?$/, "reports"],
   ["GET", /^\/api\/admin\/stats$/, "reports"],

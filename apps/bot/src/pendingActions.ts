@@ -13,6 +13,8 @@ import { expelMember } from "./removal.js";
 import { reconcileRank } from "./reconcile.js";
 import { syncMgmt } from "./mgmt.js";
 import { refreshTalkBoard } from "./talkBoard.js";
+import { dmStrict, sendCandidateMessage } from "./dm.js";
+import { toPayload } from "./brand.js";
 
 /** תור הפעולות שהאתר רושם (packages/core/src/queue.ts), והבוט מבצע בדיסקורד. */
 
@@ -61,7 +63,8 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     },
     dm: async (p) => {
       const message = p.message as string | Notice;
-      const ok = await gw.dm(str(p, "discordId"), message);
+      // כשל זמני (רשת, דיסקורד) נזרק ומנוסה שוב. רק הודעות פרטיות חסומות נחשבות "לא נמסר"
+      const ok = env.dryRun() ? await gw.dm(str(p, "discordId"), message) : (await dmStrict(client, str(p, "discordId"), toPayload(message))) === "sent";
       if (!ok) {
         await gw.alert({
           tone: "warning",
@@ -95,6 +98,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     refresh_leave_request: async (p) => {
       const req = await loadRequest(str(p, "requestId"));
       if (req) await refreshRequestMessage(client, req);
+    },
+    candidate_dm: async (p) => {
+      await sendCandidateMessage(client, str(p, "messageId"));
     },
     talk_board: async (p) => {
       await refreshTalkBoard(client, gw, { repost: p.repost === true });
