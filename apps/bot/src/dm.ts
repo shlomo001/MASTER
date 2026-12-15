@@ -43,7 +43,7 @@ export function candidatePayload(b: { text: string; image: Uint8Array | null; im
     files.push(new AttachmentBuilder(Buffer.from(b.image), { name }));
     e.setImage(`attachment://${name}`);
   }
-  return { embeds: [decorate(e, "info")], files: [...brandFiles(), ...files] };
+  return { embeds: [decorate(e, "info")], files: [...brandFiles(), ...files], allowedMentions: { parse: [] } };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
