@@ -992,3 +992,6 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 }
 .dc-embed .dc { background: transparent; padding: 0; max-height: none; }
 .dc-embed img { max-width: 100%; border-radius: 6px; }
+/* הרשימה בצד גוללת כולה: כרטיס החיפוש והסינון לא מתכווץ, אחרת הכרטיסים של חברי הצוות עולים עליו */
+.ws-list > * { flex-shrink: 0; }
+.ws-list .staff-panel { min-height: auto; }
