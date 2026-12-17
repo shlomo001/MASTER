@@ -128,7 +128,7 @@ function ProfileHero({ p }: { p: MyProfile | undefined }) {
 function StatTiles({ p }: { p: MyProfile }) {
   const promo = p.timeline.promo;
   const tiles = [
-    { label: "פעילות השבוע", value: p.notSlot ? "לא נספר" : p.activityPct !== null ? `${p.activityPct}%` : ACTIVITY[p.activity], tone: p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity] },
+    { label: "פעילות השבוע", value: p.notSlot ? "לא נספר" : p.activityPct !== null ? `${p.activityPct}%` : ACTIVITY[p.activity], sub: p.notSlot ? undefined : `סטטוס: ${ACTIVITY[p.activity]}`, tone: p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity] },
     { label: "ציון אזהרות", value: SCORE[p.score] ?? String(p.score), sub: `${p.warnings.length} פעילות`, tone: p.score === 0 ? "success" : p.score >= 3 ? "danger" : "warning" },
     { label: "קידום הבא", value: promo.nextRankName ? (promo.daysLeft ? `עוד ${promo.daysLeft} ימים` : "עבר את הזמן") : "דרגה עליונה", sub: promo.nextRankName ?? undefined, tone: p.hold ? "warning" : "gold" },
     { label: "היעדרויות", value: String(p.absences.leaves.length), sub: p.absences.pending.length ? `${p.absences.pending.length} ממתינות` : "קרובות", tone: "info" },
@@ -263,7 +263,7 @@ function ActivityCard({ p }: { p: MyProfile }) {
     <Card tone={p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity]} title="📈 פעילות שבועית">
       <div className="fields">
         <Field name="סטטוס">{p.notSlot ? "לא סלוט (לא נספר)" : `${ACTIVITY_ICON[p.activity]} ${ACTIVITY[p.activity]}`}</Field>
-        <Field name="אחוז">{p.activityPct !== null ? <span className="num">{p.activityPct}%</span> : "-"}</Field>
+        <Field name="אחוז השבוע">{p.activityPct !== null ? <span className="num">{p.activityPct}%</span> : "-"}</Field>
         {measured(n, p.minimums).map((x) => (
           <Field key={x.label} name={x.label}><span className="num">{x.value}/{x.min}</span></Field>
         ))}
