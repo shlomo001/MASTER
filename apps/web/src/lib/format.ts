@@ -32,6 +32,8 @@ export const isoDay = (offsetDays = 0) => {
 };
 
 export const SCORE = ["טוב מאוד", "טוב", "סביר", "רע"] as const;
+/** הסטטוס נקבע בסוף תקופה, והאחוז מתעדכן תוך כדי. לכן הם יכולים להיות שונים. */
+export const STATUS_HINT = "הסטטוס נקבע לפי התקופה האחרונה שנסגרה. האחוז הוא של התקופה הנוכחית ומתעדכן תוך כדי.";
 export const ACTIVITY = { ACTIVE: "פעיל", PARTIAL: "פעיל חלקית", INACTIVE: "לא פעיל" } as const;
 export const ACTIVITY_TONE = { ACTIVE: "success", PARTIAL: "warning", INACTIVE: "danger" } as const;
 export const ACTIVITY_ICON = { ACTIVE: "🟢", PARTIAL: "🟡", INACTIVE: "🔴" } as const;

@@ -58,7 +58,7 @@ function Result({ r }: { r: Lookup }) {
             {r.staff && <>
               <Field name="דרגה">{r.staff.rankName} · {r.staff.daysInRank} ימים בדרגה</Field>
               <Field name="בצוות">{r.staff.daysInTeam} ימים · מאז {day(r.staff.joinedAt)}</Field>
-              {r.state === "staff" && <Field name="פעילות">{r.staff.notSlot ? `לא סלוט${r.staff.notSlotReason ? ` (${r.staff.notSlotReason})` : ""}` : `${ACTIVITY[r.staff.activity]}${r.staff.activityPct !== null ? ` · ${r.staff.activityPct}%` : ""}`}</Field>}
+              {r.state === "staff" && <Field name="פעילות">{r.staff.notSlot ? `לא סלוט${r.staff.notSlotReason ? ` (${r.staff.notSlotReason})` : ""}` : `${ACTIVITY[r.staff.activity]}${r.staff.activityPct !== null ? ` · השבוע ${r.staff.activityPct}%` : ""}`}</Field>}
             </>}
           </div>
         </Card>

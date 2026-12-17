@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, patch, post } from "../../lib/api";
-import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, weekLabel } from "../../lib/format";
+import { ACTIVITY, ACTIVITY_ICON, ACTIVITY_TONE, day, daysLeft, isoDay, measured, SCORE, STATUS_HINT, weekLabel } from "../../lib/format";
 import type { Activity, StaffProfile } from "../../lib/types";
 import { Avatar, Card, ConfirmDialog, DiscordId, RankTag, Tabs, DurationPicker, Empty, errText, Field, LockButton, LockCheck, LockTag, PageHead, Tag, useAction, useCan, useMediaQuery, useStaff, type DurationValue } from "../../ui";
 import { SitsCard, TimelineCard } from "../Me";
@@ -60,9 +60,9 @@ function Profile({ p }: { p: StaffProfile }) {
         <>
           <div className="stat-tiles">
             <div className={`stat-tile tone-${p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity]}`}>
-              <span className="stat-label">פעילות</span>
+              <span className="stat-label">פעילות השבוע</span>
               <strong className="stat-value">{p.notSlot ? "לא נספר" : p.activityPct !== null ? `${p.activityPct}%` : ACTIVITY[p.activity]}</strong>
-              <small>{ACTIVITY[p.activity]}</small>
+              <small title={STATUS_HINT}>סטטוס: {ACTIVITY[p.activity]}</small>
             </div>
             <div className={`stat-tile tone-${p.score === 0 ? "success" : p.score >= 3 ? "danger" : "warning"}`}>
               <span className="stat-label">ציון אזהרות</span>
@@ -158,7 +158,7 @@ function Summary({ p }: { p: StaffProfile }) {
   return (
     <Card tone={p.notSlot ? "neutral" : ACTIVITY_TONE[p.activity]} title="מצב">
       <div className="fields">
-        <Field name="פעילות">{ACTIVITY_ICON[p.activity]} {ACTIVITY[p.activity]}{p.activityPct !== null ? ` · ${p.activityPct}%` : ""}</Field>
+        <Field name="פעילות">{ACTIVITY_ICON[p.activity]} {ACTIVITY[p.activity]}{p.activityPct !== null ? ` · השבוע ${p.activityPct}%` : ""}</Field>
         <Field name="ציון אזהרות">{SCORE[p.score] ?? p.score} ({p.warnings.length} פעילות)</Field>
         {measured(p.numbers, p.minimums).map((x) => (
           <Field key={x.label} name={x.label}><span className="num">{x.value}/{x.min}</span></Field>
