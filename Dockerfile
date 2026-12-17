@@ -3,6 +3,8 @@
 # האתר עצמו (apps/web) לא נכנס לכאן. הבסיס נעוץ ל-digest ומתעדכן דרך Dependabot.
 FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
 # apk upgrade: תיקוני האבטחה האחרונים של Alpine (busybox, openssl), גם לפני שתמונת Node מתעדכנת
+# APK_REFRESH: ערך חדש (ה-CI שולח את התאריך) מבטל את המטמון של השכבה, כדי ש-apk upgrade באמת ירוץ שוב
+ARG APK_REFRESH=
 RUN apk upgrade --no-cache && apk add --no-cache openssl && npm install -g pnpm@10.28.0
 WORKDIR /app
 
@@ -28,6 +30,7 @@ RUN pnpm --filter @ng/db exec prisma generate \
 # בלי pnpm, בלי המטמון שלו ובלי כלי הבנייה
 FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 # בלי npm ו-corepack: לא צריך אותם בריצה, ופחות רכיבים לעדכן
+ARG APK_REFRESH=
 RUN apk upgrade --no-cache && apk add --no-cache openssl && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn*
 WORKDIR /app
 COPY --from=build /app /app
