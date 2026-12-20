@@ -117,8 +117,10 @@ const minDays = (d: ListData, m: ListRow) => d.ranks.find((r) => r.key === m.ran
 const sitsOf = (m: ListRow) => m.sits.watched + m.sits.took;
 const byName = (a: ListRow, b: ListRow) => a.niceName.localeCompare(b.niceName, "he");
 
-export function listPeople(d: ListData, c: ListConfig): ListRow[] {
+/** skip: אנשים שהוסרו ידנית מהרשימה (לפי discordId) */
+export function listPeople(d: ListData, c: ListConfig, skip?: ReadonlySet<string>): ListRow[] {
   return d.members
+    .filter((m) => !skip?.has(m.discordId))
     .filter((m) => c.ranks.includes(m.rankKey) && !(c.ex.noSlot && m.notSlot) && !(c.ex.absent && m.onLeave) && !(c.ex.delayed && m.rankHold))
     .filter((m) => {
       if (!c.only) return true;
@@ -168,8 +170,8 @@ function listLine(d: ListData, m: ListRow, c: ListConfig): string {
   return `- ${c.tag ? `<@${m.discordId}>` : mdEsc(m.niceName)}${bits.length ? " — " + bits.join(" · ") : ""}`;
 }
 
-export function listText(d: ListData, c: ListConfig): string {
-  const people = listPeople(d, c), out: string[] = [];
+export function listText(d: ListData, c: ListConfig, skip?: ReadonlySet<string>): string {
+  const people = listPeople(d, c, skip), out: string[] = [];
   if (c.title.trim()) out.push(`# ${c.title.trim()}`, "");
   if (c.group) {
     for (const r of d.ranks.filter((r) => c.ranks.includes(r.key))) {
