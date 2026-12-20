@@ -995,3 +995,8 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 /* הרשימה בצד גוללת כולה: כרטיס החיפוש והסינון לא מתכווץ, אחרת הכרטיסים של חברי הצוות עולים עליו */
 .ws-list > * { flex-shrink: 0; }
 .ws-list .staff-panel { min-height: auto; }
+
+/* בונה רשימות: הסרת אנשים ועריכה לפני העתקה */
+.ls-edit > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--faint); }
+.ls-edit[open] > summary { margin-bottom: 6px; }
+.ls-sec textarea { font-family: ui-monospace, monospace; font-size: 14px; line-height: 1.5; }
