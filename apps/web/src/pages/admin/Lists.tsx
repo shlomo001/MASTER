@@ -30,16 +30,23 @@ export function ListsPage() {
   const [cfg, setCfg] = useState<ListConfig>(loadConfig);
   const q = useQuery({ queryKey: ["lists", period], queryFn: () => api<ListData>(`/admin/lists?period=${period}`) });
   const toast = useToast();
+  /** הסרה ידנית של אנשים, ועריכה חופשית של הטקסט לפני ההעתקה. לא נשמרים בדפדפן: כל רשימה מתחילה נקייה */
+  const [skip, setSkip] = useState<ReadonlySet<string>>(() => new Set());
+  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
   useEffect(() => { try { localStorage.setItem(SAVED, JSON.stringify(cfg)); } catch { /* בלי אחסון: לא נורא */ } }, [cfg]);
 
   const d = q.data;
-  const people = useMemo(() => (d ? listPeople(d, cfg) : []), [d, cfg]);
-  const text = useMemo(() => (d ? listText(d, cfg) : ""), [d, cfg]);
+  const all = useMemo(() => (d ? listPeople(d, cfg) : []), [d, cfg]);
+  const people = useMemo(() => all.filter((m) => !skip.has(m.discordId)), [all, skip]);
+  const auto = useMemo(() => (d ? listText(d, cfg, skip) : ""), [d, cfg, skip]);
+  const text = draft ? draft.text : auto;
+  const removed = all.length - people.length;
+  const flip = (id: string) => setSkip((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const names = useMemo(() => new Map(d?.members.map((m) => [m.discordId, m.niceName])), [d]);
   const set = (patch: Partial<ListConfig>) => setCfg((c) => ({ ...c, ...patch }));
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); toast("success", `הרשימה הועתקה (${people.length} אנשים)`); }
+    try { await navigator.clipboard.writeText(text); toast("success", draft ? "הרשימה הערוכה הועתקה" : `הרשימה הועתקה (${people.length} אנשים)`); }
     catch { toast("danger", "לא הצלחתי להעתיק. אפשר לסמן את הטקסט ולהעתיק ידנית."); }
   };
   const periodNote = !d ? "" : d.weekStart ? `שבוע ${weekLabel(d.weekStart)}${period === "current" ? ", עד הקריאה האחרונה של הטבלאות" : ", המספרים הסופיים"}`
@@ -94,9 +101,32 @@ export function ListsPage() {
             </label>
           </Card>
           <Card title={`כך זה ייראה בדיסקורד · ${people.length} אנשים`}>
-            {people.length ? <DiscordPreview text={text} names={names} /> : <Empty>אף אחד לא מתאים. נסה לשנות את הבחירות.</Empty>}
+            {text.trim() ? <DiscordPreview text={text} names={names} /> : <Empty>{draft ? "הטקסט ריק." : "אף אחד לא מתאים. נסה לשנות את הבחירות."}</Empty>}
+            {all.length > 0 && !draft && (
+              <details className="ls-edit mt" open={removed > 0 || undefined}>
+                <summary>הסרת אנשים מהרשימה{removed ? ` · הוסרו ${removed}` : ""}</summary>
+                <p className="hint">לוחצים על שם כדי להוציא אותו מהרשימה, ולחיצה נוספת מחזירה.</p>
+                <div className="chips" role="group" aria-label="מי ברשימה">
+                  {all.map((m) => <Chip key={m.discordId} on={!skip.has(m.discordId)} onClick={() => flip(m.discordId)}>{skip.has(m.discordId) ? "➕ " : "✕ "}{m.niceName}</Chip>)}
+                </div>
+                {removed > 0 && <button type="button" className="btn small mt" onClick={() => setSkip(new Set())}>החזרת כולם</button>}
+              </details>
+            )}
+            {draft ? (
+              <div className="ls-sec">
+                <span>עריכה חופשית (מה שכתוב כאן הוא מה שיועתק)</span>
+                <textarea dir="auto" rows={Math.min(18, Math.max(6, draft.text.split("\n").length + 1))} value={draft.text} aria-label="טקסט הרשימה"
+                  onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+                {draft.base !== auto && <p className="hint">שינית הגדרות אחרי שהתחלת לערוך. הטקסט הערוך לא משתנה לבד: "חזרה לרשימה האוטומטית" יבנה אותו מחדש.</p>}
+                <div className="btns">
+                  <button type="button" className="btn small" onClick={() => setDraft(null)}>חזרה לרשימה האוטומטית</button>
+                </div>
+              </div>
+            ) : people.length > 0 && (
+              <button type="button" className="btn small mt" onClick={() => setDraft({ text: auto, base: auto })}>✏️ עריכת הטקסט לפני שליחה</button>
+            )}
             {text.length > 2000 && <p className="hint mt">⚠️ הרשימה ארוכה מ-2,000 תווים ({text.length.toLocaleString("he-IL")}). דיסקורד לא ישלח אותה בהודעה אחת, אז כדאי לחלק לפי דרגות.</p>}
-            <button type="button" className="btn primary wide mt" disabled={!people.length} onClick={() => void copy()}>העתקת הרשימה</button>
+            <button type="button" className="btn primary wide mt" disabled={!text.trim()} onClick={() => void copy()}>העתקת הרשימה</button>
           </Card>
         </div>
       )}
