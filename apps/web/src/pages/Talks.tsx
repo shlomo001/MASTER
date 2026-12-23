@@ -35,6 +35,13 @@ const MODE_LABEL: Record<Mode, string> = { RANKS: "לפי דרגות", MANUAL: "
 const nameOf = (names: Record<string, string>, id: string) => names[id] ?? id;
 const peopleOf = (names: Record<string, string>, ids: string[]) => ids.map((id) => nameOf(names, id)).join(", ");
 const bucketLabel = (b: Bucket, names: Record<string, string>) => b.name || peopleOf(names, b.interviewerIds);
+/** מי אחראי על חבר הצוות: מנהל רואה את כל האחראים, ומראיין שחולק עם עוד אחד רואה עם מי */
+const responsibleLine = (ids: string[], meId: string | undefined, canManage: boolean, names: Record<string, string>) => {
+  const others = ids.filter((id) => id !== meId);
+  if (!others.length) return null;
+  if (others.length < ids.length) return ` · יחד עם: ${peopleOf(names, others)}`;
+  return canManage ? ` · אחראי: ${peopleOf(names, ids)}` : null;
+};
 
 export function TalksPage() {
   const q = useQuery({ queryKey: ["talk-rounds"], queryFn: () => api<RoundsData>("/mgmt-log/rounds") });
@@ -224,7 +231,7 @@ function PickStep({ p, onPick }: { p: Progress; onPick: (m: { discordId: string;
                 <div className="title">{m.niceName} <RankBadge m={m} /></div>
                 <div className="meta">
                   {m.talk ? `✓ שיחה #${m.talk.number} · ${nameOf(p.names, m.talk.by)} · ${day(m.talk.createdAt)}` : m.onLeave ? "בהיעדרות" : "עוד לא דיבר"}
-                  {p.canManage && m.interviewerIds.length > 0 && m.interviewerIds[0] !== me?.user.discordId && ` · אחראי: ${peopleOf(p.names, m.interviewerIds)}`}
+                  {responsibleLine(m.interviewerIds, me?.user.discordId, p.canManage, p.names)}
                 </div>
               </div>
               {!m.talk && !closed && <button type="button" className="btn small primary" onClick={() => onPick({ discordId: m.discordId, niceName: m.niceName })}>שיחה</button>}
@@ -553,10 +560,12 @@ function GuideEditor({ guide }: { guide: Guide }) {
 interface Options { ranks: { key: string; displayName: string }[]; staff: { discordId: string; niceName: string; rankKey: string }[]; mgmt: { discordId: string; name: string }[] }
 interface FullRound extends Round {
   groups: { name: string; rankKeys: string[]; interviewerIds: string[]; room: string }[];
-  assignments: { staffDiscordId: string; interviewerId: string }[];
+  assignments: AssignmentDraft[];
 }
+/** שיוך ידני: אחראי, ואחראי שני מההנהלה שהוא לא חובה */
+interface AssignmentDraft { staffDiscordId: string; interviewerId: string; secondInterviewerId: string | null }
 interface GroupDraft { name: string; rankKeys: string[]; interviewerIds: string; room: string }
-interface Draft { title: string; startsAt: string; dueAt: string; mode: Mode; groups: GroupDraft[]; assignments: { staffDiscordId: string; interviewerId: string }[] }
+interface Draft { title: string; startsAt: string; dueAt: string; mode: Mode; groups: GroupDraft[]; assignments: AssignmentDraft[] }
 
 /** קבוצות ברירת המחדל, כמו בהודעה של ההנהלה */
 const defaultGroups = (): GroupDraft[] => [
@@ -608,7 +617,7 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
     setDraft({
       title: r.title, startsAt: toLocal(r.startsAt), dueAt: toLocal(r.dueAt), mode: r.mode,
       groups: r.groups.length ? r.groups.map((g) => ({ ...g, interviewerIds: g.interviewerIds.join(" ") })) : defaultGroups(),
-      assignments: r.assignments,
+      assignments: r.assignments.map((a) => ({ ...a, secondInterviewerId: a.secondInterviewerId ?? null })),
     });
   }, [full.data, draft]);
   const o = opts.data;
@@ -616,11 +625,14 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
   if (!draft || !o) return <Card className="mt" desc={opts.isLoading || full.isLoading ? "טוען..." : errText(opts.error ?? full.error)} />;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const setGroup = (i: number, patch: Partial<GroupDraft>) => set({ groups: draft.groups.map((g, j) => (j === i ? { ...g, ...patch } : g)) });
+  const setAssignment = (i: number, patch: Partial<AssignmentDraft>) => set({ assignments: draft.assignments.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
   const save = async () => {
     const payload = {
       title: draft.title, startsAt: fromLocal(draft.startsAt), dueAt: fromLocal(draft.dueAt), mode: draft.mode,
       groups: draft.mode === "RANKS" ? draft.groups.map((g) => ({ ...g, interviewerIds: idsFrom(g.interviewerIds) })) : [],
-      assignments: draft.mode === "GENERAL" ? [] : draft.assignments.filter((a) => a.staffDiscordId && a.interviewerId),
+      assignments: draft.mode === "GENERAL" ? [] : draft.assignments.filter((a) => a.staffDiscordId && a.interviewerId).map((a) => ({
+        ...a, secondInterviewerId: a.secondInterviewerId && a.secondInterviewerId !== a.interviewerId ? a.secondInterviewerId : null,
+      })),
     };
     let saved: string | null = null;
     const ok = await act(async () => {
@@ -652,7 +664,7 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
               <span className="tr-choice-icon" aria-hidden="true">{m === "RANKS" ? "🎖️" : m === "MANUAL" ? "✍️" : "👥"}</span>
               <span>
                 <strong>חלוקה {MODE_LABEL[m]}</strong>
-                <small>{m === "RANKS" ? "כל קבוצת דרגות מקבלת אחראים. אפשר לשייך גם אנשים מסוימים לאחראי אחר" : m === "MANUAL" ? "משייכים רק חלק מהצוות, כל אחד למראיין שלו" : "כל ההנהלה רואה את כל הצוות"}</small>
+                <small>{m === "RANKS" ? "כל קבוצת דרגות מקבלת אחראים. אפשר לשייך גם אנשים מסוימים לאחראי אחר" : m === "MANUAL" ? "משייכים רק חלק מהצוות, כל אחד למראיין שלו, ואפשר גם לשניים מההנהלה" : "כל ההנהלה רואה את כל הצוות"}</small>
               </span>
             </button>
           ))}
@@ -674,7 +686,7 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
                 </label>
               ))}
             </div>
-            <Field label="אחראים (מזהי דיסקורד)" help="מזהה דיסקורד של כל אחראי, מופרדים ברווח. אפשר לבחור מרשימת ההנהלה.">
+            <Field label="אחראים (מזהי דיסקורד)" help="מזהה דיסקורד של כל אחראי, מופרדים ברווח. אפשר כמה אחראים, למשל שניים מההנהלה. אפשר לבחור מרשימת ההנהלה.">
               <input dir="ltr" list="talk-mgmt" maxLength={400} value={g.interviewerIds} onChange={(e) => setGroup(i, { interviewerIds: e.target.value })} />
             </Field>
             <p className="hint">{idsFrom(g.interviewerIds).map((x) => mgmtName.get(x) ?? `${x} (לא בהנהלה)`).join(", ") || "עוד לא נבחר אחראי"}</p>
@@ -689,22 +701,29 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
             {draft.assignments.map((a, i) => (
               <div key={i} className="inline">
                 <label className="lbl">חבר צוות
-                  <select value={a.staffDiscordId} onChange={(e) => set({ assignments: draft.assignments.map((x, j) => (j === i ? { ...x, staffDiscordId: e.target.value } : x)) })}>
+                  <select value={a.staffDiscordId} onChange={(e) => setAssignment(i, { staffDiscordId: e.target.value })}>
                     <option value="">בחר חבר צוות</option>
                     {o.staff.map((s) => <option key={s.discordId} value={s.discordId}>{s.niceName}</option>)}
                   </select>
                 </label>
                 <label className="lbl">מראיין (מזהה דיסקורד)
                   <input dir="ltr" list="talk-mgmt" maxLength={20} value={a.interviewerId}
-                    onChange={(e) => set({ assignments: draft.assignments.map((x, j) => (j === i ? { ...x, interviewerId: e.target.value.trim() } : x)) })} />
+                    onChange={(e) => setAssignment(i, { interviewerId: e.target.value.trim() })} />
                   <span className="hint">{a.interviewerId ? mgmtName.get(a.interviewerId) ?? "לא בהנהלה" : ""}</span>
+                </label>
+                <label className="lbl">אחראי שני (לא חובה)
+                  <input dir="ltr" list="talk-mgmt" maxLength={20} value={a.secondInterviewerId ?? ""}
+                    onChange={(e) => setAssignment(i, { secondInterviewerId: e.target.value.trim() || null })} />
+                  <span className="hint">{a.secondInterviewerId
+                    ? a.secondInterviewerId === a.interviewerId ? "זה אותו אחראי" : mgmtName.get(a.secondInterviewerId) ?? "לא בהנהלה"
+                    : ""}</span>
                 </label>
                 <div className="btns" style={{ alignSelf: "end" }}>
                   <button type="button" className="btn small" aria-label="הסרת השיוך" onClick={() => set({ assignments: draft.assignments.filter((_, j) => j !== i) })}>✕</button>
                 </div>
               </div>
             ))}
-            <div className="btns"><button type="button" className="btn small" onClick={() => set({ assignments: [...draft.assignments, { staffDiscordId: "", interviewerId: "" }] })}>הוספת שיוך</button></div>
+            <div className="btns"><button type="button" className="btn small" onClick={() => set({ assignments: [...draft.assignments, { staffDiscordId: "", interviewerId: "", secondInterviewerId: null }] })}>הוספת שיוך</button></div>
           </fieldset>
         )}
 

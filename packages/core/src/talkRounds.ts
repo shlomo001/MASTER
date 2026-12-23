@@ -25,7 +25,12 @@ export const ROUND_INTERVIEWERS_MAX = 10;
 export const ROUND_ASSIGNMENTS_MAX = 300;
 
 export interface RoundGroupInput { name: string; rankKeys: string[]; interviewerIds: string[]; room: string }
-export interface RoundAssignmentInput { staffDiscordId: string; interviewerId: string }
+/** שיוך ידני: אחראי אחד, ואפשר גם אחראי שני מההנהלה. שניהם רואים את חבר הצוות ויכולים לרשום איתו את השיחה */
+export interface RoundAssignmentInput { staffDiscordId: string; interviewerId: string; secondInterviewerId?: string | null }
+
+/** האחראים של שיוך ידני, בלי כפילות */
+export const assignmentInterviewers = (a: { interviewerId: string; secondInterviewerId?: string | null }) =>
+  a.secondInterviewerId && a.secondInterviewerId !== a.interviewerId ? [a.interviewerId, a.secondInterviewerId] : [a.interviewerId];
 export interface RoundInput {
   title: string;
   startsAt: Date | null;
@@ -102,7 +107,10 @@ export async function saveRound(actor: Actor, input: RoundInput, id?: string) {
     groups: groups.map((g, position) => ({
       roundId, position, name: g.name.trim(), rankKeys: g.rankKeys, interviewerIds: [...new Set(g.interviewerIds)], room: g.room.trim(),
     })),
-    assignments: assignments.map((a) => ({ roundId, ...a })),
+    assignments: assignments.map((a) => {
+      const [interviewerId, second] = assignmentInterviewers(a);
+      return { roundId, staffDiscordId: a.staffDiscordId, interviewerId: interviewerId!, secondInterviewerId: second ?? null };
+    }),
   });
 
   if (id) {
@@ -178,7 +186,7 @@ const pctOf = (done: number, total: number) => (total ? Math.round((100 * done) 
 export async function roundMembers(roundId: string, now = new Date()) {
   const round = await getRound(roundId);
   if (!round) throw new NgError("הסבב לא נמצא", "NOT_FOUND");
-  const assigned = new Map(round.assignments.map((a) => [a.staffDiscordId, a.interviewerId]));
+  const assigned = new Map(round.assignments.map((a) => [a.staffDiscordId, assignmentInterviewers(a)]));
   const groupOfRank = new Map<string, (typeof round.groups)[number]>();
   for (const g of round.groups) for (const r of g.rankKeys) groupOfRank.set(r, g);
 
@@ -205,10 +213,10 @@ export async function roundMembers(roundId: string, now = new Date()) {
       interviewerIds = [];
       bucket = "all";
     } else if (manual) {
-      interviewerIds = [manual];
-      // שיוך ידני לאחראי של קבוצה נספר בקבוצה שלו
-      const g = round.mode === "RANKS" ? round.groups.find((x) => x.interviewerIds.includes(manual)) : undefined;
-      bucket = g ? `g:${g.id}` : `i:${manual}`;
+      interviewerIds = manual;
+      // שיוך ידני לאחראי של קבוצה נספר בקבוצה שלו. שני אחראים בלי קבוצה: טור משותף לשניהם
+      const g = round.mode === "RANKS" ? round.groups.find((x) => manual.some((id) => x.interviewerIds.includes(id))) : undefined;
+      bucket = g ? `g:${g.id}` : `i:${[...manual].sort().join("+")}`;
     } else {
       const g = round.mode === "RANKS" ? groupOfRank.get(s.rankKey) : undefined;
       if (!g) continue;
