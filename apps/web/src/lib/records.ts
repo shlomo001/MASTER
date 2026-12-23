@@ -56,10 +56,14 @@ export function talkText(f: TalkForm): string {
   ].join("\n");
 }
 
-export interface TalkSummaryForm { raised: string; mgmtNotes: string; summary: string }
+export interface TalkSummaryForm { raised: string; mgmtNotes: string; summary: string; minChange?: string }
 
-/** הסיכום שנכתב בחדר האישי של חבר הצוות אחרי שיחה אישית, בפורמט של ההנהלה */
+/**
+ * הסיכום לחדר האישי של חבר הצוות אחרי שיחה אישית, בפורמט של ההנהלה.
+ * זהה ל-talkRoomText ב-packages/core (מה שהבוט שולח). בדיקה ב-records.test.ts משווה בין השתיים.
+ */
 export function talkSummaryText(name: string, f: TalkSummaryForm): string {
+  const min = f.minChange?.trim();
   return [
     `### סיכום שיחה אישית ומשמעת | ${name.trim() || MISSING}`,
     "",
@@ -71,6 +75,7 @@ export function talkSummaryText(name: string, f: TalkSummaryForm): string {
     "",
     "**סיכום:**",
     val(f.summary),
+    ...(min ? ["", "**עדכון במינימום:**", min] : []),
   ].join("\n");
 }
 

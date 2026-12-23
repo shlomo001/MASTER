@@ -1,9 +1,10 @@
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CopyPreview } from "../discordPreview";
+import { CopyPreview, DiscordPreview } from "../discordPreview";
 import { api, post } from "../lib/api";
 import { ACTIVITY, ACTIVITY_TONE, day, weekLabel } from "../lib/format";
 import { talkSummaryText, type TalkSummaryForm } from "../lib/records";
+import { answerKey, autoSummary, hasNotes, mergeAuto, type AutoFields } from "../lib/talkAnswers";
 import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, RANK_COLORS, Tabs, Tag, useAction } from "../ui";
 import { Body, ChapterCard, Field, GuideForm, Help, HiddenChapters, NewChapter, StepBar, type Chapter, type Guide } from "./guideParts";
 
@@ -117,18 +118,31 @@ function Leaderboard({ p }: { p: Progress }) {
 // ---------- אשף השיחה ----------
 
 type Stage = "pick" | "prep" | "reading" | "report" | "done";
-const STEPS = ["בחירת חבר צוות", "לפני השיחה", "הקראה", "התפקדות", "סיום"];
+const STEPS = ["בחירת חבר צוות", "לפני השיחה", "הקראה", "סיכום ושליחה", "סיום"];
 const STAGE_INDEX: Record<Stage, number> = { pick: 0, prep: 1, reading: 2, report: 3, done: 4 };
+type RoomResult = "queued" | "no_room" | "off";
 interface Session {
   stage: Stage;
   member: { discordId: string; niceName: string } | null;
   done: string[];
   checks: boolean[];
-  form: TalkSummaryForm & { minChange: string; followUp: string; attendees: string };
+  /** מה שנכתב בזמן השיחה: תשובה לכל שאלה (פרק#מספר שאלה), והערות לחלק בלי שאלות */
+  answers: Record<string, string>;
+  notes: Record<string, string>;
+  /** מה שמולא אוטומטית בסיכום בפעם האחרונה. שדה שערכו ידנית לא נדרס */
+  auto: AutoFields;
+  form: Required<TalkSummaryForm> & { followUp: string; attendees: string };
+  sendToRoom: boolean;
   number: number | null;
+  room: RoomResult | null;
 }
 const emptyForm = () => ({ raised: "", mgmtNotes: "", summary: "", minChange: "", followUp: "", attendees: "" });
-const emptySession = (): Session => ({ stage: "pick", member: null, done: [], checks: [false, false, false], form: emptyForm(), number: null });
+const emptySession = (): Session => ({
+  stage: "pick", member: null, done: [], checks: [false, false, false], answers: {}, notes: {},
+  auto: { raised: "", mgmtNotes: "", summary: "" }, form: emptyForm(), sendToRoom: true, number: null, room: null,
+});
+/** אורך השדות, כמו בשרת (packages/core/src/talkLimits.ts) */
+const LIMIT = { raised: 700, mgmtNotes: 400, summary: 600, short: 150 } as const;
 /** שיחה שבאמצע נשמרת רק בדפדפן, לכל סבב בנפרד, כדי שרענון לא ימחק אותה */
 const SESSION = (roundId: string) => `ng-talk-session:${roundId}`;
 function loadSession(roundId: string): Session {
@@ -167,9 +181,14 @@ function TalkWizard({ p, guide }: { p: Progress; guide: Guide }) {
       {s.member && s.stage === "done" && (
         <section className="card tr-intro tr-completed">
           <span className="tr-eyebrow">✓ השיחה נרשמה{s.number != null ? ` (#${s.number})` : ""}</span>
-          <h2>סיכום לחדר האישי של {s.member.niceName}</h2>
-          <p className="hint">ההתפקדות נשמרה באתר ונשלחה לערוץ השיחות בשרת השני. את הסיכום מדביקים בחדר האישי של חבר הצוות.</p>
-          <CopyPreview what="הסיכום" text={talkSummaryText(s.member.niceName, s.form)} />
+          <h2>{s.room === "queued" ? `הסיכום נשלח לחדר האישי של ${s.member.niceName}` : `סיכום לחדר האישי של ${s.member.niceName}`}</h2>
+          <p className="hint">
+            ההתפקדות נשמרה באתר ונשלחה לערוץ השיחות בשרת השני.{" "}
+            {s.room === "queued" ? "הבוט כותב את הסיכום בחדר האישי בעוד כמה שניות, עם תיוג של חבר הצוות. אם זה לא יצליח, תגיע התראה להנהלה."
+              : s.room === "no_room" ? "לחבר הצוות אין חדר אישי במערכת, ולכן הסיכום לא נשלח. אפשר להעתיק אותו ולהדביק ידנית."
+              : "את הסיכום מעתיקים ומדביקים בחדר האישי של חבר הצוות."}
+          </p>
+          <CopyPreview what="הסיכום" text={talkSummaryText(s.member.niceName, s.form)} optional />
           <div className="btns"><button type="button" className="btn primary" onClick={restart}>לשיחה הבאה</button></div>
         </section>
       )}
@@ -321,7 +340,7 @@ function PrepStep({ roundId, member, s, update, go }: {
   );
 }
 
-function ReadingStep({ guide, name, s, update, go }: { guide: Guide; name: string; s: Session; update: (p: Partial<Session>) => void; go: (stage: Stage) => void }) {
+function ReadingStep({ guide, name, s, update, go }: { guide: Guide; name: string; s: Session; update: (p: Partial<Session>) => void; go: (stage: Stage, p?: Partial<Session>) => void }) {
   const chapters = guide.chapters;
   const done = new Set(s.done);
   const passed = chapters.filter((c) => done.has(c.id)).length;
@@ -338,7 +357,7 @@ function ReadingStep({ guide, name, s, update, go }: { guide: Guide; name: strin
       <section className="card">
         <h2 className="tr-h2">{guide.title} · {name}</h2>
         {guide.about && <p className="hint">{guide.about}</p>}
-        <p className="hint">הקרא את החלקים לפי הסדר. ההערות עם 📝 נועדו לך, ולא חייבים להקריא אותן.</p>
+        <p className="hint">הקרא את החלקים לפי הסדר. ההערות עם 📝 נועדו לך, ולא חייבים להקריא אותן. מתחת לכל שאלה יש מקום לכתוב את התשובה, והכול מתאסף לסיכום בסוף.</p>
       </section>
       <div className="tr-lecture">
         <aside className="card tr-toc" aria-label="תוכן השיחה">
@@ -352,7 +371,18 @@ function ReadingStep({ guide, name, s, update, go }: { guide: Guide; name: strin
           {chapters.map((c, i) => (
             <section key={c.id} id={`talk-lesson-${c.id}`} tabIndex={-1} className="card">
               <h2 className="tr-h2">{i === 0 ? "▶ " : ""}{label(c)}</h2>
-              <Body text={c.body} name={name} />
+              <Body text={c.body} name={name} afterItem={(n, q) => (
+                <textarea className="talk-answer" rows={2} maxLength={LIMIT.raised} placeholder="התשובה שלו..." aria-label={`התשובה: ${q}`}
+                  value={s.answers[answerKey(c.id, n)] ?? ""}
+                  onChange={(e) => update({ answers: { ...s.answers, [answerKey(c.id, n)]: e.target.value } })} />
+              )} />
+              {hasNotes(c, name) && (
+                <label className="tr-field talk-notes">
+                  <span className="tr-field-top">מה עלה בחלק הזה</span>
+                  <textarea rows={3} maxLength={LIMIT.summary} placeholder="לא חובה. נכנס לסיכום בסוף."
+                    value={s.notes[c.id] ?? ""} onChange={(e) => update({ notes: { ...s.notes, [c.id]: e.target.value } })} />
+                </label>
+              )}
               <div className="btns">
                 <button type="button" className="btn" aria-pressed={done.has(c.id)} onClick={() => toggle(c.id)}>{done.has(c.id) ? "✓ סומן כהושלם" : "סמן כהושלם"}</button>
               </div>
@@ -361,9 +391,12 @@ function ReadingStep({ guide, name, s, update, go }: { guide: Guide; name: strin
           {!chapters.length && <Card><Empty>אין עדיין פרקים במדריך השיחה.</Empty></Card>}
           <section className="card">
             <h2 className="tr-h2">סיום השיחה</h2>
-            <p className="hint">אחרי שסיימתם, ממלאים התפקדות עם סיכום השיחה. זה חובה על כל שיחה.</p>
+            <p className="hint">בשלב הבא מקבלים סיכום מוכן ממה שכתבת, עורכים או מוסיפים, ושולחים לחדר האישי. ההתפקדות נרשמת יחד עם השליחה.</p>
             <div className="btns">
-              <button type="button" className="btn primary" onClick={() => go("report")}>להתפקדות</button>
+              <button type="button" className="btn primary" onClick={() => {
+                const next = autoSummary(chapters, name, s.answers, s.notes);
+                go("report", { form: { ...s.form, ...mergeAuto(s.form, s.auto, next) }, auto: next });
+              }}>לסיכום ושליחה</button>
               <button type="button" className="btn" onClick={() => go("prep")}>חזרה להכנה</button>
             </div>
           </section>
@@ -380,56 +413,71 @@ function ReportStep({ roundId, member, s, update, go }: {
   const act = useAction();
   const [error, setError] = useState("");
   const [minOn, setMinOn] = useState(!!s.form.minChange);
+  // אותה בקשה כמו בשלב ההכנה (כבר בזיכרון): יש לו חדר אישי?
+  const prep = useQuery({ queryKey: ["talk-prep", roundId, member.discordId], queryFn: () => api<Prep>(`/mgmt-log/rounds/${roundId}/prep/${member.discordId}`) });
+  const hasRoom = prep.data ? !!prep.data.personalChannelId : null;
+  const send = s.sendToRoom && hasRoom !== false;
   const f = s.form;
   const set = (patch: Partial<Session["form"]>) => { setError(""); update({ form: { ...f, ...patch } }); };
+  const room = { ...f, minChange: minOn ? f.minChange : "" };
   const submit = async () => {
     if (!f.raised.trim()) { setError("צריך למלא את הדברים שעלו בשיחה."); return; }
     if (!f.summary.trim()) { setError("צריך למלא סיכום."); return; }
-    let num: number | null = null;
+    const over = ([["raised", "דברים שעלו בשיחה"], ["mgmtNotes", "הערות הנהלה"], ["summary", "סיכום"]] as const).filter(([k]) => f[k].trim().length > LIMIT[k]);
+    if (over.length) { setError(`ארוך מדי: ${over.map(([, l]) => l).join(", ")}. צריך לקצר.`); return; }
+    const res: { number: number; room: RoomResult }[] = [];
     const ok = await act(async () => {
-      num = (await post<{ number: number }>(`/mgmt-log/rounds/${roundId}/talks`, {
+      res.push(await post<{ number: number; room: RoomResult }>(`/mgmt-log/rounds/${roundId}/talks`, {
         discordId: member.discordId, raised: f.raised, mgmtNotes: f.mgmtNotes, summary: f.summary,
-        minChange: minOn ? f.minChange : "", followUp: f.followUp, attendees: f.attendees,
-      })).number;
-    }, "השיחה נרשמה.");
-    if (ok) go("done", { number: num });
+        minChange: room.minChange, followUp: f.followUp, attendees: f.attendees, sendToRoom: send,
+      }));
+    }, send ? "השיחה נרשמה, והסיכום נשלח לחדר האישי." : "השיחה נרשמה.");
+    if (ok && res[0]) go("done", { number: res[0].number, room: res[0].room, form: room });
   };
+  const count = (v: string, max: number) => <span className={`tr-count${v.trim().length > max ? " is-over" : ""}`}>{v.trim().length}/{max}</span>;
   return (
     <section className="card tr-report">
-      <h2>התפקדות שיחה · {member.niceName}</h2>
-      <p className="hint">נשמר באתר ונשלח לערוץ השיחות בשרת השני, עם כל השדות. אתה נרשם אוטומטית כמי שנכח.</p>
+      <h2>סיכום ושליחה · {member.niceName}</h2>
+      <p className="hint">מה שכתבת בזמן השיחה כבר כאן. אפשר לערוך ולהוסיף. בלחיצה אחת השיחה נרשמת (התפקדות לערוץ השיחות בשרת השני, אתה נרשם כמי שנכח) והסיכום נשלח לחדר האישי.</p>
       <form className="tr-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Field label="דברים שעלו בשיחה" help="מה חבר הצוות אמר בחלק הראשון: תחושות, קשיים, בקשות וטענות.">
-          <textarea rows={4} maxLength={700} value={f.raised} onChange={(e) => set({ raised: e.target.value })} />
+        <Field label="דברים שעלו בשיחה" help="התשובות שכתבת לשאלות. אפשר לערוך, לקצר ולהוסיף.">
+          <textarea rows={6} value={f.raised} onChange={(e) => set({ raised: e.target.value })} />
+          {count(f.raised, LIMIT.raised)}
         </Field>
         <Field label="הערות הנהלה" help="חוות הדעת שנתת: נקודות לשימור ולשיפור. אפשר להשאיר ריק.">
-          <textarea rows={3} maxLength={400} value={f.mgmtNotes} onChange={(e) => set({ mgmtNotes: e.target.value })} />
+          <textarea rows={3} value={f.mgmtNotes} onChange={(e) => set({ mgmtNotes: e.target.value })} />
+          {count(f.mgmtNotes, LIMIT.mgmtNotes)}
         </Field>
         <Field label="סיכום" help="ההחלטות שהתקבלו והציפיות ממנו להמשך. זה גם מה שמופיע בשיחות קודמות.">
-          <textarea rows={3} maxLength={600} value={f.summary} onChange={(e) => set({ summary: e.target.value })} />
+          <textarea rows={3} value={f.summary} onChange={(e) => set({ summary: e.target.value })} />
+          {count(f.summary, LIMIT.summary)}
         </Field>
         <label className="inline"><input type="checkbox" checked={minOn} onChange={(e) => setMinOn(e.target.checked)} /><span>היה עדכון במינימום</span></label>
         {minOn && (
           <Field label="מה השתנה במינימום" help="בקצרה, למשל: מינימום טיקטים ירד ל-20 לשבועיים.">
-            <input maxLength={150} value={f.minChange} onChange={(e) => set({ minChange: e.target.value })} />
+            <input maxLength={LIMIT.short} value={f.minChange} onChange={(e) => set({ minChange: e.target.value })} />
           </Field>
         )}
-        <Field label="נושא לטיפול ומעקב" help="משהו שעלה ודורש טיפול. הוא יופיע במעקב הסבב עד שמסמנים שטופל. אפשר להשאיר ריק.">
-          <input maxLength={150} value={f.followUp} onChange={(e) => set({ followUp: e.target.value })} />
+        <Field label="נושא לטיפול ומעקב" help="משהו שעלה ודורש טיפול. הוא יופיע במעקב הסבב עד שמסמנים שטופל. לא נשלח לחדר. אפשר להשאיר ריק.">
+          <input maxLength={LIMIT.short} value={f.followUp} onChange={(e) => set({ followUp: e.target.value })} />
         </Field>
         <Field label="עוד חברי הנהלה שנכחו" help="לא חובה. תיוגים או מזהי דיסקורד, מופרדים ברווח.">
           <input dir="ltr" maxLength={1000} autoComplete="off" value={f.attendees} onChange={(e) => set({ attendees: e.target.value })} />
         </Field>
+        <div className="copy-preview">
+          <span className="hint">כך זה יישלח לחדר האישי:</span>
+          <DiscordPreview text={talkSummaryText(member.niceName, room)} />
+        </div>
+        <label className="inline">
+          <input type="checkbox" checked={send} disabled={hasRoom === false} onChange={(e) => update({ sendToRoom: e.target.checked })} />
+          <span>{hasRoom === false ? "אין לו חדר אישי במערכת. הסיכום יוצג להעתקה" : `לשלוח את הסיכום לחדר האישי של ${member.niceName}`}</span>
+        </label>
         <div className="btns">
-          <button type="submit" className="btn tr-submit">רישום השיחה</button>
+          <button type="submit" className="btn tr-submit">{send ? "התפקדות ושליחה לחדר" : "רישום השיחה"}</button>
           <button type="button" className="btn" onClick={() => go("reading")}>חזרה לשיחה</button>
         </div>
         {error && <p className="tr-err" role="alert">{error}</p>}
       </form>
-      <details className="tr-registration mt">
-        <summary>הסיכום לחדר האישי · תצוגה מקדימה</summary>
-        <CopyPreview what="הסיכום" text={talkSummaryText(member.niceName, f)} optional />
-      </details>
     </section>
   );
 }

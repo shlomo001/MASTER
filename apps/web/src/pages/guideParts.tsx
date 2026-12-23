@@ -14,17 +14,25 @@ import { rich } from "./Commands";
 export interface Chapter { id: string; rankKey: string; position: number; number: number | null; title: string; body: string }
 export interface Guide { rankKey: string; rankName: string; title: string; about: string; chapters: Chapter[] }
 
-/** name: מחליף את "(שם)" בטקסט בשם של מי שמדברים איתו */
-export function Body({ text, name }: { text: string; name?: string }) {
+/**
+ * name: מחליף את "(שם)" בטקסט בשם של מי שמדברים איתו.
+ * afterItem: מה להציג מתחת לכל שורת רשימה (בשיחה האישית: מקום לתשובה). index: מספר השורה ברשימות של הפרק, מ-0
+ */
+export function Body({ text, name, afterItem }: { text: string; name?: string; afterItem?: (index: number, text: string) => ReactNode }) {
   const blocks = parseTraining(name ? text.replaceAll("(שם)", name) : text);
   if (!blocks.length) return null;
+  let item = -1;
   return (
     <div className="tr-body">
       {blocks.map((b, i) => {
         switch (b.kind) {
           case "h3": return <h4 key={i} className="tr-h">{b.text}</h4>;
           case "note": return <div key={i} className="tr-note">📝 {rich(b.text)}</div>;
-          case "li": return <div key={i} className="tr-li">{rich(b.text)}</div>;
+          case "li": {
+            item++;
+            if (!afterItem) return <div key={i} className="tr-li">{rich(b.text)}</div>;
+            return <div key={i}><div className="tr-li">{rich(b.text)}</div>{afterItem(item, b.text)}</div>;
+          }
           case "cmd": return <div key={i} className="tr-cmd"><code className="cmd-code" dir="ltr">{b.text}</code> {rich(b.desc)}</div>;
           case "link": return <p key={i}><Link to={b.to}>← {b.text}</Link></p>;
           default: return <p key={i}>{rich(b.text)}</p>;
