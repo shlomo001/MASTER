@@ -233,6 +233,33 @@ describe("recording a talk", () => {
     expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), c)).status).toBe(201);
   });
 
+  it("sends the summary to the personal room together with the check-in, only when asked and there is a room", async () => {
+    const id = await newRound();
+    const c = await as(U.b);
+    await prisma.staffMember.update({ where: { discordId: U.helper1 }, data: { personalChannelId: "800000000000000001" } });
+    const queued = () => prisma.pendingAction.findMany({ where: { kind: "talk_room" } });
+
+    const res = await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), sendToRoom: true }, c);
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { id: string; room: string };
+    expect(body.room).toBe("queued");
+    expect((await queued()).map((q) => q.payload)).toEqual([{ talkId: body.id }]);
+    expect(await prisma.auditLog.count({ where: { action: "talk.add" } })).toBe(1);
+
+    // בלי חדר אישי: ההתפקדות נרשמת, ושום דבר לא נשלח
+    const noRoom = await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper2), sendToRoom: true }, c);
+    expect(((await noRoom.json()) as { room: string }).room).toBe("no_room");
+    // לא ביקשו (ברירת מחדל): כמו קודם
+    const off = await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.a));
+    expect(off.status).toBe(201);
+    expect(((await off.json()) as { room: string }).room).toBe("off");
+    expect(await queued()).toHaveLength(1);
+
+    // שיחה שנכשלה (כבר נרשמה בסבב) לא שולחת כלום
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), sendToRoom: true }, c)).status).toBe(400);
+    expect(await queued()).toHaveLength(1);
+  });
+
   it("a closed round takes no new talks and cannot be changed", async () => {
     const id = await newRound();
     expect((await post(`/mgmt-log/rounds/${id}/close`, {}, await as(U.a))).status).toBe(403);
