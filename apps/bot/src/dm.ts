@@ -1,6 +1,9 @@
 import { AttachmentBuilder, DiscordAPIError, EmbedBuilder, RESTJSONErrorCodes, type Client, type MessageCreateOptions } from "discord.js";
-import { candidateMessagePending, claimCandidateMessage, finishCandidateMessage, MAX_ATTEMPTS } from "@ng/core";
-import { brandFiles, decorate } from "./brand.js";
+import {
+  broadcastNotice, broadcastRecipientPending, candidateMessagePending, claimBroadcastRecipient, claimCandidateMessage, finishBroadcastRecipient,
+  finishCandidateMessage, MAX_ATTEMPTS,
+} from "@ng/core";
+import { brandFiles, decorate, toPayload } from "./brand.js";
 import { env } from "./env.js";
 
 /**
@@ -77,5 +80,37 @@ export async function sendCandidateMessage(client: Client, messageId: string, op
     throw e;
   }
   await finishCandidateMessage(m.id, res === "sent" ? "SENT" : "BLOCKED", res === "blocked" ? "ההודעות הפרטיות שלו חסומות" : null);
+  await sleep(opts.pauseMs ?? 1_000);
+}
+
+/**
+ * שליחה לנמען אחד מעמוד ההודעות. כמו למועמד: בטוח לקרוא פעמיים, וסטטוס לכל אדם (נשלח / חסום / נכשל).
+ * {שם} בטקסט מוחלף בשם של הנמען.
+ */
+export async function sendBroadcastMessage(client: Client, recipientId: string, opts: { pauseMs?: number; now?: Date } = {}) {
+  const r = await claimBroadcastRecipient(recipientId, opts.now);
+  if (!r) {
+    if (await broadcastRecipientPending(recipientId)) throw new Error("ההודעה בטיפול כרגע, ננסה שוב");
+    return;
+  }
+  const notice = broadcastNotice(r.broadcast, r.name);
+  if (env.dryRun()) {
+    console.log(`[dry-run] broadcast DM ${r.discordId}: ${notice.title}`);
+    await finishBroadcastRecipient(r.id, "FAILED", "מצב בדיקה (DRY_RUN): לא נשלח");
+    return;
+  }
+  let res: DmResult;
+  try {
+    res = await dmStrict(client, r.discordId, { ...toPayload(notice), allowedMentions: { parse: [] } });
+  } catch (e) {
+    const msg = ((e as Error).message ?? String(e)).slice(0, 300);
+    if (r.attempts >= MAX_ATTEMPTS) {
+      await finishBroadcastRecipient(r.id, "FAILED", msg);
+      return;
+    }
+    await finishBroadcastRecipient(r.id, "PENDING", msg);
+    throw e;
+  }
+  await finishBroadcastRecipient(r.id, res === "sent" ? "SENT" : "BLOCKED", res === "blocked" ? "ההודעות הפרטיות שלו חסומות" : null);
   await sleep(opts.pauseMs ?? 1_000);
 }

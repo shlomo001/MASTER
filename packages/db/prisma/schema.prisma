@@ -706,3 +706,62 @@ model TalkAssignment {
   @@unique([roundId, staffDiscordId])
   @@index([interviewerId])
 }
+
+// ---------- הודעות מהבוט לצוות ולהנהלה (עמוד ההודעות) ----------
+
+enum BroadcastStatus {
+  SCHEDULED // מחכה לזמן שנקבע
+  SENT // נכנסה לתור של הבוט (מיד, או כשהגיע הזמן)
+  CANCELLED // בוטלה לפני שנשלחה (ביד, או כי הבוט היה למטה יותר מדי זמן)
+}
+
+enum BroadcastMessageStatus {
+  PENDING
+  SENT
+  BLOCKED
+  FAILED
+  SKIPPED
+}
+
+/** הודעה אחת לכמה אנשים: מיידית או מתוזמנת. הנמענים נקבעים ברגע היצירה */
+model Broadcast {
+  id          String          @id @default(cuid())
+  number      Int             @unique @default(autoincrement())
+  title       String
+  text        String
+  /** "נשלח על ידי" בתחתית ההודעה */
+  showSender  Boolean         @default(true)
+  /** למי, בקצרה (למשל "דרגות: אדמין, הלפר · הנהלה"), לרשימה באתר */
+  audience    String          @default("")
+  by          String
+  createdAt   DateTime        @default(now())
+  sendAt      DateTime
+  status      BroadcastStatus @default(SCHEDULED)
+  sentAt      DateTime?
+  cancelledAt DateTime?
+  cancelledBy String?
+  cancelWhy   String?
+  recipients  BroadcastRecipient[]
+
+  @@index([status, sendAt])
+  @@index([createdAt])
+}
+
+/** נמען אחד. ייחודי להודעה + אדם: אף פעם לא נשלח פעמיים */
+model BroadcastRecipient {
+  id           String                 @id @default(cuid())
+  broadcastId  String
+  broadcast    Broadcast              @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  discordId    String
+  name         String
+  /** staff | mgmt */
+  kind         String
+  status       BroadcastMessageStatus @default(PENDING)
+  error        String?
+  attempts     Int                    @default(0)
+  sendingUntil DateTime?
+  sentAt       DateTime?
+
+  @@unique([broadcastId, discordId])
+  @@index([status])
+}

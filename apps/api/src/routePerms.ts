@@ -67,6 +67,9 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["PUT", /^\/api\/admin\/candidates\/templates\/[a-z]+(\/image)?$/, "message"],
   ["DELETE", /^\/api\/admin\/candidates\/templates\/[a-z]+\/image$/, "message"],
   ["POST", /^\/api\/admin\/candidates\/(check|send)$/, "message"],
+  // עמוד ההודעות: הודעה מהבוט לצוות ולהנהלה, מיידית או מתוזמנת. שליחה להנהלה נבדקת בנתיב עצמו ("message.mgmt")
+  ["GET", /^\/api\/admin\/broadcasts(\/[a-z0-9]+)?$/, "message"],
+  ["POST", /^\/api\/admin\/broadcasts(\/preview|\/[a-z0-9]+\/(cancel|send-now))?$/, "message"],
   ["GET", /^\/api\/admin\/log$/, "log"],
   ["GET", /^\/api\/admin\/reports(\/[a-z0-9]+)?$/, "reports"],
   ["GET", /^\/api\/admin\/stats$/, "reports"],

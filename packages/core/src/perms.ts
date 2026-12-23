@@ -5,7 +5,7 @@
  */
 export const PERM_KEYS = [
   "view", "staff.add", "staff.rank", "staff.edit", "staff.remove", "warnings", "absences", "rankhold", "rankhold.lock",
-  "blacklist", "blacklist.lock", "activity", "message", "log", "reports", "export", "maintenance", "settings", "system", "content",
+  "blacklist", "blacklist.lock", "activity", "message", "message.mgmt", "log", "reports", "export", "maintenance", "settings", "system", "content",
   "talks", "ai",
 ] as const;
 export type PermKey = (typeof PERM_KEYS)[number];
@@ -25,7 +25,8 @@ export const PERM_LABELS: Record<PermKey, string> = {
   blacklist: "רשימה שחורה: חסימה והורדה",
   "blacklist.lock": "רשימה שחורה: נעילה ופתיחה",
   activity: "קליטת טבלאות פעילות",
-  message: "הודעה ישירה לחבר צוות",
+  message: "הודעה ישירה לחבר צוות, ועמוד ההודעות",
+  "message.mgmt": "עמוד ההודעות: שליחה גם לחברי ההנהלה",
   log: "יומן פעולות",
   reports: "ארכיון דוחות וגרפים",
   export: "ייצוא לאקסל",
@@ -43,8 +44,9 @@ export const OWNER_ONLY_BY_DEFAULT: readonly PermKey[] = ["maintenance", "settin
 /**
  * מפתח שלא הוגדר יורש את הרולים של מפתח אחר (כפי שהוגדר, או ברירת המחדל שלו).
  * נעילה: בהתחלה מי שמורשה לחסום / לעכב. "צריכים שיחה": בהתחלה כל מי שרואה את אזור ההנהלה.
+ * הודעה להנהלה: בהתחלה מי שמורשה לשלוח הודעות.
  */
-export const PERM_INHERIT: Partial<Record<PermKey, PermKey>> = { "blacklist.lock": "blacklist", "rankhold.lock": "rankhold", talks: "view" };
+export const PERM_INHERIT: Partial<Record<PermKey, PermKey>> = { "blacklist.lock": "blacklist", "rankhold.lock": "rankhold", talks: "view", "message.mgmt": "message" };
 
 /** הרולים שבפועל מורשים למפתח (כולל ברירות מחדל וירושה). */
 export function rolesFor(key: PermKey, matrix: PermMatrix, managerRoleId: string | null): string[] {
