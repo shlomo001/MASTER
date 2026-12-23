@@ -21,6 +21,13 @@ const ownerOnly = (c: Ctx) => {
 
 const id = z.string().min(1).max(64);
 
+/** הבעלים שאינם חברי הנהלה פעילים: אפשר להוסיף אותם ידנית לשבוע (לא לערבוב) */
+async function dutyOwners(deps: Deps, people: { discordId: string }[]) {
+  const ids = deps.config.ownerIds.filter((x) => !people.some((p) => p.discordId === x));
+  const names = await displayNames(deps, ids);
+  return ids.map((x) => ({ discordId: x, name: names.get(x) ?? "הבעלים" }));
+}
+
 /**
  * תורנות הנהלה שבועית (/api/duty/*). כל ההנהלה רואה את הטבלה וההיסטוריה. רק הבעלים עורכים.
  * הטבלה נוצרת גם כאן (ולא רק בבוט), כדי שתופיע מיד אחרי ההעלאה.
@@ -49,7 +56,7 @@ export function registerDuty(app: Hono<Env>, deps: Deps, auth: MiddlewareHandler
     ownerOnly(c);
     const p = await dutyPool();
     return c.json({
-      roles: p.roles, people: p.people, defaultCeiling: p.defaultCeiling, rolesSet: p.rolesSet,
+      roles: p.roles, people: p.people, owners: await dutyOwners(deps, p.people), defaultCeiling: p.defaultCeiling, rolesSet: p.rolesSet,
       reminderText: p.reminderText || DUTY_DEFAULT_TEXT, defaultText: DUTY_DEFAULT_TEXT, tokens: DUTY_TOKENS, textMax: DUTY_TEXT_MAX,
     });
   });
@@ -69,7 +76,8 @@ export function registerDuty(app: Hono<Env>, deps: Deps, auth: MiddlewareHandler
   app.post("/duty/weeks/:id/slots", async (c) => {
     ownerOnly(c);
     const b = await body(c, z.union([z.object({ discordId }).strict(), z.object({ name: z.string().trim().min(1, "צריך שם").max(DUTY_NAME_MAX) }).strict()]));
-    const s = await addDutySlot(c.get("actor"), c.req.param("id"), b);
+    const owners = "discordId" in b && deps.config.ownerIds.includes(b.discordId) ? await dutyOwners(deps, []) : [];
+    const s = await addDutySlot(c.get("actor"), c.req.param("id"), b, new Date(), owners);
     return c.json({ id: s.id }, 201);
   });
 
