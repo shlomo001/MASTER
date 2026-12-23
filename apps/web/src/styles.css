@@ -1005,3 +1005,25 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 .talk-answer { display: block; width: calc(100% - 16px); margin: 6px 0 10px; margin-inline-start: 16px; background: #0e121a; min-height: 48px; resize: vertical; }
 .talk-notes { margin-top: 10px; }
 .talk-notes textarea { width: 100%; background: #0e121a; }
+
+/* ---------- תורנות הנהלה ---------- */
+.duty-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.duty-week { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 6px; }
+.duty-week.duty-current { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.duty-week.duty-past { opacity: 0.85; }
+.duty-week.duty-mine .duty-week-head .title::after { content: " · שלך"; color: var(--gold); font-weight: 700; }
+.duty-week-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.duty-week-head .title { font-weight: 800; }
+.duty-week-head .meta { color: var(--muted); font-size: 14px; }
+.duty-tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.duty-slot { flex-wrap: wrap; gap: 6px; padding: 8px 2px; }
+.duty-slot .grow { min-width: 70px; }
+.duty-actions { flex-wrap: wrap; gap: 4px; flex: 0 1 auto; justify-content: flex-end; }
+.duty-actions .btn.small { padding: 3px 8px; font-size: 13px; }
+.duty-actions select { font-size: 13px; padding: 3px 6px; width: 8.5em; margin: 0; }
+.duty-short { margin: 0; font-size: 13px; color: var(--warning); }
+.duty-add { align-self: flex-start; }
+.duty-addform, .duty-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.duty-addform select, .duty-addform input, .duty-note input { flex: 1 1 140px; min-width: 0; }
+.duty-roles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.duty-people select { width: 10em; margin: 0; flex: none; }
