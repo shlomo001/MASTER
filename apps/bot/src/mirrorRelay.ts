@@ -1,6 +1,6 @@
 import type { Client } from "discord.js";
 import { prisma, type AuditLog } from "@ng/db";
-import { backoffMs, getSettings, MIRROR_ACTIONS, renderMirror, routeMirror, type MirrorMessage } from "@ng/core";
+import { backoffMs, getSettings, MIRROR_ACTIONS, renderMirror, routeMirror, splitDiscord, type MirrorMessage } from "@ng/core";
 import { env } from "./env.js";
 import { reportError } from "./errors.js";
 import { identityOf, rollCallChannel, webhookOf } from "./webhook.js";
@@ -54,9 +54,10 @@ export async function mirrorOnce(client: Client, now = new Date()) {
 async function send(client: Client, channelId: string, guildId: string, row: AuditLog, message: MirrorMessage) {
   const ch = await rollCallChannel(client, channelId, guildId, "שרת השני");
   const hook = await webhookOf(client, ch);
-  await hook.send({
-    content: message.content,
-    ...await identityOf(client, row.actor),
-    allowedMentions: { users: message.users, roles: message.roles },
-  });
+  const identity = await identityOf(client, row.actor);
+  // התפקדות ארוכה (שיחה אישית): כמה הודעות ברצף. התיוגים פועלים רק בהודעה הראשונה
+  const parts = splitDiscord(message.content);
+  for (const [i, content] of parts.entries()) {
+    await hook.send({ content, ...identity, allowedMentions: i === 0 ? { users: message.users, roles: message.roles } : { parse: [] } });
+  }
 }
