@@ -1,7 +1,7 @@
 import { useState, type DragEvent as ReactDragEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
-import { Card, ConfirmDialog, Empty, errText, PageHead, rankColor, Tabs, Tag, useAction } from "../ui";
+import { Card, ConfirmDialog, Empty, errText, PageHead, Tabs, Tag, useAction } from "../ui";
 
 /**
  * תורנות הנהלה: כל שבוע 3 אחראים על מענה בחדרים האישיים ואיוונט אחד לצוות.
@@ -70,7 +70,7 @@ function TableTab({ d }: { d: Board }) {
       {d.next && <CycleCard d={d} cycle={d.next} title={`הסבב הבא (#${d.next.number})`} openWeeks={openWeeks} next />}
       <p className="hint mt">
         תזכורת בהודעה פרטית יוצאת לאחראים של השבוע בכל ראשון ב-{d.limits.remindHour}:00. הסבב הבא מוכן לבד בתחילת השבוע האחרון של הסבב, כדי שיהיה זמן להשלים ולתקן.
-        {d.canEdit && " כדי להעביר מישהו, גוררים אותו לקוביה של שבוע אחר (גם לסבב הבא). בטלפון: בכפתור ⋯ ליד השם."}
+        {d.canEdit && " כדי להעביר מישהו, גוררים אותו לקוביה של שבוע אחר (גם לסבב הבא). או דרך ⋯ ליד השם."}
       </p>
     </>
   );
@@ -86,7 +86,7 @@ function CycleCard({ d, cycle, title, openWeeks, next }: { d: Board; cycle: Cycl
     <Card className="mt" tone={next ? "info" : "neutral"} title={title}
       desc={`${first} עד ${last}${next ? " · מתחיל בראשון הקרוב לסיום הסבב הנוכחי" : ""}`}
       actions={canShuffle && <button type="button" className="btn small" onClick={() => setConfirm(true)}>ערבוב מחדש</button>}>
-      <div className="duty-grid">
+      <div className="duty-board">
         {cycle.weeks.map((w) => <WeekCard key={w.id} d={d} w={w} openWeeks={openWeeks} />)}
       </div>
       <ConfirmDialog open={confirm} title="לערבב מחדש?" confirm="ערבוב מחדש" onClose={() => setConfirm(false)}
@@ -124,45 +124,35 @@ function WeekCard({ d, w, openWeeks }: { d: Board; w: Week; openWeeks: (Week & {
       void act(() => post(`/duty/slots/${slotId}/move`, { weekId: w.id }), `${name} הועבר לשבוע ${w.index + 1}`);
     },
   };
-  const sunday = sundayOf(w.startsAt);
   const empty = w.state === "past" ? 0 : Math.max(0, d.limits.groupSize - w.slots.length);
   return (
     <section className={`duty-week duty-${w.state}${mine ? " duty-mine" : ""}${over ? (full ? " duty-over-full" : " duty-over") : ""}`} aria-label={`שבוע ${w.index + 1}`} {...drop}>
       <header className="duty-week-head">
-        <div className="duty-date" aria-label={`מתחיל ביום ראשון ${sunday}`}>
-          <span className="duty-date-label">ראשון</span>
-          <span className="duty-date-day num">{sunday}</span>
-        </div>
-        <div className="duty-week-info">
+        <div>
           <div className="duty-week-title">שבוע {w.index + 1}{mine && <span className="duty-mine-tag"> · שלך</span>}</div>
-          <div className="duty-week-range">עד שבת {w.dates.split(" עד ")[1]}</div>
+          <div className="duty-week-dates"><span className="duty-sun">ראשון {sundayOf(w.startsAt)}</span> עד שבת {w.dates.split(" עד ")[1]}</div>
+        </div>
+        <div className="duty-week-state">
           <Tag tone={s.tone}>{s.label}</Tag>
+          {w.remindedAt && <div className="hint">תזכורת נשלחה</div>}
         </div>
       </header>
-      <ul className="duty-list">
+      <div className="duty-list">
         {w.slots.map((slot) => <SlotRow key={slot.id} d={d} w={w} slot={slot} openWeeks={openWeeks} />)}
-        {Array.from({ length: empty }, (_, i) => (
-          <li key={`empty-${i}`} className="duty-empty">מקום פנוי</li>
-        ))}
-      </ul>
-      <footer className="duty-week-foot">
-        {w.remindedAt ? <span className="duty-reminded">✓ תזכורת נשלחה</span> : <span className="hint">{w.state === "past" ? "" : `תזכורת בראשון ${sunday} ב-${d.limits.remindHour}:00`}</span>}
-        {d.canEdit && w.state !== "past" && w.slots.length < d.limits.maxGroup && <AddSlot weekId={w.id} taken={w.slots} max={d.limits.name} />}
-      </footer>
+        {Array.from({ length: empty }, (_, i) => <div key={`empty-${i}`} className="duty-empty">מקום פנוי</div>)}
+      </div>
+      {d.canEdit && w.state !== "past" && w.slots.length < d.limits.maxGroup && <AddSlot weekId={w.id} taken={w.slots} max={d.limits.name} />}
     </section>
   );
 }
 
 /** "27.12": יום ראשון שבו השבוע מתחיל, בשעון ישראל */
 const sundayOf = (iso: string) => new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" }).format(new Date(iso)).replace("/", ".");
-/** צבע קבוע לכל אדם, לעיגול עם האות הראשונה */
-const colorOf = (key: string) => rankColor([...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0));
 
 function SlotRow({ d, w, slot, openWeeks }: { d: Board; w: Week; slot: Slot; openWeeks: (Week & { cycle: number })[] }) {
   const act = useAction();
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const st = STATUS[slot.status];
   const started = w.state !== "upcoming";
   const mark = async (status: Status, text = slot.note) => {
     const ok = await act(() => post(`/duty/slots/${slot.id}/mark`, { status, note: text }), status === "PENDING" ? "הסימון בוטל" : `סומן: ${STATUS[status].label}`);
@@ -173,31 +163,25 @@ function SlotRow({ d, w, slot, openWeeks }: { d: Board; w: Week; slot: Slot; ope
   const draggable = d.canEdit && w.state !== "past";
   const me = slot.discordId === d.me;
   return (
-    <li className={`duty-person duty-st-${slot.status.toLowerCase()}${draggable ? " duty-draggable" : ""}${me ? " duty-me" : ""}`} draggable={draggable}
+    <div className={`duty-person${draggable ? " duty-draggable" : ""}${me ? " duty-me" : ""}`} draggable={draggable}
       title={draggable ? "אפשר לגרור לשבוע אחר" : undefined}
       onDragStart={draggable ? (e) => {
         e.dataTransfer.setData(DRAG, JSON.stringify({ slotId: slot.id, weekId: w.id, name: slot.name }));
         e.dataTransfer.effectAllowed = "move";
       } : undefined}>
       <div className="duty-person-main">
-        <span className="duty-avatar" style={{ background: colorOf(slot.discordId ?? slot.name) }} aria-hidden="true">{[...slot.name][0]}</span>
-        <div className="duty-person-text">
-          <div className="duty-person-name">{slot.name}{me && <span className="duty-you"> (את/ה)</span>}</div>
-          <div className="duty-person-sub">
-            {started ? <Tag tone={st.tone}>{st.label}</Tag> : !slot.discordId ? <span title="בלי חשבון דיסקורד: לא מקבל תזכורת">שם חופשי</span> : null}
-            {slot.note && <span className="duty-note-text">{slot.note}</span>}
-          </div>
-        </div>
-        {d.canEdit && (
-          <button type="button" className="duty-more" aria-expanded={menu} aria-label={`פעולות על ${slot.name}`} onClick={() => setMenu(!menu)}>⋯</button>
-        )}
+        <span className="duty-person-name">{slot.name}</span>
+        {!slot.discordId && <span className="hint" title="בלי חשבון דיסקורד: לא מקבל תזכורת">(שם חופשי)</span>}
+        {started && slot.status !== "PENDING" && <span className={`duty-mark duty-mark-${slot.status.toLowerCase()}`}>{STATUS[slot.status].label}</span>}
+        {d.canEdit && <button type="button" className="duty-more" aria-expanded={menu} aria-label={`פעולות על ${slot.name}`} onClick={() => setMenu(!menu)}>⋯</button>}
       </div>
+      {slot.note && <div className="duty-note-text">{slot.note}</div>}
       {d.canEdit && menu && (
         <div className="duty-menu">
           {started && (
             <div className="duty-menu-row">
-              {slot.status !== "DONE" && <button type="button" className="btn small" onClick={() => void mark("DONE")}>✓ בוצע</button>}
-              {slot.status !== "MISSED" && <button type="button" className="btn small" onClick={() => void mark("MISSED")}>✗ לא בוצע</button>}
+              {slot.status !== "DONE" && <button type="button" className="btn small" onClick={() => void mark("DONE")}>בוצע</button>}
+              {slot.status !== "MISSED" && <button type="button" className="btn small" onClick={() => void mark("MISSED")}>לא בוצע</button>}
               {slot.status !== "PENDING" && <button type="button" className="btn small" onClick={() => void mark("PENDING", "")}>ביטול סימון</button>}
               {note === null && <button type="button" className="btn small" onClick={() => setNote(slot.note)}>הערה</button>}
             </div>
@@ -230,7 +214,7 @@ function SlotRow({ d, w, slot, openWeeks }: { d: Board; w: Week; slot: Slot; ope
           {slot.markedBy && <div className="hint">סימן: {d.names[slot.markedBy] ?? "הבעלים"}</div>}
         </div>
       )}
-    </li>
+    </div>
   );
 }
 

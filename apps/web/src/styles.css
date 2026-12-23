@@ -1007,70 +1007,45 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 .talk-notes textarea { width: 100%; background: #0e121a; }
 
 /* ---------- תורנות הנהלה ---------- */
-.duty-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-.duty-week {
-  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px;
-  border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 100%, transparent), color-mix(in srgb, var(--surface-2) 55%, transparent));
-  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+/* ארבעה שבועות ברשת 2 על 2 בתוך מסגרת אחת */
+.duty-board {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--line); gap: 1px;
 }
-.duty-week.duty-current { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset, 0 8px 24px -12px color-mix(in srgb, var(--gold) 60%, transparent); }
-.duty-week.duty-past { opacity: 0.72; }
-.duty-week.duty-over { border-color: var(--gold); border-style: dashed; background: color-mix(in srgb, var(--gold) 10%, var(--surface-2)); transform: translateY(-2px); }
-.duty-week.duty-over-full { border-color: var(--danger); border-style: dashed; }
+.duty-week { background: var(--surface); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; transition: background 0.15s; }
+.duty-week.duty-current { background: color-mix(in srgb, var(--gold) 6%, var(--surface)); box-shadow: inset 0 3px 0 var(--gold); }
+.duty-week.duty-past { color: var(--muted); }
+.duty-week.duty-over { background: color-mix(in srgb, var(--gold) 12%, var(--surface)); outline: 1px dashed var(--gold); outline-offset: -6px; }
+.duty-week.duty-over-full { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.duty-week-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.duty-week-title { font-weight: 800; font-size: 17px; }
+.duty-mine-tag { color: var(--gold); font-size: 14px; }
+.duty-week-dates { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.duty-sun { color: var(--text); font-weight: 700; }
+.duty-week-state { display: grid; justify-items: end; gap: 2px; }
 
-.duty-week-head { display: flex; align-items: center; gap: 12px; }
-.duty-week-info { display: grid; gap: 2px; justify-items: start; min-width: 0; }
-.duty-week-info .tag { font-size: 11px; padding: 1px 8px; margin-top: 2px; }
-.duty-date {
-  display: grid; place-items: center; min-width: 62px; padding: 6px 8px; border-radius: var(--radius);
-  background: color-mix(in srgb, var(--gold) 14%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
-  line-height: 1.1;
-}
-.duty-date-label { font-size: 11px; font-weight: 700; color: var(--muted); }
-.duty-date-day { font-size: 22px; font-weight: 800; color: var(--gold); }
-.duty-week-title { font-weight: 800; font-size: 16px; }
-.duty-mine-tag { color: var(--gold); }
-.duty-week-range { color: var(--muted); font-size: 13px; white-space: nowrap; }
-
-.duty-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.duty-person {
-  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
-  border-inline-start: 3px solid var(--line); padding: 8px 10px;
-}
-.duty-person.duty-st-done { border-inline-start-color: var(--success); }
-.duty-person.duty-st-missed { border-inline-start-color: var(--danger); }
-.duty-person.duty-me { box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 50%, transparent) inset; }
+.duty-list { display: grid; gap: 6px; }
+.duty-person { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); padding: 8px 12px; min-width: 0; }
+.duty-person.duty-me { border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); }
 .duty-draggable { cursor: grab; }
-.duty-draggable:hover { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+.duty-draggable:hover { border-color: var(--muted); }
 .duty-draggable:active { cursor: grabbing; }
-.duty-person-main { display: flex; align-items: center; gap: 10px; }
-.duty-avatar {
-  flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  color: #fff; font-weight: 800; font-size: 15px; text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
-}
-.duty-person-text { flex: 1; min-width: 0; }
-.duty-person-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.duty-you { color: var(--muted); font-weight: 500; font-size: 13px; }
-.duty-person-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); }
-.duty-person-sub:empty { display: none; }
-.duty-note-text { color: var(--muted); }
-.duty-more {
-  flex: none; width: 30px; height: 30px; border-radius: var(--radius); border: 1px solid transparent; background: transparent;
-  color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer;
-}
-.duty-more:hover, .duty-more[aria-expanded="true"] { border-color: var(--line); background: var(--surface-2); color: var(--text); }
-.duty-menu { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); display: grid; gap: 6px; }
+.duty-person-main { display: flex; align-items: center; gap: 8px; }
+.duty-person-name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duty-mark { font-size: 12px; font-weight: 700; }
+.duty-mark-done { color: var(--success); }
+.duty-mark-missed { color: var(--danger); }
+.duty-note-text { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.duty-more { border: 0; background: transparent; color: var(--faint); font-size: 18px; line-height: 1; padding: 0 4px; cursor: pointer; }
+.duty-more:hover, .duty-more[aria-expanded="true"] { color: var(--text); }
+.duty-menu { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .duty-menu-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .duty-menu .btn.small { padding: 3px 9px; font-size: 13px; }
 .duty-menu select { flex: 1 1 120px; width: auto; margin: 0; font-size: 13px; padding: 4px 6px; }
-.duty-empty {
-  border: 1px dashed var(--line); border-radius: var(--radius); padding: 12px 10px; text-align: center;
-  color: var(--faint); font-size: 13px;
-}
-.duty-week-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
-.duty-reminded { font-size: 12px; color: var(--success); font-weight: 700; }
-.duty-addform, .duty-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+.duty-empty { border: 1px dashed var(--line); border-radius: var(--radius); padding: 8px 12px; color: var(--faint); font-size: 13px; }
+.duty-add { align-self: flex-start; }
+.duty-addform, .duty-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .duty-addform select, .duty-addform input, .duty-note input { flex: 1 1 140px; min-width: 0; margin: 0; }
 .duty-roles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .duty-people select { width: 10em; margin: 0; flex: none; }
+@media (max-width: 760px) { .duty-board { grid-template-columns: 1fr; } }
