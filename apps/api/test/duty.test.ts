@@ -18,6 +18,7 @@ const discord = {
   rolesOf: vi.fn(async () => []),
   membersOf: vi.fn(async () => []),
 } as DiscordApi;
+process.env.OWNER_IDS = U.owner; // הליבה קוראת את הבעלים מכאן, כמו בשרת
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] },
   discord,
@@ -69,12 +70,22 @@ describe("duty API", () => {
   it("the owner can be added by hand to a week, though not in management", async () => {
     const cookie = await as(U.owner);
     const board = (await (await get("/duty", cookie)).json()) as Board;
-    const cfg = (await (await get("/duty/config", cookie)).json()) as { owners: { discordId: string; name: string }[] };
-    expect(cfg.owners.map((o) => o.discordId)).toEqual([U.owner]);
+    const cfg = (await (await get("/duty/config", cookie)).json()) as {
+      roles: { id: string; name: string; on: boolean; count: number }[]; people: { discordId: string; roleId: string; inPool: boolean; why: string | null }[];
+    };
+    // הבעלים: דרגה משלהם, מעל כולם, לא מסומנת כברירת מחדל
+    expect(cfg.roles[0]).toMatchObject({ id: "owner", name: "בעלים", on: false, count: 1 });
+    expect(cfg.people.find((p) => p.discordId === U.owner)).toMatchObject({ roleId: "owner", inPool: false, why: "מעל התקרה" });
     const week = board.current!.weeks[0]!;
     expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.owner }, cookie)).status).toBe(201);
     expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.outsider }, cookie)).status).toBe(400);
     const after = (await (await get("/duty", cookie)).json()) as { current: { weeks: { slots: { discordId: string | null }[] }[] } };
     expect(after.current.weeks[0]!.slots.some((s) => s.discordId === U.owner)).toBe(true);
+
+    // סימון הדרגה מכניס את הבעלים לערבוב
+    expect((await post("/duty/config", { roleIds: ["owner", R.admin, R.mod], includeIds: [], excludeIds: [], reminderText: "" }, cookie)).status).toBe(200);
+    const cfg2 = (await (await get("/duty/config", cookie)).json()) as typeof cfg;
+    expect(cfg2.roles.find((r) => r.id === "owner")!.on).toBe(true);
+    expect(cfg2.people.find((p) => p.discordId === U.owner)!.inPool).toBe(true);
   });
 });
