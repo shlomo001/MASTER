@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type DragEvent as ReactDragEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, post } from "../lib/api";
 import { Card, ConfirmDialog, Empty, errText, PageHead, Tabs, Tag, useAction } from "../ui";
@@ -70,6 +70,7 @@ function TableTab({ d }: { d: Board }) {
       {d.next && <CycleCard d={d} cycle={d.next} title={`הסבב הבא (#${d.next.number})`} openWeeks={openWeeks} next />}
       <p className="hint mt">
         תזכורת בהודעה פרטית יוצאת לאחראים של השבוע בכל ראשון ב-{d.limits.remindHour}:00. הסבב הבא מוכן לבד בתחילת השבוע האחרון של הסבב, כדי שיהיה זמן להשלים ולתקן.
+        {d.canEdit && " כדי להעביר מישהו, גוררים אותו לקוביה של שבוע אחר (גם לסבב הבא). או דרך ⋯ ליד השם."}
       </p>
     </>
   );
@@ -85,7 +86,7 @@ function CycleCard({ d, cycle, title, openWeeks, next }: { d: Board; cycle: Cycl
     <Card className="mt" tone={next ? "info" : "neutral"} title={title}
       desc={`${first} עד ${last}${next ? " · מתחיל בראשון הקרוב לסיום הסבב הנוכחי" : ""}`}
       actions={canShuffle && <button type="button" className="btn small" onClick={() => setConfirm(true)}>ערבוב מחדש</button>}>
-      <div className="duty-grid">
+      <div className="duty-board">
         {cycle.weeks.map((w) => <WeekCard key={w.id} d={d} w={w} openWeeks={openWeeks} />)}
       </div>
       <ConfirmDialog open={confirm} title="לערבב מחדש?" confirm="ערבוב מחדש" onClose={() => setConfirm(false)}
@@ -95,86 +96,125 @@ function CycleCard({ d, cycle, title, openWeeks, next }: { d: Board; cycle: Cycl
   );
 }
 
+/** גרירה: מזהה האחראי שנגרר והשבוע שממנו, בסוג משלנו כדי שגרירה של משהו אחר לא תיחשב */
+const DRAG = "application/x-ng-duty";
+
 function WeekCard({ d, w, openWeeks }: { d: Board; w: Week; openWeeks: (Week & { cycle: number })[] }) {
   const s = STATE[w.state];
+  const act = useAction();
+  const [over, setOver] = useState(false);
   const mine = w.slots.some((x) => x.discordId === d.me);
-  const short = w.slots.length < d.limits.groupSize;
+  const droppable = d.canEdit && w.state !== "past";
+  const full = w.slots.length >= d.limits.maxGroup;
+  const drop = {
+    onDragOver: (e: ReactDragEvent) => {
+      if (!droppable || !e.dataTransfer.types.includes(DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = full ? "none" : "move";
+      setOver(true);
+    },
+    onDragLeave: (e: ReactDragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); },
+    onDrop: (e: ReactDragEvent) => {
+      setOver(false);
+      const raw = e.dataTransfer.getData(DRAG);
+      if (!droppable || !raw) return;
+      e.preventDefault();
+      const { slotId, weekId, name } = JSON.parse(raw) as { slotId: string; weekId: string; name: string };
+      if (weekId === w.id) return;
+      void act(() => post(`/duty/slots/${slotId}/move`, { weekId: w.id }), `${name} הועבר לשבוע ${w.index + 1}`);
+    },
+  };
+  const empty = w.state === "past" ? 0 : Math.max(0, d.limits.groupSize - w.slots.length);
   return (
-    <section className={`duty-week duty-${w.state}${mine ? " duty-mine" : ""}`} aria-label={`שבוע ${w.index + 1}`}>
+    <section className={`duty-week duty-${w.state}${mine ? " duty-mine" : ""}${over ? (full ? " duty-over-full" : " duty-over") : ""}`} aria-label={`שבוע ${w.index + 1}`} {...drop}>
       <header className="duty-week-head">
         <div>
-          <div className="title">שבוע {w.index + 1}</div>
-          <div className="meta">{w.dates}</div>
+          <div className="duty-week-title">שבוע {w.index + 1}{mine && <span className="duty-mine-tag"> · שלך</span>}</div>
+          <div className="duty-week-dates"><span className="duty-sun">ראשון {sundayOf(w.startsAt)}</span> עד שבת {w.dates.split(" עד ")[1]}</div>
         </div>
-        <div className="duty-tags">
+        <div className="duty-week-state">
           <Tag tone={s.tone}>{s.label}</Tag>
-          {w.remindedAt && <Tag tone="success">תזכורת נשלחה</Tag>}
+          {w.remindedAt && <div className="hint">תזכורת נשלחה</div>}
         </div>
       </header>
-      <ul className="rows">
+      <div className="duty-list">
         {w.slots.map((slot) => <SlotRow key={slot.id} d={d} w={w} slot={slot} openWeeks={openWeeks} />)}
-      </ul>
-      {short && w.state !== "past" && <p className="duty-short">חסר{w.slots.length === d.limits.groupSize - 1 ? " אחד" : ""}: {d.canEdit ? "אפשר להשלים ידנית" : "יושלם ידנית"}</p>}
+        {Array.from({ length: empty }, (_, i) => <div key={`empty-${i}`} className="duty-empty">מקום פנוי</div>)}
+      </div>
       {d.canEdit && w.state !== "past" && w.slots.length < d.limits.maxGroup && <AddSlot weekId={w.id} taken={w.slots} max={d.limits.name} />}
     </section>
   );
 }
 
+/** "27.12": יום ראשון שבו השבוע מתחיל, בשעון ישראל */
+const sundayOf = (iso: string) => new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" }).format(new Date(iso)).replace("/", ".");
+
 function SlotRow({ d, w, slot, openWeeks }: { d: Board; w: Week; slot: Slot; openWeeks: (Week & { cycle: number })[] }) {
   const act = useAction();
+  const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const st = STATUS[slot.status];
   const started = w.state !== "upcoming";
-  const mark = (status: Status, text = slot.note) => act(() => post(`/duty/slots/${slot.id}/mark`, { status, note: text }), status === "PENDING" ? "הסימון בוטל" : `סומן: ${STATUS[status].label}`);
+  const mark = async (status: Status, text = slot.note) => {
+    const ok = await act(() => post(`/duty/slots/${slot.id}/mark`, { status, note: text }), status === "PENDING" ? "הסימון בוטל" : `סומן: ${STATUS[status].label}`);
+    if (ok) setMenu(false);
+    return ok;
+  };
   const targets = openWeeks.filter((x) => x.id !== w.id);
+  const draggable = d.canEdit && w.state !== "past";
+  const me = slot.discordId === d.me;
   return (
-    <li className="row duty-slot">
-      <div className="grow">
-        <div className="title">
-          {slot.name}{slot.discordId === d.me && <span className="hint"> (את/ה)</span>}
-          {!slot.discordId && <span className="hint" title="נוסף כשם חופשי, בלי חשבון דיסקורד: לא מקבל תזכורת"> · שם חופשי</span>}
-        </div>
-        {started && (
-          <div className="meta">
-            <Tag tone={st.tone}>{st.label}</Tag>
-            {slot.note && <span> · {slot.note}</span>}
-            {slot.markedBy && <span className="hint"> · סימן: {d.names[slot.markedBy] ?? "הבעלים"}</span>}
-          </div>
-        )}
-        {note !== null && (
-          <form className="duty-note" onSubmit={async (e) => { e.preventDefault(); if (await mark(slot.status === "PENDING" ? "DONE" : slot.status, note)) setNote(null); }}>
-            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={d.limits.note} placeholder="למשל: איזה איוונט נעשה" aria-label="הערה" autoFocus />
-            <button className="btn small primary">שמירה</button>
-            <button type="button" className="btn small" onClick={() => setNote(null)}>ביטול</button>
-          </form>
-        )}
+    <div className={`duty-person${draggable ? " duty-draggable" : ""}${me ? " duty-me" : ""}`} draggable={draggable}
+      title={draggable ? "אפשר לגרור לשבוע אחר" : undefined}
+      onDragStart={draggable ? (e) => {
+        e.dataTransfer.setData(DRAG, JSON.stringify({ slotId: slot.id, weekId: w.id, name: slot.name }));
+        e.dataTransfer.effectAllowed = "move";
+      } : undefined}>
+      <div className="duty-person-main">
+        <span className="duty-person-name">{slot.name}</span>
+        {!slot.discordId && <span className="hint" title="בלי חשבון דיסקורד: לא מקבל תזכורת">(שם חופשי)</span>}
+        {started && slot.status !== "PENDING" && <span className={`duty-mark duty-mark-${slot.status.toLowerCase()}`}>{STATUS[slot.status].label}</span>}
+        {d.canEdit && <button type="button" className="duty-more" aria-expanded={menu} aria-label={`פעולות על ${slot.name}`} onClick={() => setMenu(!menu)}>⋯</button>}
       </div>
-      {d.canEdit && (
-        <div className="btns duty-actions">
-          {started && slot.status !== "DONE" && <button type="button" className="btn small" onClick={() => void mark("DONE")} aria-label={`${slot.name}: בוצע`}>✓ בוצע</button>}
-          {started && slot.status !== "MISSED" && <button type="button" className="btn small" onClick={() => void mark("MISSED")} aria-label={`${slot.name}: לא בוצע`}>✗ לא בוצע</button>}
-          {started && slot.status !== "PENDING" && <button type="button" className="btn small" onClick={() => void mark("PENDING", "")}>ביטול סימון</button>}
-          {started && note === null && <button type="button" className="btn small" onClick={() => setNote(slot.note)}>הערה</button>}
-          {w.state !== "past" && targets.length > 0 && (
-            <select aria-label={`העברה של ${slot.name} לשבוע אחר`} value="" onChange={(e) => {
-              const to = e.target.value;
-              if (to) void act(() => post(`/duty/slots/${slot.id}/move`, { weekId: to }), `${slot.name} הועבר`);
-            }}>
-              <option value="">העברה לשבוע…</option>
-              {targets.map((t) => (
-                <option key={t.id} value={t.id} disabled={t.slots.length >= d.limits.maxGroup}>
-                  סבב #{t.cycle} · שבוע {t.index + 1} ({t.dates}){t.slots.length >= d.limits.maxGroup ? " · מלא" : ""}
-                </option>
-              ))}
-            </select>
+      {slot.note && <div className="duty-note-text">{slot.note}</div>}
+      {d.canEdit && menu && (
+        <div className="duty-menu">
+          {started && (
+            <div className="duty-menu-row">
+              {slot.status !== "DONE" && <button type="button" className="btn small" onClick={() => void mark("DONE")}>בוצע</button>}
+              {slot.status !== "MISSED" && <button type="button" className="btn small" onClick={() => void mark("MISSED")}>לא בוצע</button>}
+              {slot.status !== "PENDING" && <button type="button" className="btn small" onClick={() => void mark("PENDING", "")}>ביטול סימון</button>}
+              {note === null && <button type="button" className="btn small" onClick={() => setNote(slot.note)}>הערה</button>}
+            </div>
+          )}
+          {note !== null && (
+            <form className="duty-note" onSubmit={async (e) => { e.preventDefault(); if (await mark(slot.status === "PENDING" ? "DONE" : slot.status, note)) setNote(null); }}>
+              <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={d.limits.note} placeholder="למשל: איזה איוונט נעשה" aria-label="הערה" autoFocus />
+              <button className="btn small primary">שמירה</button>
+              <button type="button" className="btn small" onClick={() => setNote(null)}>ביטול</button>
+            </form>
           )}
           {w.state !== "past" && (
-            <button type="button" className="btn small danger" aria-label={`הסרה של ${slot.name}`} title="הסרה מהשבוע"
-              onClick={() => void act(() => post(`/duty/slots/${slot.id}/remove`), `${slot.name} הוסר מהשבוע`)}>✕</button>
+            <div className="duty-menu-row">
+              {targets.length > 0 && (
+                <select aria-label={`העברה של ${slot.name} לשבוע אחר`} value="" onChange={(e) => {
+                  const to = e.target.value;
+                  if (to) void act(() => post(`/duty/slots/${slot.id}/move`, { weekId: to }), `${slot.name} הועבר`);
+                }}>
+                  <option value="">העברה לשבוע…</option>
+                  {targets.map((t) => (
+                    <option key={t.id} value={t.id} disabled={t.slots.length >= d.limits.maxGroup}>
+                      {t.cycle !== openWeeks[0]?.cycle ? "הסבב הבא · " : ""}שבוע {t.index + 1} ({sundayOf(t.startsAt)}){t.slots.length >= d.limits.maxGroup ? " · מלא" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" className="btn small danger" onClick={() => void act(() => post(`/duty/slots/${slot.id}/remove`), `${slot.name} הוסר מהשבוע`)}>הסרה</button>
+            </div>
           )}
+          {slot.markedBy && <div className="hint">סימן: {d.names[slot.markedBy] ?? "הבעלים"}</div>}
         </div>
       )}
-    </li>
+    </div>
   );
 }
 
