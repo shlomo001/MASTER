@@ -13,7 +13,7 @@ import { expelMember } from "./removal.js";
 import { reconcileRank } from "./reconcile.js";
 import { syncMgmt } from "./mgmt.js";
 import { refreshTalkBoard } from "./talkBoard.js";
-import { dmStrict, sendCandidateMessage } from "./dm.js";
+import { dmStrict, sendBroadcastMessage, sendCandidateMessage } from "./dm.js";
 import { toPayload } from "./brand.js";
 
 /** תור הפעולות שהאתר רושם (packages/core/src/queue.ts), והבוט מבצע בדיסקורד. */
@@ -101,6 +101,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     },
     candidate_dm: async (p) => {
       await sendCandidateMessage(client, str(p, "messageId"));
+    },
+    broadcast_dm: async (p) => {
+      await sendBroadcastMessage(client, str(p, "recipientId"));
     },
     talk_board: async (p) => {
       await refreshTalkBoard(client, gw, { repost: p.repost === true });

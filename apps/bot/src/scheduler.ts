@@ -4,7 +4,7 @@ import { pollActivitySource } from "./activitySource.js";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, runClosedWeek, sendDueTalkReminders, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, runClosedWeek, sendDueTalkReminders, dispatchDueBroadcasts, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -39,6 +39,25 @@ export function startScheduler(gw: DiscordGateway, client: Client) {
   cron.schedule("2-59/10 * * * *", () => run("talk-needs", () => runClosedWeek()), TZ);
   // כל 5 דקות: תזכורות "צריכים שיחה" שהגיע זמנן (הודעה פרטית דרך התור)
   cron.schedule("1-59/5 * * * *", () => run("talk-reminders", () => sendDueTalkReminders()), TZ);
+  // כל דקה: הודעות מעמוד ההודעות שהגיע הזמן שלהן (נכנסות לתור, והבוט שולח אחד אחד)
+  cron.schedule("* * * * *", () => run("broadcasts", () => sendDueBroadcasts(gw)), TZ);
+}
+
+/**
+ * הודעות מתוזמנות שהגיע זמנן. בטוח גם אחרי הפעלה מחדש: מה שלא נשלח בזמן נשלח בדקה הראשונה שהבוט חוזר,
+ * ואם האיחור גדול מדי ההודעה מבוטלת ויש התראה, כדי שמי שתזמן יידע.
+ */
+export async function sendDueBroadcasts(gw: DiscordGateway, now = new Date()) {
+  const { sent, expired } = await dispatchDueBroadcasts(now);
+  for (const b of expired) {
+    await gw.alert({
+      tone: "warning",
+      title: `⏰ הודעה מתוזמנת #${b.number} לא נשלחה`,
+      description: `ההודעה "${b.title}" שתוזמנה ל-<t:${Math.floor(+b.sendAt / 1000)}:F> בוטלה, כי הבוט לא היה זמין בזמן שנקבע. אפשר לשלוח אותה מחדש מעמוד ההודעות.`,
+      fields: [{ name: "תוזמנה על ידי", value: `<@${b.by}>` }],
+    });
+  }
+  return sent.length;
 }
 
 /**
