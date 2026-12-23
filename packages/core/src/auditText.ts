@@ -211,6 +211,12 @@ export function describeAudit(
       if (p.at) fields.push({ name: "מתי", value: date(p.at)!, inline: true });
       break;
     case "talkneed.board": title = `🗣️ הודעת "צריכים שיחה" פורסמה מחדש`; break;
+    case "talks.round.add": title = `💬 נפתח סבב שיחות אישיות ${num}`; fields.push({ name: "סבב", value: String(p.title ?? "-"), inline: true }); break;
+    case "talks.round.edit": title = `✏️ סבב שיחות אישיות ${num} עודכן`; fields.push({ name: "סבב", value: String(p.title ?? "-"), inline: true }); break;
+    case "talks.round.close": title = `🔒 סבב שיחות אישיות ${num} נסגר`; fields.push({ name: "סבב", value: String(p.title ?? "-"), inline: true }); break;
+    case "talks.manager.grant": title = "🔐 ניתנה הרשאת ניהול סבבי שיחות"; break;
+    case "talks.manager.revoke": title = "🔐 הוסרה הרשאת ניהול סבבי שיחות"; break;
+    case "talks.followup.done": title = `✅ נושא מעקב משיחה ${num} טופל`; break;
     default: {
       title = `⚙️ ${row.action.startsWith("cmd.") ? "/" + row.action.slice(4).replace(/\./g, " ") : row.action}`;
       const details = Object.entries(p).filter(([, v]) => v !== undefined && v !== null && v !== "");

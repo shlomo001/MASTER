@@ -31,6 +31,7 @@ export * from "./auditText.js";
 export * from "./candidates.js";
 export * from "./mirror.js";
 export * from "./talks.js";
+export * from "./talkRounds.js";
 export * from "./talkNeeds.js";
 export * from "./lookup.js";
 export * from "./sits.js";

@@ -56,6 +56,24 @@ export function talkText(f: TalkForm): string {
   ].join("\n");
 }
 
+export interface TalkSummaryForm { raised: string; mgmtNotes: string; summary: string }
+
+/** הסיכום שנכתב בחדר האישי של חבר הצוות אחרי שיחה אישית, בפורמט של ההנהלה */
+export function talkSummaryText(name: string, f: TalkSummaryForm): string {
+  return [
+    `### סיכום שיחה אישית ומשמעת | ${name.trim() || MISSING}`,
+    "",
+    "**דברים שעלו בשיחה:**",
+    val(f.raised),
+    "",
+    "**הערות הנהלה:**",
+    f.mgmtNotes.trim() || "אין",
+    "",
+    "**סיכום:**",
+    val(f.summary),
+  ].join("\n");
+}
+
 export interface TrainingForm { trainerId: string; trainees: string; subject: string; notes: string }
 
 /** me: מי שממלא, כשלא צוין מי העביר */
