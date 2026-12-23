@@ -19,6 +19,7 @@ import { registerSits, sitProfile } from "./sits.js";
 import { registerLists } from "./lists.js";
 import { registerTalkNeeds } from "./talkNeeds.js";
 import { registerCandidates } from "./candidates.js";
+import { registerBroadcasts } from "./broadcasts.js";
 import { registerContent } from "./content.js";
 import { registerAi, type AiDeps } from "./ai/route.js";
 import type { Config } from "./config.js";
@@ -312,6 +313,7 @@ export function createApp(deps: Deps) {
   registerLists(app);
   registerTalkNeeds(app, deps);
   registerCandidates(app, deps);
+  registerBroadcasts(app);
   registerAi(app, deps);
   registerContent(app);
   registerMgmt(app, deps, gw, auth);

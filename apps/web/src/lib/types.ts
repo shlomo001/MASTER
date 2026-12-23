@@ -21,7 +21,7 @@ export interface Me {
 
 export type Perm =
   | "view" | "staff.add" | "staff.rank" | "staff.edit" | "staff.remove" | "warnings" | "absences" | "rankhold" | "rankhold.lock"
-  | "blacklist" | "blacklist.lock" | "activity" | "message" | "log" | "reports" | "export" | "maintenance" | "settings" | "system" | "content"
+  | "blacklist" | "blacklist.lock" | "activity" | "message" | "message.mgmt" | "log" | "reports" | "export" | "maintenance" | "settings" | "system" | "content"
   | "talks" | "ai";
 
 export interface Warning {

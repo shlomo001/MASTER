@@ -81,6 +81,36 @@ export function describeAudit(
       if (failed.length) fields.push({ name: `לא נשלח ל-${failed.length}`, value: namesList(failed) });
       break;
     }
+    case "staff.message.broadcast":
+    case "staff.message.schedule": {
+      // חברי ההנהלה רק כמספר: אין שמות של ההנהלה בלוגים בדיסקורד
+      const to = Array.isArray(p.to) ? (p.to as { name?: string }[]).map((x) => x.name ?? "?") : [];
+      const mgmt = Number(p.mgmt ?? 0);
+      const skipped = Array.isArray(p.skipped) ? (p.skipped as string[]) : [];
+      const scheduled = row.action === "staff.message.schedule";
+      title = `${scheduled ? "⏰ תוזמנה הודעה" : "📨 נשלחה הודעה"} #${String(p.number ?? "-")} מעמוד ההודעות`;
+      fields.push({ name: "כותרת", value: String(p.title ?? "-").slice(0, 200), inline: true });
+      if (scheduled && p.sendAt) fields.push({ name: "מתי", value: `<t:${Math.floor(+new Date(String(p.sendAt)) / 1000)}:F>`, inline: true });
+      if (p.audience) fields.push({ name: "למי", value: String(p.audience).slice(0, 300), inline: true });
+      fields.push({ name: "ההודעה", value: String(p.text ?? "-").slice(0, 1000) });
+      if (to.length) fields.push({ name: `צוות (${to.length})`, value: namesList(to) });
+      if (mgmt) fields.push({ name: "הנהלה", value: String(mgmt), inline: true });
+      if (skipped.length) fields.push({ name: `לא יקבלו (${skipped.length})`, value: namesList(skipped) });
+      break;
+    }
+    case "staff.message.dispatch":
+      title = `📨 נשלחה הודעה מתוזמנת #${String(p.number ?? "-")}`;
+      fields.push({ name: "כותרת", value: String(p.title ?? "-").slice(0, 200), inline: true }, { name: "נכנסו לתור", value: String(p.queued ?? 0), inline: true });
+      if (Number(p.skipped)) fields.push({ name: "דולגו (יצאו מהצוות או מההנהלה)", value: String(p.skipped), inline: true });
+      break;
+    case "staff.message.cancel":
+      title = `🚫 בוטלה הודעה מתוזמנת #${String(p.number ?? "-")}`;
+      fields.push({ name: "כותרת", value: String(p.title ?? "-").slice(0, 200), inline: true });
+      if (p.why) fields.push({ name: "למה", value: String(p.why) });
+      break;
+    case "staff.message.sendnow":
+      title = "📨 הודעה מתוזמנת נשלחה מיד מהאתר";
+      break;
     case "candidates.send": {
       const kindName = p.kind === "training" ? "הדרכה" : "התקבל לצוות";
       const to = Array.isArray(p.to) ? (p.to as string[]).map((id) => `<@${id}>`) : [];
