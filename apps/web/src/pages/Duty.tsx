@@ -66,6 +66,14 @@ function TableTab({ d }: { d: Board }) {
         <Card className="mt" tone="gold" title={mine.state === "current" ? "🗓️ השבוע את/ה בתורנות" : `🗓️ התורנות הבאה שלך: ${mine.dates}`}
           desc={`איתך: ${mine.slots.filter((s) => s.discordId !== d.me).map((s) => s.name).join(", ") || "-"} · מענה בחדרים האישיים ואיוונט אחד לצוות`} />
       )}
+      <div className="duty-rules mt">
+        <strong>מה האחריות של ההנהלה הרשומה בשבוע</strong>
+        <ul>
+          <li>לדאוג לאיוונט צוות אחד, עדיפות לסופ"ש.</li>
+          <li>באותו שבוע, להיות אחראים לתת מענה בחדרים האישיים.</li>
+        </ul>
+        <span>זה לא אומר ששאר חברי ההנהלה לא צריכים לעזור.</span>
+      </div>
       <CycleCard d={d} cycle={d.current} title={`סבב #${d.current.number}`} openWeeks={openWeeks} />
       {d.next && <CycleCard d={d} cycle={d.next} title={`הסבב הבא (#${d.next.number})`} openWeeks={openWeeks} next />}
       <p className="hint mt">
