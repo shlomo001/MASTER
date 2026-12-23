@@ -1,0 +1,232 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@ng/db";
+import { addLeave, addStaff, createSession, renderMirror, routeAudit, seedRanks, seedTalkGuide, syncMgmtMembers, TALK_GUIDE_KEY, updateSettings, type Actor } from "@ng/core";
+import { createApp } from "../src/app.js";
+import type { DiscordApi } from "../src/discord.js";
+
+const ORIGIN = "https://ng-staff-manager.netlify.app";
+const R = { manager: "900000000000000001", admin: "900000000000000002" };
+const U = {
+  owner: "100000000000000201", a: "100000000000000202", b: "100000000000000203", manager: "100000000000000204",
+  admin1: "100000000000000301", mod1: "100000000000000302", helper1: "100000000000000303", helper2: "100000000000000304",
+};
+const inGuild: Record<string, string[]> = {
+  [U.owner]: [], [U.a]: [R.admin], [U.b]: [R.admin], [U.manager]: [R.manager],
+  [U.admin1]: [], [U.mod1]: [], [U.helper1]: [], [U.helper2]: [],
+};
+const discord = {
+  login: vi.fn(async () => ({ id: U.owner, name: "x", avatar: null })),
+  member: vi.fn(async (u: string) => (u in inGuild ? { roles: inGuild[u]!, displayName: "name" } : null)),
+  user: vi.fn(async (u: string) => (u === "100000000000000999" ? null : { id: u, name: "user" })),
+  roles: vi.fn(async () => []),
+  channels: vi.fn(async () => []),
+  channelsOf: vi.fn(async () => []),
+} as DiscordApi;
+const app = createApp({
+  config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] },
+  discord,
+});
+process.env.MANAGER_ROLE_ID = R.manager;
+
+const sys: Actor = { id: "system", source: "SYSTEM" };
+const as = async (who: string) => `ng_session=${await createSession({ discordId: who, name: "x", avatar: null })}`;
+const get = (path: string, cookie: string) => app.request(`/api${path}`, { headers: { cookie } });
+const post = (path: string, data: unknown, cookie: string) => app.request(`/api${path}`, {
+  method: "POST", headers: { "content-type": "application/json", "x-ng-csrf": "1", origin: ORIGIN, cookie }, body: JSON.stringify(data),
+});
+
+/** סבב לפי דרגות: אדמינים ומודרייטורים אצל a, הלפרים אצל b */
+const byRanks = {
+  title: "שיחות אישיות לצוות",
+  mode: "RANKS",
+  groups: [
+    { name: "אדמינים ומודרייטורים", rankKeys: ["senior_admin", "admin", "moderator"], interviewerIds: [U.a], room: "Staff Voice 1" },
+    { name: "הלפרים", rankKeys: ["helper"], interviewerIds: [U.b], room: "Staff Voice 3" },
+  ],
+};
+const talkFor = (discordId: string) => ({ discordId, raised: "הכול טוב", mgmtNotes: "לשים לב לטיקטים", summary: "ממשיך כרגיל" });
+
+interface Progress {
+  canManage: boolean;
+  totals: { done: number; total: number; pct: number };
+  buckets: { key: string; name: string; done: number; total: number; pct: number }[];
+  members: { discordId: string; onLeave: boolean; talk: { number: number } | null }[];
+}
+const progress = async (id: string, who: string) => (await (await get(`/mgmt-log/rounds/${id}/progress`, await as(who))).json()) as Progress;
+const newRound = async (data: unknown = byRanks) => {
+  const res = await post("/mgmt-log/rounds", data, await as(U.owner));
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+};
+
+beforeEach(async () => {
+  for (const t of [
+    "pendingAction", "webSession", "auditLog", "staffTalk", "talkAssignment", "talkRoundGroup", "talkRound", "leave",
+    "trainingChapter", "trainingGuide", "mgmtMember", "staffMember", "setting",
+  ] as const) {
+    await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
+  }
+  await seedRanks();
+  await updateSettings({ mgmt: { adminRoleId: R.admin, ignoredRoleIds: [], excludedRoleIds: [] } });
+  await syncMgmtMembers([
+    { discordId: U.a, name: "רביד", role: { id: R.admin, name: "מנהל קהילה", position: 12 } },
+    { discordId: U.b, name: "אריאל", role: { id: R.admin, name: "מנהל קהילה", position: 12 } },
+  ]);
+  await addStaff(sys, { discordId: U.admin1, niceName: "Admin1", rankKey: "admin" });
+  await addStaff(sys, { discordId: U.mod1, niceName: "Mod1", rankKey: "moderator" });
+  await addStaff(sys, { discordId: U.helper1, niceName: "Helper1", rankKey: "helper" });
+  await addStaff(sys, { discordId: U.helper2, niceName: "Helper2", rankKey: "helper" });
+});
+afterAll(async () => { await prisma.$disconnect(); });
+
+describe("talk guide", () => {
+  it("is seeded once, also when trainings already exist, and is not one of the rank trainings", async () => {
+    await seedTalkGuide();
+    expect(await prisma.trainingChapter.count({ where: { rankKey: TALK_GUIDE_KEY } })).toBe(5);
+    await prisma.trainingChapter.deleteMany({ where: { rankKey: TALK_GUIDE_KEY, number: 3 } });
+    await seedTalkGuide();
+    expect(await prisma.trainingChapter.count({ where: { rankKey: TALK_GUIDE_KEY } })).toBe(4);
+    const data = (await (await get("/mgmt-log/rounds", await as(U.a))).json()) as { guide: { chapters: unknown[] }; canManage: boolean };
+    expect(data.guide.chapters).toHaveLength(4);
+    expect(data.canManage).toBe(false);
+    const trainings = (await (await get("/me/trainings", await as(U.owner))).json()) as { guides: { rankKey: string }[] };
+    expect(trainings.guides.map((g) => g.rankKey)).not.toContain(TALK_GUIDE_KEY);
+  });
+});
+
+describe("rounds", () => {
+  it("only a talks manager creates a round; the owner grants and revokes", async () => {
+    expect((await post("/mgmt-log/rounds", byRanks, await as(U.a))).status).toBe(403);
+    expect((await post(`/mgmt-log/talk-managers/${U.a}`, { on: true }, await as(U.b))).status).toBe(403);
+    expect((await post(`/mgmt-log/talk-managers/${U.a}`, { on: true }, await as(U.owner))).status).toBe(200);
+    expect((await post("/mgmt-log/rounds", byRanks, await as(U.a))).status).toBe(201);
+    expect((await post(`/mgmt-log/talk-managers/${U.a}`, { on: false }, await as(U.owner))).status).toBe(200);
+    expect((await post("/mgmt-log/rounds", byRanks, await as(U.a))).status).toBe(403);
+    expect(await prisma.auditLog.count({ where: { action: { in: ["talks.manager.grant", "talks.manager.revoke"] } } })).toBe(2);
+    // לא נשלח לערוצי הלוג הכלליים
+    for (const action of ["talks.manager.grant", "talks.round.add", "talks.round.close", "talks.followup.done"]) expect(routeAudit({ action }, {})).toBeNull();
+  });
+
+  it("is management only", async () => {
+    const id = await newRound();
+    for (const who of [U.manager, U.helper1]) {
+      expect((await get(`/mgmt-log/rounds/${id}/progress`, await as(who))).status).toBe(403);
+      expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(who))).status).toBe(403);
+    }
+  });
+
+  it("checks the groups and the interviewers", async () => {
+    const c = await as(U.owner);
+    expect((await post("/mgmt-log/rounds", { ...byRanks, groups: [] }, c)).status).toBe(400);
+    expect((await post("/mgmt-log/rounds", { ...byRanks, groups: [{ ...byRanks.groups[0], rankKeys: ["nope"] }] }, c)).status).toBe(400);
+    expect((await post("/mgmt-log/rounds", { ...byRanks, groups: [byRanks.groups[0], { ...byRanks.groups[1], rankKeys: ["admin"] }] }, c)).status).toBe(400);
+    expect((await post("/mgmt-log/rounds", { ...byRanks, groups: [{ ...byRanks.groups[0], interviewerIds: ["100000000000000999"] }] }, c)).status).toBe(400);
+    expect((await post("/mgmt-log/rounds", { title: "x", mode: "MANUAL" }, c)).status).toBe(400);
+    expect(await prisma.talkRound.count()).toBe(0);
+  });
+});
+
+describe("who sees and records whom", () => {
+  it("by ranks: each interviewer sees and records only their own; the leaderboard is for everyone", async () => {
+    const id = await newRound();
+    const a = await progress(id, U.a);
+    expect(a.members.map((m) => m.discordId).sort()).toEqual([U.admin1, U.mod1].sort());
+    expect(a.buckets).toHaveLength(2);
+    expect((await progress(id, U.b)).members.map((m) => m.discordId).sort()).toEqual([U.helper1, U.helper2].sort());
+    expect((await progress(id, U.owner)).members).toHaveLength(4);
+
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.a))).status).toBe(403);
+    expect((await get(`/mgmt-log/rounds/${id}/prep/${U.helper1}`, await as(U.a))).status).toBe(403);
+    expect((await get(`/mgmt-log/rounds/${id}/prep/${U.helper1}`, await as(U.b))).status).toBe(200);
+    const res = await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.b));
+    expect(res.status).toBe(201);
+
+    const p = await progress(id, U.a);
+    expect(p.totals).toEqual({ done: 1, total: 4, pct: 25 });
+    expect(p.buckets[0]).toMatchObject({ name: "הלפרים", done: 1, total: 2, pct: 50 });
+    expect(p.buckets[1]).toMatchObject({ done: 0, total: 2, pct: 0 });
+  });
+
+  it("a manual assignment wins over the rank group", async () => {
+    const id = await newRound({ ...byRanks, assignments: [{ staffDiscordId: U.helper1, interviewerId: U.a }] });
+    expect((await progress(id, U.a)).members.map((m) => m.discordId)).toContain(U.helper1);
+    expect((await progress(id, U.b)).members.map((m) => m.discordId)).toEqual([U.helper2]);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.a))).status).toBe(201);
+  });
+
+  it("manual: only who was assigned is in the round, and the leaderboard is per interviewer", async () => {
+    const id = await newRound({
+      title: "ידני", mode: "MANUAL",
+      assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a }, { staffDiscordId: U.helper2, interviewerId: U.b }],
+    });
+    const p = await progress(id, U.owner);
+    expect(p.members.map((m) => m.discordId).sort()).toEqual([U.mod1, U.helper2].sort());
+    expect(p.buckets.map((b) => b.key).sort()).toEqual([`i:${U.a}`, `i:${U.b}`].sort());
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.owner))).status).toBe(400);
+  });
+
+  it("general: every management member sees everyone and the leaderboard ranks who recorded", async () => {
+    const id = await newRound({ title: "כללי", mode: "GENERAL" });
+    expect((await progress(id, U.a)).members).toHaveLength(4);
+    await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.a));
+    await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper2), await as(U.a));
+    await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.b));
+    const p = await progress(id, U.b);
+    expect(p.buckets.map((b) => [b.key, b.done])).toEqual([[`i:${U.a}`, 2], [`i:${U.b}`, 1]]);
+    expect(p.totals).toEqual({ done: 3, total: 4, pct: 75 });
+  });
+
+  it("someone on leave who has not talked yet is not counted", async () => {
+    const id = await newRound();
+    const now = new Date();
+    await addLeave(sys, U.helper2, new Date(now.getTime() - 86_400_000), new Date(now.getTime() + 86_400_000), "חופש");
+    const p = await progress(id, U.owner);
+    expect(p.totals.total).toBe(3);
+    expect(p.members.find((m) => m.discordId === U.helper2)?.onLeave).toBe(true);
+  });
+});
+
+describe("recording a talk", () => {
+  it("needs what came up and the summary, once per person, and logs every field for the second server", async () => {
+    const id = await newRound();
+    const c = await as(U.b);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), raised: " " }, c)).status).toBe(400);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), summary: "" }, c)).status).toBe(400);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), extra: 1 }, c)).status).toBe(400);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), followUp: "לבדוק את החדר האישי" }, c)).status).toBe(201);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), c)).status).toBe(400);
+
+    const t = await prisma.staffTalk.findFirst();
+    expect(t).toMatchObject({
+      roundId: id, discordId: U.helper1, subject: "שיחות אישיות לצוות", attendees: [U.b], notes: "ממשיך כרגיל",
+      raised: "הכול טוב", mgmtNotes: "לשים לב לטיקטים", summary: "ממשיך כרגיל", followUp: "לבדוק את החדר האישי", by: U.b,
+    });
+    const row = await prisma.auditLog.findFirst({ where: { action: "talk.add" } });
+    const msg = renderMirror({ ...row!, payload: row!.payload }, {}, {}, null)!;
+    expect(msg.content).toContain("דברים שעלו בשיחה: הכול טוב");
+    expect(msg.content).toContain("הערות הנהלה: לשים לב לטיקטים");
+    expect(msg.content).toContain("סיכום: ממשיך כרגיל");
+    expect(msg.content).not.toContain("הערות: ממשיך");
+
+    // הסרה מהאתר מפנה את המקום לרישום מחדש
+    await post(`/mgmt-log/talks/${t!.id}/hide`, {}, await as(U.owner));
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), c)).status).toBe(201);
+  });
+
+  it("a closed round takes no new talks and cannot be changed", async () => {
+    const id = await newRound();
+    expect((await post(`/mgmt-log/rounds/${id}/close`, {}, await as(U.a))).status).toBe(403);
+    expect((await post(`/mgmt-log/rounds/${id}/close`, {}, await as(U.owner))).status).toBe(200);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.b))).status).toBe(400);
+    expect((await post(`/mgmt-log/rounds/${id}`, byRanks, await as(U.owner))).status).toBe(400);
+  });
+
+  it("a follow-up is closed by who recorded it, or a talks manager", async () => {
+    const id = await newRound();
+    await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), followUp: "x" }, await as(U.b));
+    const t = await prisma.staffTalk.findFirstOrThrow();
+    expect((await post(`/mgmt-log/talks/${t.id}/follow-up-done`, {}, await as(U.a))).status).toBe(403);
+    expect((await post(`/mgmt-log/talks/${t.id}/follow-up-done`, {}, await as(U.b))).status).toBe(200);
+    expect((await prisma.staffTalk.findUniqueOrThrow({ where: { id: t.id } })).followUpDoneBy).toBe(U.b);
+  });
+});

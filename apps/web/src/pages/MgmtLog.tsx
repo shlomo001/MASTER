@@ -7,7 +7,11 @@ import { announceMissing, BLOCK_KINDS, blockMissing, emptyAnnounce, emptyEventRe
 import type { StaffRow } from "../lib/types";
 import { Card, ConfirmDialog, Empty, MeContext, PageHead, useAction, useCan } from "../ui";
 
-interface Talk { id: string; number: number; discordId: string; name: string | null; subject: string; attendeeNames: string[]; notes: string; createdAt: string }
+interface Talk {
+  id: string; number: number; discordId: string; name: string | null; subject: string; attendeeNames: string[]; notes: string; createdAt: string;
+  /** שיחה אישית בסבב: שלושת שדות הסיכום */
+  roundId: string | null; raised: string | null; mgmtNotes: string | null; summary: string | null; minChange: string | null; followUp: string | null;
+}
 interface Training { id: string; number: number; trainerName: string | null; subject: string; traineeNames: string[]; notes: string; createdAt: string }
 
 const PEOPLE_HINT = "תיוגים או מזהי דיסקורד, מופרדים ברווח";
@@ -55,7 +59,15 @@ export function MgmtLogPage() {
                   <div className="grow">
                     <div className="title">#{t.number} · {t.name ?? t.discordId} · {t.subject}</div>
                     <div className="meta">נכחו: {t.attendeeNames.join(", ")}</div>
-                    <div className="meta">{t.notes}</div>
+                    {t.roundId ? (
+                      <details>
+                        <summary className="meta">{t.summary ?? t.notes}</summary>
+                        <div className="meta">דברים שעלו: {t.raised}</div>
+                        {t.mgmtNotes && <div className="meta">הערות הנהלה: {t.mgmtNotes}</div>}
+                        {t.minChange && <div className="meta">עדכון במינימום: {t.minChange}</div>}
+                        {t.followUp && <div className="meta">למעקב: {t.followUp}</div>}
+                      </details>
+                    ) : <div className="meta">{t.notes}</div>}
                     <div className="meta">{day(t.createdAt)}</div>
                   </div>
                   {canHide && <button className="btn small" onClick={() => setHide({ path: `/mgmt-log/talks/${t.id}/hide`, label: `שיחה #${t.number}` })}>מחיקה</button>}

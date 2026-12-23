@@ -6,14 +6,31 @@ import { NgError, type Actor } from "./types.js";
 
 export interface TalkInput { discordId: string; subject: string; attendees: string[]; notes: string }
 
-export async function addTalk(actor: Actor, input: TalkInput, db?: Prisma.TransactionClient) {
+/** שיחה אישית בסבב: שלושת שדות הסיכום, ושני שדות רשות */
+export interface RoundTalkFields { roundId: string; raised: string; mgmtNotes: string; summary: string; minChange: string; followUp: string }
+
+const orNull = (v: string | undefined) => (v?.trim() ? v.trim() : null);
+
+export async function addTalk(actor: Actor, input: TalkInput & Partial<RoundTalkFields>, db?: Prisma.TransactionClient) {
   if (!input.attendees.length) throw new NgError("צריך לציין מי מההנהלה נכח בשיחה");
+  const round = input.roundId
+    ? { roundId: input.roundId, raised: orNull(input.raised), mgmtNotes: orNull(input.mgmtNotes), summary: orNull(input.summary), minChange: orNull(input.minChange), followUp: orNull(input.followUp) }
+    : null;
+  if (round && (!round.raised || !round.summary)) throw new NgError("צריך למלא את הדברים שעלו בשיחה ואת הסיכום");
   const write = async (tx: Prisma.TransactionClient) => {
-    const talk = await tx.staffTalk.create({ data: { ...input, by: actor.id } });
-    await audit(actor, "talk.add", input.discordId, { number: talk.number, subject: input.subject, attendees: input.attendees, notes: input.notes }, tx);
+    // אותו אדם פעם אחת בסבב. שיחה שהוסרה מהאתר מפנה את המקום
+    if (round && await tx.staffTalk.count({ where: { roundId: round.roundId, discordId: input.discordId, hiddenAt: null } })) {
+      throw new NgError("כבר נרשמה שיחה עם חבר הצוות הזה בסבב");
+    }
+    const { discordId, subject, attendees, notes } = input;
+    const talk = await tx.staffTalk.create({ data: { discordId, subject, attendees, notes, by: actor.id, ...round } });
+    await audit(actor, "talk.add", discordId, {
+      number: talk.number, subject, attendees, notes,
+      ...(round ? { roundId: round.roundId, raised: round.raised, mgmtNotes: round.mgmtNotes, summary: round.summary, minChange: round.minChange, followUp: round.followUp } : {}),
+    }, tx);
     return talk;
   };
-  return db ? write(db) : prisma.$transaction(write);
+  return db ? write(db) : prisma.$transaction(write, { isolationLevel: "Serializable" });
 }
 
 /**

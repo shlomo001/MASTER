@@ -351,6 +351,8 @@ model MgmtMember {
   status          MgmtStatus        @default(ACTIVE)
   firstSeenAt     DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
+  /** ניהול סבבי שיחות אישיות: יצירה, חלוקה ומעקב. הבעלים נותנים ושוללים מהאתר */
+  talksManager    Boolean           @default(false)
   warnings        MgmtWarning[]
   history         MgmtRankHistory[]
 }
@@ -401,9 +403,20 @@ model StaffTalk {
   createdAt DateTime @default(now())
   hiddenAt  DateTime? // הוסר מהאתר. הרשומה נשמרת, ולא נמחקת
   hiddenBy  String?
+  // שיחה אישית בתוך סבב שיחות. null = שיחה רגילה (/talk add), והשדות הבאים ריקים
+  roundId        String?
+  round          TalkRound? @relation(fields: [roundId], references: [id])
+  raised         String? // דברים שעלו בשיחה
+  mgmtNotes      String? // הערות הנהלה
+  summary        String? // סיכום
+  minChange      String? // עדכון במינימום, אם היה
+  followUp       String? // נושא שדורש טיפול ומעקב
+  followUpDoneAt DateTime?
+  followUpDoneBy String?
 
   @@index([discordId])
   @@index([createdAt])
+  @@index([roundId])
 }
 
 /** התפקדות על הדרכה. גלוי רק להנהלה. */
@@ -636,4 +649,60 @@ model CandidateMessage {
 
   @@unique([batchId, discordId])
   @@index([status])
+}
+
+// ---------- שיחות אישיות לצוות ----------
+
+/** איך מחלקים את הצוות בין חברי ההנהלה בסבב */
+enum TalkRoundMode {
+  RANKS // לפי דרגות (TalkRoundGroup). שיוך ידני (TalkAssignment) גובר לאותו אדם
+  MANUAL // רק מי ששויך ידנית
+  GENERAL // כל הצוות, וכל ההנהלה רואה את כולם
+}
+
+/** סבב שיחות אישיות, למשל "שיחות אישיות לצוות". השיחות עצמן ב-StaffTalk עם roundId */
+model TalkRound {
+  id          String           @id @default(cuid())
+  number      Int              @unique @default(autoincrement())
+  title       String
+  startsAt    DateTime?
+  dueAt       DateTime?
+  mode        TalkRoundMode    @default(RANKS)
+  closedAt    DateTime? // סבב סגור: הרשימה קפואה, ואין רישום חדש
+  closedBy    String?
+  createdBy   String
+  createdAt   DateTime         @default(now())
+  updatedBy   String
+  updatedAt   DateTime         @updatedAt
+  groups      TalkRoundGroup[]
+  assignments TalkAssignment[]
+  talks       StaffTalk[]
+
+  @@index([closedAt])
+}
+
+/** קבוצה בסבב לפי דרגות: אילו דרגות, מי מראיין, ובאיזה חדר ממתינים */
+model TalkRoundGroup {
+  id             String    @id @default(cuid())
+  roundId        String
+  round          TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  position       Int
+  name           String
+  rankKeys       String[]
+  interviewerIds String[] // Discord ID של חברי ההנהלה
+  room           String    @default("")
+
+  @@index([roundId])
+}
+
+/** שיוך ידני של חבר צוות למראיין. בשיטה הידנית זו הרשימה כולה */
+model TalkAssignment {
+  id             String    @id @default(cuid())
+  roundId        String
+  round          TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  staffDiscordId String
+  interviewerId  String
+
+  @@unique([roundId, staffDiscordId])
+  @@index([interviewerId])
 }

@@ -1,6 +1,8 @@
 import { prisma, Prisma } from "@ng/db";
 import { audit } from "./audit.js";
 import { DEFAULT_COMMANDS, DEFAULT_PARAMS, DEFAULT_TRAININGS } from "./contentDefaults.js";
+import { DEFAULT_TALK_GUIDE } from "./talkGuideDefaults.js";
+import { TALK_GUIDE_KEY } from "./talkRounds.js";
 import { NgError, type Actor } from "./types.js";
 
 /**
@@ -62,6 +64,17 @@ export async function seedContent() {
     out.chapters = r.count;
   }
   return out;
+}
+
+/** המדריך לשיחות האישיות: פעם אחת, כשאין לו עדיין מדריך ופרקים (גם במסד שכבר יש בו הדרכות). מחזיר כמה פרקים נוספו */
+export async function seedTalkGuide() {
+  const key = DEFAULT_TALK_GUIDE.rankKey;
+  if (await prisma.trainingGuide.count({ where: { rankKey: key } }) || await prisma.trainingChapter.count({ where: { rankKey: key } })) return 0;
+  await prisma.trainingGuide.create({ data: { rankKey: key, title: DEFAULT_TALK_GUIDE.title, about: DEFAULT_TALK_GUIDE.about, updatedBy: SYSTEM } });
+  const r = await prisma.trainingChapter.createMany({
+    data: DEFAULT_TALK_GUIDE.chapters.map((c, position) => ({ ...c, rankKey: key, position, createdBy: SYSTEM, updatedBy: SYSTEM })),
+  });
+  return r.count;
 }
 
 const json = (c: CommandInput) => ({
@@ -223,8 +236,19 @@ export async function trainingGuides() {
 
 export const hiddenChapters = () => prisma.trainingChapter.findMany({ where: { hiddenAt: { not: null } }, orderBy: { hiddenAt: "desc" } });
 
+/** מדריך של דרגה, או המדריך לשיחות האישיות (שאינו דרגה) */
 async function requireRank(rankKey: string) {
+  if (rankKey === TALK_GUIDE_KEY) return;
   if (!(await prisma.rankConfig.findUnique({ where: { key: rankKey } }))) throw new NgError("הדרגה לא קיימת");
+}
+
+/** המדריך לשיחה אישית, עם הפרקים שלא הוסתרו. בלי מדריך שמור: כותרת ברירת מחדל ובלי פרקים */
+export async function talkGuide() {
+  const [g, chapters] = await Promise.all([
+    prisma.trainingGuide.findUnique({ where: { rankKey: TALK_GUIDE_KEY } }),
+    prisma.trainingChapter.findMany({ where: { rankKey: TALK_GUIDE_KEY, hiddenAt: null }, orderBy: { position: "asc" } }),
+  ]);
+  return { rankKey: TALK_GUIDE_KEY, rankName: "שיחות אישיות", title: g?.title ?? "שיחות אישיות לצוות", about: g?.about ?? "", chapters };
 }
 
 export async function saveGuide(actor: Actor, rankKey: string, input: { title: string; about: string }) {
