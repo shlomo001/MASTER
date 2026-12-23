@@ -88,4 +88,18 @@ describe("duty API", () => {
     expect(cfg2.roles.find((r) => r.id === "owner")!.on).toBe(true);
     expect(cfg2.people.find((p) => p.discordId === U.owner)!.inPool).toBe(true);
   });
+
+  it("an owner who is also in management shows under the owner role, in the shuffle when their role is within the ceiling", async () => {
+    await syncMgmtMembers([
+      { discordId: U.owner, name: "חיים", role: { id: R.mod, name: "מודרטור", position: 8 } },
+      { discordId: U.a, name: "רביד", role: { id: R.admin, name: "מנהל קהילה", position: 12 } },
+      { discordId: U.b, name: "אריאל", role: { id: R.mod, name: "מודרטור", position: 8 } },
+    ]);
+    const cfg = (await (await get("/duty/config", await as(U.owner))).json()) as {
+      roles: { id: string; count: number; on: boolean }[]; people: { discordId: string; name: string; roleId: string; inPool: boolean }[];
+    };
+    expect(cfg.roles[0]).toMatchObject({ id: "owner", count: 1, on: true });
+    expect(cfg.roles.find((r) => r.id === R.mod)!.count).toBe(1);
+    expect(cfg.people.find((p) => p.discordId === U.owner)).toMatchObject({ name: "חיים", roleId: "owner", inPool: true });
+  });
 });

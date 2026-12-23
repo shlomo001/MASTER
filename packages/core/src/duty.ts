@@ -182,11 +182,14 @@ export async function dutyPool(db: Prisma.TransactionClient = prisma) {
     db.mgmtMember.findMany({ where: { status: "ACTIVE" }, orderBy: [{ topRolePosition: "desc" }, { name: "asc" }] }),
   ]);
   // הבעלים לא נספרים כהנהלה (יש להם רול שמוציא מההנהלה), אז הם מופיעים כאן כדרגה משלהם, מעל כולם
-  const owners = await dutyOwners(db, new Set(mgmtRows.map((m) => m.discordId)));
+  // הבעלים תמיד בדרגה משלהם, מעל כולם, גם כשהם רשומים כחברי הנהלה (אז השם מההנהלה)
+  const owners = await dutyOwners(db, new Set());
+  const ownerIds = new Set(owners.map((o) => o.discordId));
+  const asMgmt = new Map(mgmtRows.filter((m) => ownerIds.has(m.discordId)).map((m) => [m.discordId, m]));
   const ownerPos = Math.max(0, ...mgmtRows.map((m) => m.topRolePosition)) + 1;
   const members = [
-    ...owners.map((o) => ({ discordId: o.discordId, name: o.name, topRoleId: DUTY_OWNER_ROLE, topRoleName: "בעלים", topRolePosition: ownerPos })),
-    ...mgmtRows,
+    ...owners.map((o) => ({ discordId: o.discordId, name: asMgmt.get(o.discordId)?.name ?? o.name, topRoleId: DUTY_OWNER_ROLE, topRoleName: "בעלים", topRolePosition: ownerPos })),
+    ...mgmtRows.filter((m) => !ownerIds.has(m.discordId)),
   ];
   const roleMap = new Map<string, DutyRole>();
   for (const m of members) {
@@ -198,6 +201,8 @@ export async function dutyPool(db: Prisma.TransactionClient = prisma) {
   const roles = [...roleMap.values()].sort((a, b) => b.position - a.position);
   const admin = roles.find((r) => r.id && r.id === mgmt.adminRoleId) ?? roles.find((r) => r.name.includes(ADMIN_NAME));
   const on = cfg.rolesSet ? new Set(cfg.roleIds) : new Set(roles.filter((r) => !admin || r.position <= admin.position).map((r) => r.id));
+  // ברירת מחדל: הבעלים בערבוב אם הרול האמיתי של אחד מהם בתוך התקרה (כמו לפני שהופרדו)
+  if (!cfg.rolesSet && [...asMgmt.values()].some((m) => !admin || m.topRolePosition <= admin.position)) on.add(DUTY_OWNER_ROLE);
   for (const r of roles) r.on = on.has(r.id);
   const include = new Set(cfg.includeIds);
   const exclude = new Set(cfg.excludeIds);
