@@ -341,7 +341,8 @@ const assertRoom = (w: { slots: unknown[] }) => {
 };
 
 /** הוספה לשבוע: חבר הנהלה (כל דרגה, גם מעל מנהל קהילה) או שם חופשי */
-export async function addDutySlot(actor: Actor, weekId: string, who: { discordId: string } | { name: string }, now = new Date()) {
+/** extra: מי שמותר להוסיף אף שאינו חבר הנהלה (הבעלים), עם השם שלו */
+export async function addDutySlot(actor: Actor, weekId: string, who: { discordId: string } | { name: string }, now = new Date(), extra: { discordId: string; name: string }[] = []) {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const w = await weekFor(tx, weekId);
     assertOpen(w, now);
@@ -349,8 +350,9 @@ export async function addDutySlot(actor: Actor, weekId: string, who: { discordId
     let discordId: string | null = null;
     let name: string;
     if ("discordId" in who) {
-      const m = await tx.mgmtMember.findUnique({ where: { discordId: who.discordId } });
-      if (!m || m.status !== "ACTIVE") throw new NgError("זה לא חבר הנהלה פעיל. אפשר להוסיף אותו כשם חופשי");
+      const m = await tx.mgmtMember.findUnique({ where: { discordId: who.discordId } })
+        .then((r) => (r?.status === "ACTIVE" ? r : extra.find((e) => e.discordId === who.discordId) ?? null));
+      if (!m) throw new NgError("זה לא חבר הנהלה פעיל. אפשר להוסיף אותו כשם חופשי");
       discordId = m.discordId;
       name = m.name;
       if (w.slots.some((s) => s.discordId === discordId)) throw new NgError(`${name} כבר בתורנות בשבוע הזה`);

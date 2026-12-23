@@ -22,7 +22,7 @@ interface Board {
 interface Role { id: string; name: string; position: number; count: number; on: boolean }
 interface Person { discordId: string; name: string; roleId: string; roleName: string | null; inPool: boolean; why: string | null }
 interface Config {
-  roles: Role[]; people: Person[]; defaultCeiling: string | null; rolesSet: boolean;
+  roles: Role[]; people: Person[]; owners?: { discordId: string; name: string }[]; defaultCeiling: string | null; rolesSet: boolean;
   reminderText: string; defaultText: string; tokens: { name: string; dates: string; team: string }; textMax: number;
 }
 
@@ -235,6 +235,7 @@ function AddSlot({ weekId, taken, max }: { weekId: string; taken: Slot[]; max: n
   const [name, setName] = useState("");
   if (!open) return <button type="button" className="btn small duty-add" onClick={() => setOpen(true)}>+ הוספה</button>;
   const people = (cfg.data?.people ?? []).filter((p) => !taken.some((t) => t.discordId === p.discordId));
+  const owners = (cfg.data?.owners ?? []).filter((p) => !taken.some((t) => t.discordId === p.discordId));
   const free = pick === "free";
   const add = async () => {
     const ok = await act(() => post(`/duty/weeks/${weekId}/slots`, free ? { name } : { discordId: pick }), "נוסף לשבוע");
@@ -245,6 +246,7 @@ function AddSlot({ weekId, taken, max }: { weekId: string; taken: Slot[]; max: n
       <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="מי להוסיף" required>
         <option value="">בחירה…</option>
         {people.map((p) => <option key={p.discordId} value={p.discordId}>{p.name}{p.roleName ? ` · ${p.roleName}` : ""}{p.inPool ? "" : " (לא בערבוב)"}</option>)}
+        {owners.map((p) => <option key={p.discordId} value={p.discordId}>{p.name} · בעלים</option>)}
         <option value="free">שם חופשי…</option>
       </select>
       {free && <input value={name} onChange={(e) => setName(e.target.value)} maxLength={max} placeholder="שם" aria-label="שם חופשי" required />}
