@@ -47,8 +47,13 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
   });
 
   app.post("/mgmt-log/talks", async (c) => {
-    const b = await body(c, z.object({ discordId, subject: text(300), attendees: z.string().max(1000), notes: text(1000) }));
-    const t = await addTalk(c.get("actor"), { ...b, attendees: await people(b.attendees, "מי שנכח בשיחה") });
+    const b = await body(c, z.object({ discordId, subject: text(300), attendees: z.string().max(1000), notes: text(1000), roundId: z.string().min(1).max(64).optional() }));
+    const { roundId, ...talk } = b;
+    const actor = c.get("actor");
+    // "בוצעה שיחה" מעמוד השיחות האישיות: אותו טופס, והשיחה נספרת בסבב. רק מי שאחראי עליו בסבב (או מנהל סבבים)
+    if (roundId) await roundMemberFor(roundId, talk.discordId, actor.id, await canManageTalks(actor.id, c.get("owner")));
+    const attendees = await people(talk.attendees, "מי שנכח בשיחה");
+    const t = await addTalk(actor, { ...talk, attendees, ...(roundId ? { roundId } : {}) }, undefined, { quick: !!roundId });
     return c.json({ number: t.number }, 201);
   });
 

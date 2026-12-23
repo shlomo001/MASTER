@@ -120,8 +120,9 @@ export function renderMirror(
         `תיוג החבר צוות: ${tag}`,
         `נושא השיחה: ${text(p.subject, 300)}`,
         `חברי ההנהלה שנכחו בשיחה: ${tags(attendees)}`,
-        // שיחה אישית בסבב: שלושת שדות הסיכום במקום "הערות" (ההערות שם הן הסיכום)
-        ...(p.roundId
+        // שיחה אישית בסבב: שלושת שדות הסיכום במקום "הערות" (ההערות שם הן הסיכום).
+        // "בוצעה שיחה" (בלי שדות סיכום) יוצאת כמו רישום שיחה רגיל
+        ...(p.roundId && typeof p.raised === "string" && p.raised.trim()
           ? [
             `דברים שעלו בשיחה: ${text(p.raised, TALK_TEXT_MAX)}`,
             `הערות הנהלה: ${text(p.mgmtNotes, TALK_TEXT_MAX)}`,
