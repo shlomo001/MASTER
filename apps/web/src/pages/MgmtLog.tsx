@@ -59,7 +59,7 @@ export function MgmtLogPage() {
                   <div className="grow">
                     <div className="title">#{t.number} · {t.name ?? t.discordId} · {t.subject}</div>
                     <div className="meta">נכחו: {t.attendeeNames.join(", ")}</div>
-                    {t.roundId ? (
+                    {t.roundId && t.raised ? (
                       <details>
                         <summary className="meta">{t.summary ?? t.notes}</summary>
                         <div className="meta">דברים שעלו: {t.raised}</div>
@@ -103,16 +103,22 @@ export function MgmtLogPage() {
   );
 }
 
-function TalkForm({ onDone }: { onDone: () => void }) {
+type TalkFields = { discordId: string; subject: string; attendees: string; notes: string };
+
+/**
+ * רישום שיחה. מעמוד השיחות האישיות ("בוצעה שיחה") מגיע עם roundId ושדות ממולאים,
+ * והשיחה נספרת בסבב.
+ */
+export function TalkForm({ onDone, initial, roundId }: { onDone: () => void; initial?: Partial<TalkFields>; roundId?: string }) {
   const act = useAction();
   const names = useNames();
-  const empty = { discordId: "", subject: "", attendees: "", notes: "" };
+  const empty: TalkFields = { discordId: "", subject: "", attendees: "", notes: "", ...initial };
   const [form, setForm] = useState(empty);
   return (
     <>
       <form className="form" onSubmit={async (e) => {
         e.preventDefault();
-        if (await act(() => post("/mgmt-log/talks", form), "השיחה נרשמה.")) { setForm(empty); onDone(); }
+        if (await act(() => post("/mgmt-log/talks", roundId ? { ...form, roundId } : form), "השיחה נרשמה.")) { setForm(empty); onDone(); }
       }}>
         <label className="lbl">חבר הצוות (Discord ID)
           <input required dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={form.discordId} onChange={(e) => setForm({ ...form, discordId: e.target.value.trim() })} />
@@ -357,7 +363,7 @@ const RECORDS: { key: string; icon: string; title: string; desc: string; Form: (
 ];
 
 /** חלון לטופס. Esc או לחיצה מחוץ לחלון סוגרים, והטיוטה נשמרת עד שסוגרים את העמוד */
-function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open && !ref.current?.open) ref.current?.showModal();
