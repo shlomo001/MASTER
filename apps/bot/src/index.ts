@@ -66,13 +66,12 @@ client.once(Events.ClientReady, async (c) => {
     .then((notes) => { if (notes.length) console.log(`[startup] removed departed staff:\n${notes.join("\n")}`); })
     .catch((e) => reportError("בדיקת חברי צוות שכבר לא בשרת (בעלייה)", e));
   // הנהלה (מעל הצוות): רק תיעוד מי הנהלה ובאיזו דרגה, בלי שום פעולה בדיסקורד
-  await c.guilds.fetch(env.guildId())
-    .then((g) => syncMgmt(g))
+  await syncMgmt(c)
     .then((r) => console.log(`[startup] management: +${r.joined} joined, ${r.changed} changed, ${r.removed} left`))
     .catch((e) => reportError("סנכרון רשימת ההנהלה (בעלייה)", e));
   // פעם בשעה: אם פספסנו אירוע של שינוי רולים
   setInterval(() => {
-    void c.guilds.fetch(env.guildId()).then((g) => syncMgmt(g)).catch((e) => reportError("סנכרון רשימת ההנהלה", e));
+    void syncMgmt(c).catch((e) => reportError("סנכרון רשימת ההנהלה", e));
   }, 60 * 60_000);
   startScheduler(gw, c);
   startAuditRelay(c);
@@ -111,15 +110,17 @@ client.on(Events.MessageCreate, (m) => void onActivityMessage(m).catch((e) => re
 // חבר צוות שעזב את השרת או הועף ידנית בדיסקורד: מסומן כהוסר מהצוות.
 // שתי שניות המתנה כדי שה-Kick יופיע ביומן הביקורת (לרישום מי העיף)
 client.on(Events.GuildMemberRemove, (m) => {
-  if (m.guild.id !== env.guildId() || m.user.bot) return;
+  if (m.user.bot) return;
+  // הנהלה: לפי השרת שממנו היא נקבעת (הראשי או השני). בשרת אחר זה לא משנה כלום
+  void mgmtMemberLeft(m.id, m.guild.id).catch((e) => reportError(`יציאה מהשרת (הנהלה) · <@${m.id}>`, e));
+  if (m.guild.id !== env.guildId()) return;
   setTimeout(() => void markDeparted(client, m.guild, m.id, gw, { live: true }).catch((e) => reportError(`יציאה מהשרת · <@${m.id}>`, e)), 2000);
-  void mgmtMemberLeft(m.id).catch((e) => reportError(`יציאה מהשרת (הנהלה) · <@${m.id}>`, e));
 });
 
 client.on(Events.GuildMemberUpdate, (o, n) => {
   void onMemberUpdate(o, n, gw).catch((e) => reportError(`שינוי רולים · <@${n.id}>`, e));
-  // הנהלה: רק כשהרולים השתנו. תיעוד בלבד
-  if (n.guild.id === env.guildId() && (!o.roles || !o.roles.cache.equals(n.roles.cache))) {
+  // הנהלה: רק כשהרולים השתנו, ורק בשרת שממנו היא נקבעת (נבדק ב-syncMgmtMember). תיעוד בלבד
+  if (!o.roles || !o.roles.cache.equals(n.roles.cache)) {
     void syncMgmtMember(n).catch((e) => reportError(`שינוי רולים (הנהלה) · <@${n.id}>`, e));
   }
 });

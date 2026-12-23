@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ng/db";
 import {
-  expireMgmtWarnings, giveMgmtWarning, listMgmt, markMgmtRemoved, mgmtProfile, mgmtRoleOf, myMgmt, removeMgmtWarning,
-  routeAudit, syncMgmtMembers, type Actor, type DiscordGateway, type RoleInfo,
+  DEFAULT_SETTINGS, expireMgmtWarnings, giveMgmtWarning, listMgmt, markMgmtRemoved, mgmtEntryOf, mgmtProfile, mgmtRoleBySelection, mgmtRoleOf,
+  myMgmt, previewMgmtSync, removeMgmtWarning, routeAudit, syncMgmtMembers, type Actor, type DiscordGateway, type RoleInfo,
 } from "../src/index.js";
 
 const boss: Actor = { id: "100000000000000900", source: "WEB" };
@@ -72,6 +72,47 @@ describe("sync and rank history", () => {
     await syncMgmtMembers(Array.from({ length: 8 }, (_, i) => entry(`m${i}`, ROLES[2]!)));
     await expect(syncMgmtMembers([])).rejects.toThrow(/לא נמצאו/);
     expect((await listMgmt()).length).toBe(8);
+  });
+});
+
+describe("management by roles picked in the second server", () => {
+  // בשרת השני: "s-cm" ו-"s-adv" נבחרו כהנהלה, "s-owner" מוציא מההנהלה
+  const SECOND = [role("s-member", 1), role("s-adv", 4), role("s-cm", 9), role("s-owner", 15)];
+  const cfg = { ...DEFAULT_SETTINGS.mgmt, source: "second" as const, secondRoleIds: ["s-adv", "s-cm"], secondExcludedRoleIds: ["s-owner"] };
+  const view = { roles: SECOND, everyoneId: "g2", rankRoleIds: [] };
+
+  it("a picked role makes you management; the shown rank is your highest picked role; excluded roles win", () => {
+    expect(mgmtRoleBySelection(["s-member", "s-adv"], SECOND, cfg.secondRoleIds, cfg.secondExcludedRoleIds)?.id).toBe("s-adv");
+    expect(mgmtRoleBySelection(["s-adv", "s-cm"], SECOND, cfg.secondRoleIds, cfg.secondExcludedRoleIds)?.id).toBe("s-cm");
+    expect(mgmtRoleBySelection(["s-member"], SECOND, cfg.secondRoleIds, cfg.secondExcludedRoleIds)).toBeNull();
+    expect(mgmtRoleBySelection(["s-cm", "s-owner"], SECOND, cfg.secondRoleIds, cfg.secondExcludedRoleIds)).toBeNull();
+  });
+
+  it("the source setting decides which rule is used; bots never count", () => {
+    const m = { id: "u1", name: "n", roleIds: ["s-cm"], bot: false };
+    expect(mgmtEntryOf(m, view, cfg)?.role.id).toBe("s-cm");
+    expect(mgmtEntryOf({ ...m, bot: true }, view, cfg)).toBeNull();
+    // אותו אדם במצב השרת הראשי: אין רולי דרגה, אז אין "מעל הצוות"
+    expect(mgmtEntryOf(m, view, DEFAULT_SETTINGS.mgmt)).toBeNull();
+  });
+
+  it("preview shows who joins, changes and leaves without changing anything", async () => {
+    await syncMgmtMembers([entry("stay", ROLES[2]!), entry("move", ROLES[2]!), entry("gone", ROLES[3]!, "Gone")]);
+    const p = await previewMgmtSync([entry("stay", ROLES[2]!), entry("move", ROLES[3]!), entry("new", ROLES[3]!, "New")]);
+    expect(p.staying).toBe(1);
+    expect(p.joining).toEqual([{ discordId: "new", name: "New", roleName: "rcm" }]);
+    expect(p.changing).toEqual([{ discordId: "move", name: "move", roleName: "rcm", fromRoleName: "radv" }]);
+    expect(p.leaving).toEqual([{ discordId: "gone", name: "Gone", roleName: "rcm" }]);
+    expect((await listMgmt()).map((m) => m.discordId).sort()).toEqual(["gone", "move", "stay"]);
+  });
+
+  it("an intended switch may move many people at once, but an empty list never removes everyone", async () => {
+    await syncMgmtMembers(Array.from({ length: 8 }, (_, i) => entry(`m${i}`, ROLES[2]!)));
+    await expect(syncMgmtMembers([], new Date(), { allowMassChange: true })).rejects.toThrow(/לא נמצאו/);
+    const r = await syncMgmtMembers([entry("x", ROLES[3]!)], new Date(), { allowMassChange: true });
+    expect(r).toMatchObject({ joined: 1, removed: 8 });
+    // יצאו, אבל הרישום שלהם נשמר
+    expect((await mgmtProfile("m0")).status).toBe("REMOVED");
   });
 });
 

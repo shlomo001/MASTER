@@ -12,6 +12,17 @@ const U = {
 };
 const SECOND = "500000000000000000";
 const inGuild: Record<string, string[]> = { [U.owner]: [], [U.mgmt]: [R.admin], [U.manager]: [R.manager], [U.staff]: [], [U.other]: [] };
+// השרת השני: רול "מנהל" נבחר כהנהלה, רול "בעלים" מוציא
+const S = { player: "600000000000000001", cm: "600000000000000002", owner: "600000000000000003" };
+const SECOND_ROLES = [
+  { id: S.player, name: "שחקן", position: 1, managed: false }, { id: S.cm, name: "מנהל", position: 6, managed: false },
+  { id: S.owner, name: "בעלים", position: 9, managed: false },
+];
+const secondMembers = [
+  { id: U.other, name: "Other", roleIds: [S.cm], bot: false },
+  { id: U.staff, name: "Staff", roleIds: [S.player], bot: false },
+  { id: U.owner, name: "Owner", roleIds: [S.cm, S.owner], bot: false },
+];
 const secondChannels = vi.fn(async () => [{ id: "800000000000000001", name: "אזהרות", type: 0, parentId: null }]);
 const discord = {
   login: vi.fn(async () => ({ id: U.owner, name: "x", avatar: null })),
@@ -23,6 +34,8 @@ const discord = {
   ]),
   channels: vi.fn(async () => []),
   channelsOf: secondChannels,
+  rolesOf: vi.fn(async (g: string) => (g === SECOND ? SECOND_ROLES : [])),
+  membersOf: vi.fn(async (g: string) => (g === SECOND ? secondMembers : [])),
 } as DiscordApi;
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] },
@@ -298,5 +311,74 @@ describe("second server settings", () => {
     await updateSettings({ permissions: { settings: [R.manager] } });
     expect((await settings({ secondGuild: { guildId: SECOND } }, await as(U.manager))).status).toBe(403);
     expect((await getSettings()).secondGuild.guildId).toBeNull();
+  });
+});
+
+describe("management from the second server", () => {
+  const settings = (data: unknown, c: string) => send("PATCH", "/admin/config/settings", data, c);
+  const toSecond = { source: "second", secondRoleIds: [S.cm], secondExcludedRoleIds: [S.owner] };
+
+  it("cannot pick the second server before it is set, or without any role", async () => {
+    const c = await as(U.owner);
+    expect((await settings({ mgmt: toSecond }, c)).status).toBe(400);
+    await settings({ secondGuild: { guildId: SECOND } }, c);
+    expect((await settings({ mgmt: { ...toSecond, secondRoleIds: [] } }, c)).status).toBe(400);
+    expect((await getSettings()).mgmt.source).toBe("main");
+  });
+
+  it("lists the second server's roles for picking", async () => {
+    const c = await as(U.owner);
+    expect(await (await get("/admin/discord/second-guild/roles", c)).json()).toEqual({ joined: false, roles: [] });
+    await settings({ secondGuild: { guildId: SECOND } }, c);
+    const res = await (await get("/admin/discord/second-guild/roles", c)).json() as { joined: boolean; roles: { name: string }[] };
+    expect(res.joined).toBe(true);
+    expect(res.roles.map((r) => r.name)).toContain("מנהל");
+  });
+
+  it("preview shows who joins and who drops out, and changes nothing", async () => {
+    const c = await as(U.owner);
+    await settings({ secondGuild: { guildId: SECOND } }, c);
+    const res = await send("POST", "/admin/config/mgmt-preview", toSecond, c);
+    expect(res.status).toBe(200);
+    const p = await res.json() as { total: number; joining: { discordId: string; roleName: string }[]; leaving: { discordId: string }[] };
+    expect(p.total).toBe(1);
+    expect(p.joining).toEqual([{ discordId: U.other, name: "Other", roleName: "מנהל" }]);
+    expect(p.leaving.map((r) => r.discordId)).toEqual([U.mgmt]);
+    expect(await prisma.mgmtMember.count({ where: { status: "ACTIVE" } })).toBe(1);
+    expect((await getSettings()).mgmt.source).toBe("main");
+  });
+
+  it("preview needs the settings permission", async () => {
+    expect((await send("POST", "/admin/config/mgmt-preview", toSecond, await as(U.staff))).status).toBe(403);
+  });
+
+  it("if the bot cannot read the second server's members, the preview says so", async () => {
+    const c = await as(U.owner);
+    await settings({ secondGuild: { guildId: SECOND } }, c);
+    vi.mocked(discord.membersOf).mockRejectedValueOnce(new Error("Discord 403: Missing Access"));
+    const res = await send("POST", "/admin/config/mgmt-preview", toSecond, c);
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain("הבוט יהיה בשרת");
+  });
+
+  it("switching the source asks the bot to resync and allows the intended change; other edits do not", async () => {
+    const c = await as(U.owner);
+    await settings({ secondGuild: { guildId: SECOND } }, c);
+    expect((await settings({ mgmt: toSecond }, c)).status).toBe(200);
+    expect((await getSettings()).mgmt).toMatchObject(toSecond);
+    const jobs = await prisma.pendingAction.findMany({ where: { kind: "sync_mgmt" } });
+    expect(jobs.map((j) => j.payload)).toEqual([{ force: true }]);
+    // שמירה בלי שינוי במקור או ברולים: סנכרון רגיל, עם ההגנה
+    await settings({ mgmt: { adminRoleId: R.admin } }, c);
+    const later = await prisma.pendingAction.findMany({ where: { kind: "sync_mgmt" }, orderBy: { createdAt: "asc" } });
+    expect(later.map((j) => j.payload)).toEqual([{ force: true }, {}]);
+  });
+
+  it("the second server cannot be removed while management comes from it", async () => {
+    const c = await as(U.owner);
+    await settings({ secondGuild: { guildId: SECOND } }, c);
+    await settings({ mgmt: toSecond }, c);
+    expect((await settings({ secondGuild: { guildId: null } }, c)).status).toBe(400);
+    expect((await getSettings()).secondGuild.guildId).toBe(SECOND);
   });
 });

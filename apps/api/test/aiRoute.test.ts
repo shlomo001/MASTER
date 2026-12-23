@@ -22,6 +22,8 @@ const discord = {
   roles: vi.fn(async () => [{ id: R.ai, name: "AI", position: 5, managed: false }, { id: R.manager, name: "Manager", position: 3, managed: false }]),
   channels: vi.fn(async () => []),
   channelsOf: vi.fn(async () => []),
+  rolesOf: vi.fn(async () => []),
+  membersOf: vi.fn(async () => []),
 } as DiscordApi;
 process.env.MANAGER_ROLE_ID = R.manager;
 
