@@ -1,9 +1,15 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { addEventRecord, addTalk, addTeleport, addTraining, hideTalk, hideTraining, listTalks, listTrainings, NgError, parseUserIds } from "@ng/core";
+import {
+  addEventRecord, addTalk, addTeleport, addTraining, canManageTalks, closeRound, completeFollowUp, getRound, hideTalk, hideTraining, listRounds,
+  listTalks, listTrainings, NgError, parseUserIds, roundBuckets, roundMemberFor, roundMembers, roundTotals, saveRound, setTalksManager,
+  TALK_MGMT_NOTES_MAX, TALK_RAISED_MAX, TALK_SHORT_MAX, TALK_SUMMARY_MAX, talkGuide, talkManagerList, talkPrep, visibleTo,
+  ROUND_ASSIGNMENTS_MAX, ROUND_GROUPS_MAX, ROUND_INTERVIEWERS_MAX, ROUND_ROOM_MAX, ROUND_TITLE_MAX,
+} from "@ng/core";
+import { prisma } from "@ng/db";
 import { displayNames } from "./admin.js";
 import type { Deps } from "./app.js";
-import { body, discordId, text, type Env } from "./http.js";
+import { body, discordId, text, type Ctx, type Env } from "./http.js";
 
 const MAX_PEOPLE = 30;
 
@@ -44,6 +50,164 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
     const b = await body(c, z.object({ discordId, subject: text(300), attendees: z.string().max(1000), notes: text(1000) }));
     const t = await addTalk(c.get("actor"), { ...b, attendees: await people(b.attendees, "מי שנכח בשיחה") });
     return c.json({ number: t.number }, 201);
+  });
+
+  // ---------- שיחות אישיות לצוות: סבבים ----------
+  // כל ההנהלה רואה את לוח ההתקדמות. מראיין רואה ורושם רק את מי ששויך אליו. ניהול סבבים: הבעלים ומי שקיבל הרשאה
+
+  const manages = (c: Ctx) => canManageTalks(c.get("actor").id, c.get("owner"));
+  const requireManage = async (c: Ctx) => {
+    if (!(await manages(c))) throw new NgError("רק מי שמנהל סבבי שיחות יכול לעשות את זה", "FORBIDDEN");
+  };
+  const optional = (max: number) => z.string().trim().max(max).default("");
+  const when = z.string().datetime({ offset: true }).nullable().default(null);
+  const roundSchema = z.object({
+    title: text(ROUND_TITLE_MAX),
+    startsAt: when,
+    dueAt: when,
+    mode: z.enum(["RANKS", "MANUAL", "GENERAL"]),
+    groups: z.array(z.object({
+      name: text(60),
+      rankKeys: z.array(z.string().max(40)).max(20),
+      interviewerIds: z.array(discordId).max(ROUND_INTERVIEWERS_MAX),
+      room: optional(ROUND_ROOM_MAX),
+    }).strict()).max(ROUND_GROUPS_MAX).default([]),
+    assignments: z.array(z.object({ staffDiscordId: discordId, interviewerId: discordId }).strict()).max(ROUND_ASSIGNMENTS_MAX).default([]),
+  }).strict();
+
+  /** בודק שכל אחראי קיים בדיסקורד, כדי שמזהה שגוי לא ייכנס לסבב */
+  async function checkInterviewers(ids: string[]) {
+    for (const id of new Set(ids)) {
+      if (!(await deps.discord.user(id))) throw new NgError(`אין בדיסקורד משתמש עם ה-ID ${id}. כדאי לבדוק שהמספר הועתק נכון`);
+    }
+  }
+  const roundInput = async (c: Ctx) => {
+    const b = await body(c, roundSchema);
+    await checkInterviewers([...b.groups.flatMap((g) => g.interviewerIds), ...b.assignments.map((a) => a.interviewerId)]);
+    return { ...b, startsAt: b.startsAt ? new Date(b.startsAt) : null, dueAt: b.dueAt ? new Date(b.dueAt) : null };
+  };
+
+  app.get("/mgmt-log/rounds", async (c) => {
+    const [rounds, canManage, guide] = await Promise.all([listRounds(), manages(c), talkGuide()]);
+    // עריכת פרקי המדריך: אותה הרשאה של עריכת ההדרכות
+    const canEditGuide = c.get("owner") || (c.get("role") === "manager" && c.get("perms").has("content"));
+    return c.json({ rounds, canManage, isOwner: c.get("owner"), canEditGuide, guide });
+  });
+
+  /** סבב מלא לעריכה: קבוצות ושיוכים עם שמות */
+  app.get("/mgmt-log/rounds/:id", async (c) => {
+    await requireManage(c);
+    const round = await getRound(c.req.param("id"));
+    if (!round) throw new NgError("הסבב לא נמצא", "NOT_FOUND");
+    const names = await displayNames(deps, [...round.groups.flatMap((g) => g.interviewerIds), ...round.assignments.flatMap((a) => [a.staffDiscordId, a.interviewerId])]);
+    return c.json({ ...round, names: Object.fromEntries(names) });
+  });
+
+  /** מה צריך כדי לבנות סבב: הדרגות, חברי הצוות לשיוך ידני, וחברי ההנהלה שאפשר לבחור כמראיינים */
+  app.get("/mgmt-log/round-options", async (c) => {
+    await requireManage(c);
+    const [ranks, staff, mgmt] = await Promise.all([
+      prisma.rankConfig.findMany({ orderBy: { level: "desc" }, select: { key: true, displayName: true } }),
+      prisma.staffMember.findMany({
+        where: { status: { not: "REMOVED" } }, orderBy: [{ rank: { level: "desc" } }, { niceName: "asc" }],
+        select: { discordId: true, niceName: true, rankKey: true },
+      }),
+      talkManagerList(),
+    ]);
+    return c.json({ ranks, staff, mgmt: mgmt.map(({ discordId, name }) => ({ discordId, name })) });
+  });
+
+  app.post("/mgmt-log/rounds", async (c) => {
+    await requireManage(c);
+    const r = await saveRound(c.get("actor"), await roundInput(c));
+    return c.json({ id: r.id, number: r.number }, 201);
+  });
+
+  app.post("/mgmt-log/rounds/:id", async (c) => {
+    await requireManage(c);
+    const r = await saveRound(c.get("actor"), await roundInput(c), c.req.param("id"));
+    return c.json({ id: r.id, number: r.number });
+  });
+
+  app.post("/mgmt-log/rounds/:id/close", async (c) => {
+    await requireManage(c);
+    await closeRound(c.get("actor"), c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  /** לוח ההתקדמות (לכולם) ורשימת חברי הצוות (רק מי שהצופה אחראי עליו, או הכול למנהל סבבים) */
+  app.get("/mgmt-log/rounds/:id/progress", async (c) => {
+    const me = c.get("actor").id;
+    const [{ round, members }, canManage] = await Promise.all([roundMembers(c.req.param("id")), manages(c)]);
+    const buckets = roundBuckets(round, members);
+    const visible = members.filter(visibleTo(round.mode, me, canManage));
+    const ids = [...buckets.flatMap((b) => b.interviewerIds), ...visible.flatMap((m) => [...m.interviewerIds, ...(m.talk ? [m.talk.by] : [])])];
+    const names = await displayNames(deps, ids);
+    const { groups, assignments: _assignments, ...head } = round;
+    return c.json({
+      round: { ...head, groups: groups.map(({ id, name, rankKeys, interviewerIds, room }) => ({ id, name, rankKeys, interviewerIds, room })) },
+      canManage,
+      totals: roundTotals(members),
+      buckets,
+      members: visible,
+      mine: members.filter((m) => m.interviewerIds.includes(me)).map((m) => m.discordId),
+      names: Object.fromEntries(names),
+    });
+  });
+
+  /** מה לעבור עליו לפני השיחה. רק על מי שהצופה אחראי עליו בסבב (או מנהל סבבים) */
+  app.get("/mgmt-log/rounds/:id/prep/:discordId", async (c) => {
+    const staffId = c.req.param("discordId");
+    if (!/^\d{17,20}$/.test(staffId)) throw new NgError("מספר משתמש בדיסקורד לא תקין");
+    const { round } = await roundMemberFor(c.req.param("id"), staffId, c.get("actor").id, await manages(c), { allowClosed: true });
+    const prep = await talkPrep(staffId);
+    const names = await displayNames(deps, prep.talks.map((t) => t.by));
+    return c.json({ ...prep, guildId: deps.config.guildId, roundTitle: round.title, names: Object.fromEntries(names) });
+  });
+
+  /** התפקדות שיחה אישית: נרשמת כמו /talk add, עם שלושת שדות הסיכום */
+  app.post("/mgmt-log/rounds/:id/talks", async (c) => {
+    const b = await body(c, z.object({
+      discordId,
+      attendees: z.string().max(1000).default(""),
+      raised: text(TALK_RAISED_MAX),
+      mgmtNotes: optional(TALK_MGMT_NOTES_MAX),
+      summary: text(TALK_SUMMARY_MAX),
+      minChange: optional(TALK_SHORT_MAX),
+      followUp: optional(TALK_SHORT_MAX),
+    }).strict());
+    const actor = c.get("actor");
+    const { round } = await roundMemberFor(c.req.param("id"), b.discordId, actor.id, await manages(c));
+    // מי שרושם תמיד נכח. אפשר להוסיף עוד חברי הנהלה
+    const extra = b.attendees.trim() ? await people(b.attendees, "מי שנכח בשיחה") : [];
+    const t = await addTalk(actor, {
+      discordId: b.discordId, subject: round.title, attendees: [...new Set([actor.id, ...extra])], notes: b.summary,
+      roundId: round.id, raised: b.raised, mgmtNotes: b.mgmtNotes, summary: b.summary, minChange: b.minChange, followUp: b.followUp,
+    });
+    return c.json({ id: t.id, number: t.number }, 201);
+  });
+
+  /** נושא מעקב טופל: מי שרשם את השיחה, מי שנכח בה, או מנהל סבבים */
+  app.post("/mgmt-log/talks/:id/follow-up-done", async (c) => {
+    const me = c.get("actor").id;
+    const t = await prisma.staffTalk.findUnique({ where: { id: c.req.param("id") }, select: { by: true, attendees: true } });
+    if (!t) throw new NgError("השיחה לא נמצאה", "NOT_FOUND");
+    if (t.by !== me && !t.attendees.includes(me)) await requireManage(c);
+    await completeFollowUp(c.get("actor"), c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  /** הרשאת ניהול סבבים: רק הבעלים רואים, נותנים ושוללים */
+  app.get("/mgmt-log/talk-managers", async (c) => {
+    if (!c.get("owner")) throw new NgError("רק הבעלים מנהלים את ההרשאה הזו", "FORBIDDEN");
+    return c.json(await talkManagerList());
+  });
+
+  app.post("/mgmt-log/talk-managers/:discordId", async (c) => {
+    if (!c.get("owner")) throw new NgError("רק הבעלים מנהלים את ההרשאה הזו", "FORBIDDEN");
+    const { on } = await body(c, z.object({ on: z.boolean() }).strict());
+    await setTalksManager(c.get("actor"), c.req.param("discordId"), on);
+    return c.json({ ok: true });
   });
 
   app.post("/mgmt-log/talks/:id/hide", hideGate, async (c) => {

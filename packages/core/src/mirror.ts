@@ -1,4 +1,5 @@
 import { formatShortDate, formatSlashDate } from "./dates.js";
+import { TALK_MGMT_NOTES_MAX, TALK_RAISED_MAX, TALK_SHORT_MAX, TALK_SUMMARY_MAX } from "./talkLimits.js";
 
 /** ערוצי ההתפקדויות בשרת השני */
 export const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings", "teleports", "events"] as const;
@@ -119,7 +120,15 @@ export function renderMirror(
         `תיוג החבר צוות: ${tag}`,
         `נושא השיחה: ${text(p.subject, 300)}`,
         `חברי ההנהלה שנכחו בשיחה: ${tags(attendees)}`,
-        `הערות: ${text(p.notes, 1000)}`,
+        // שיחה אישית בסבב: שלושת שדות הסיכום במקום "הערות" (ההערות שם הן הסיכום)
+        ...(p.roundId
+          ? [
+            `דברים שעלו בשיחה: ${text(p.raised, TALK_RAISED_MAX)}`,
+            `הערות הנהלה: ${text(p.mgmtNotes, TALK_MGMT_NOTES_MAX)}`,
+            `סיכום: ${text(p.summary, TALK_SUMMARY_MAX)}`,
+            ...(typeof p.minChange === "string" && p.minChange.trim() ? [`עדכון במינימום: ${text(p.minChange, TALK_SHORT_MAX)}`] : []),
+          ]
+          : [`הערות: ${text(p.notes, 1000)}`]),
       ], [target, ...attendees]);
     }
     case "trainings": {

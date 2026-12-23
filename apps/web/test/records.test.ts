@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announceMissing, blockMissing, blockText, emptyAnnounce, emptyEventRecord, eventAnnounceText, eventRecordMissing, eventRecordText, idsIn, mentions, MISSING, talkText, teleportItems, teleportMissing, teleportText, trainingText } from "../src/lib/records";
+import { announceMissing, blockMissing, blockText, emptyAnnounce, emptyEventRecord, eventAnnounceText, eventRecordMissing, eventRecordText, idsIn, mentions, MISSING, talkSummaryText, talkText, teleportItems, teleportMissing, teleportText, trainingText } from "../src/lib/records";
 
 const A = "123456789012345678", B = "876543210987654321";
 
@@ -78,5 +78,18 @@ describe("events", () => {
     expect(t).toContain(`תיוג חברי הצוות שנכחו באיוונט: ${MISSING}`);
     expect(t).toContain("סכום הפרס שניתן למנצחים (סכום כולל): 150 אלף");
     expect(eventRecordMissing(f)).toEqual(["חברי הצוות שנכחו", "הסבר", "מה שוגר"]);
+  });
+});
+
+describe("personal talk summary", () => {
+  it("follows the management format, and says when there are no management notes", () => {
+    const text = talkSummaryText("דני", { raised: "הכול טוב", mgmtNotes: "", summary: "ממשיך כרגיל" });
+    expect(text).toBe([
+      "### סיכום שיחה אישית ומשמעת | דני", "", "**דברים שעלו בשיחה:**", "הכול טוב", "", "**הערות הנהלה:**", "אין", "", "**סיכום:**", "ממשיך כרגיל",
+    ].join("\n"));
+  });
+
+  it("marks what is still missing", () => {
+    expect(talkSummaryText("", { raised: " ", mgmtNotes: "x", summary: "" })).toContain(`| ${MISSING}`);
   });
 });

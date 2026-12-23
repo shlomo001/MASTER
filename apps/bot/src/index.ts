@@ -1,7 +1,7 @@
 import "./load-env.js";
 import "./proxy.js";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
-import { seedContent, seedRanks } from "@ng/core";
+import { seedContent, seedRanks, seedTalkGuide } from "@ng/core";
 import { handleAutocomplete, handleCommand, handleStaffStatusMenu, registerCommands, STAFF_STATUS_MENU } from "./commands.js";
 import { handleTalkDoneModal, handleTalkPick, TALK_DONE, TALK_PICK } from "./talkBoard.js";
 import { env } from "./env.js";
@@ -50,6 +50,10 @@ client.once(Events.ClientReady, async (c) => {
   await seedContent()
     .then((n) => { if (n.commands || n.params || n.chapters) console.log(`[content] seeded ${n.commands} commands, ${n.params} fields, ${n.chapters} chapters`); })
     .catch((e) => reportError("התוכן ההתחלתי של הפקודות וההדרכות", e));
+  // המדריך לשיחות האישיות: נכנס פעם אחת, גם כשכבר יש הדרכות
+  await seedTalkGuide()
+    .then((n) => { if (n) console.log(`[content] seeded the personal talk guide (${n} chapters)`); })
+    .catch((e) => reportError("המדריך לשיחות האישיות", e));
   await loadOverrides();
   // ערוץ החריגים: הרשאת תיוג לבוט בערוץ (אם הוגדר)
   await prepareExceptionsChannel(c);

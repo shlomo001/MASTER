@@ -8,6 +8,7 @@ import { MgmtPage } from "./pages/Mgmt";
 import { MgmtLogPage } from "./pages/MgmtLog";
 import { CommandsPage } from "./pages/Commands";
 import { TrainingsPage } from "./pages/Trainings";
+import { TalksPage } from "./pages/Talks";
 import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
 import { WarningsPage } from "./pages/admin/Warnings";
@@ -131,6 +132,7 @@ function Shell({ me }: { me: Me }) {
     ...(seesTrainings ? [{ to: "/trainings", label: "הדרכות", icon: "🎓" }] : []),
     ...(me.mgmtAdmin ? [{ to: "/mgmt", label: "הנהלה", icon: "👑" }] : []),
     ...(me.owner || me.mgmtMember || me.mgmtAdmin ? [{ to: "/records", label: "התפקדויות", icon: "📋" }] : []),
+    ...(me.owner || me.mgmtMember || me.mgmtAdmin ? [{ to: "/talks", label: "שיחות אישיות", icon: "💬" }] : []),
     ...(!manager && can("talks") ? [{ to: "/admin/talks", label: "צריכים שיחה", icon: "🗣️" }] : []),
     ...(!manager && can("ai") ? [{ to: "/admin/assistant", label: "עוזר AI", icon: "🤖" }] : []),
     ...(manager ? NAV.filter((n) => can(n.need)).map(({ to, label, icon }) => ({ to, label, icon })) : []),
@@ -164,6 +166,8 @@ function Shell({ me }: { me: Me }) {
             {/* הנהלה (מעל הצוות): רק מנהל קהילה ומעלה, בלי קשר למטריצת ההרשאות */}
             {me.mgmtAdmin && !isFav("/mgmt") && <NavItem to="/mgmt" label="הנהלה" />}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && !isFav("/records") && <NavItem to="/records" label="התפקדויות" />}
+            {/* שיחות אישיות: כל ההנהלה (השרת אוכף מי רואה מה) */}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && !isFav("/talks") && <NavItem to="/talks" label="שיחות אישיות" />}
             {!manager && can("talks") && !isFav("/admin/talks") && <NavItem to="/admin/talks" label="צריכים שיחה" />}
             {!manager && can("ai") && !isFav("/admin/assistant") && <NavItem to="/admin/assistant" label="עוזר AI" />}
             {manager && NAV.filter((n) => can(n.need)).map((n) => (
@@ -189,6 +193,7 @@ function Shell({ me }: { me: Me }) {
             {seesTrainings && <Route path="/trainings" element={<TrainingsPage />} />}
             {me.mgmtAdmin && <Route path="/mgmt/*" element={<MgmtPage />} />}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/records" element={<MgmtLogPage />} />}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/talks" element={<TalksPage />} />}
             {(manager ? allowed("/admin/talks") : can("talks")) && <Route path="/admin/talks" element={<TalkNeedsPage />} />}
             {can("ai") && <Route path="/admin/assistant" element={<AssistantPage />} />}
             {manager && (
