@@ -18,7 +18,6 @@ const discord = {
   rolesOf: vi.fn(async () => []),
   membersOf: vi.fn(async () => []),
 } as DiscordApi;
-process.env.OWNER_IDS = U.owner; // הליבה קוראת את הבעלים מכאן, כמו בשרת
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] },
   discord,
@@ -67,25 +66,37 @@ describe("duty API", () => {
     expect((await get("/duty/config", await as(U.owner))).status).toBe(200);
   });
 
-  it("the owner can be added by hand to a week, though not in management", async () => {
+  it("holders of a role that removes from management (owner role) show under that role, unchecked by default", async () => {
+    const OWNER_ROLE = "900000000000000001";
+    const BOSS = "100000000000000206";
+    await updateSettings({ mgmt: { adminRoleId: R.admin, ignoredRoleIds: [], excludedRoleIds: [OWNER_ROLE] } });
+    vi.mocked(discord.rolesOf).mockResolvedValueOnce([
+      { id: OWNER_ROLE, name: "בעלים", position: 20, managed: false },
+      { id: R.admin, name: "מנהל קהילה", position: 12, managed: false },
+    ]);
+    vi.mocked(discord.membersOf).mockResolvedValueOnce([
+      { id: BOSS, name: "הבוס", roleIds: [OWNER_ROLE], bot: false },
+      { id: U.b, name: "אריאל", roleIds: [R.mod], bot: false },
+      { id: "100000000000000299", name: "bot", roleIds: [OWNER_ROLE], bot: true },
+    ]);
     const cookie = await as(U.owner);
-    const board = (await (await get("/duty", cookie)).json()) as Board;
-    const cfg = (await (await get("/duty/config", cookie)).json()) as {
-      roles: { id: string; name: string; on: boolean; count: number }[]; people: { discordId: string; roleId: string; inPool: boolean; why: string | null }[];
-    };
-    // הבעלים: דרגה משלהם, מעל כולם, לא מסומנת כברירת מחדל
-    expect(cfg.roles[0]).toMatchObject({ id: "owner", name: "בעלים", on: false, count: 1 });
-    expect(cfg.people.find((p) => p.discordId === U.owner)).toMatchObject({ roleId: "owner", inPool: false, why: "מעל התקרה" });
-    const week = board.current!.weeks[0]!;
-    expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.owner }, cookie)).status).toBe(201);
-    expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.outsider }, cookie)).status).toBe(400);
-    const after = (await (await get("/duty", cookie)).json()) as { current: { weeks: { slots: { discordId: string | null }[] }[] } };
-    expect(after.current.weeks[0]!.slots.some((s) => s.discordId === U.owner)).toBe(true);
+    type Cfg = { roles: { id: string; name: string; on: boolean; count: number }[]; people: { discordId: string; name: string; roleId: string; inPool: boolean; why: string | null }[] };
+    const cfg = (await (await get("/duty/config", cookie)).json()) as Cfg;
+    expect(cfg.roles[0]).toMatchObject({ id: OWNER_ROLE, name: "בעלים", on: false, count: 1 });
+    expect(cfg.people.find((p) => p.discordId === BOSS)).toMatchObject({ name: "הבוס", roleId: OWNER_ROLE, inPool: false, why: "מעל התקרה" });
+    expect(cfg.people.some((p) => p.discordId === U.owner)).toBe(false);
 
-    // סימון הדרגה מכניס את הבעלים לערבוב
-    expect((await post("/duty/config", { roleIds: ["owner", R.admin, R.mod], includeIds: [], excludeIds: [], reminderText: "" }, cookie)).status).toBe(200);
-    const cfg2 = (await (await get("/duty/config", cookie)).json()) as typeof cfg;
-    expect(cfg2.roles.find((r) => r.id === "owner")!.on).toBe(true);
-    expect(cfg2.people.find((p) => p.discordId === U.owner)!.inPool).toBe(true);
+    // אפשר להוסיף אותו ידנית לשבוע, ואת מי שלא ברשימה לא
+    const board = (await (await get("/duty", cookie)).json()) as Board;
+    const week = board.current!.weeks[0]!;
+    expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: BOSS }, cookie)).status).toBe(201);
+    expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.outsider }, cookie)).status).toBe(400);
+
+    // סימון הרול מכניס לערבוב. תקלה בדיסקורד משאירה את הרשימה הקודמת
+    vi.mocked(discord.rolesOf).mockRejectedValueOnce(new Error("down"));
+    expect((await post("/duty/config", { roleIds: [OWNER_ROLE, R.admin, R.mod], includeIds: [], excludeIds: [], reminderText: "" }, cookie)).status).toBe(200);
+    const cfg2 = (await (await get("/duty/config", cookie)).json()) as Cfg;
+    expect(cfg2.roles.find((r) => r.id === OWNER_ROLE)!.on).toBe(true);
+    expect(cfg2.people.find((p) => p.discordId === BOSS)!.inPool).toBe(true);
   });
 });

@@ -788,6 +788,8 @@ model DutyConfig {
   excludeIds   String[]
   /** נוסח התזכורת. ריק = ברירת המחדל */
   reminderText String   @default("")
+  /** מחזיקי רולים שמוציאים מההנהלה (למשל "בעלים"), כפי שנקראו מדיסקורד באתר: [{discordId, name, roleId, roleName, position}] */
+  extras       Json     @default("[]")
   updatedBy    String?
   updatedAt    DateTime @updatedAt
 }
