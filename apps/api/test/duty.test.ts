@@ -65,4 +65,16 @@ describe("duty API", () => {
     expect((await post(`/duty/weeks/${week.id}/slots`, { name: "אורח" }, await as(U.owner))).status).toBe(201);
     expect((await get("/duty/config", await as(U.owner))).status).toBe(200);
   });
+
+  it("the owner can be added by hand to a week, though not in management", async () => {
+    const cookie = await as(U.owner);
+    const board = (await (await get("/duty", cookie)).json()) as Board;
+    const cfg = (await (await get("/duty/config", cookie)).json()) as { owners: { discordId: string; name: string }[] };
+    expect(cfg.owners.map((o) => o.discordId)).toEqual([U.owner]);
+    const week = board.current!.weeks[0]!;
+    expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.owner }, cookie)).status).toBe(201);
+    expect((await post(`/duty/weeks/${week.id}/slots`, { discordId: U.outsider }, cookie)).status).toBe(400);
+    const after = (await (await get("/duty", cookie)).json()) as { current: { weeks: { slots: { discordId: string | null }[] }[] } };
+    expect(after.current.weeks[0]!.slots.some((s) => s.discordId === U.owner)).toBe(true);
+  });
 });
