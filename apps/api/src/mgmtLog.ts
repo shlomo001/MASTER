@@ -2,7 +2,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
   addEventRecord, addRoundTalk, addTalk, addTeleport, addTraining, canManageTalks, closeRound, completeFollowUp, getRound, hideTalk, hideTraining, listRounds,
-  listTalks, listTrainings, NgError, parseUserIds, roundBuckets, roundMemberFor, roundMembers, roundTotals, saveRound, setTalksManager,
+  assignmentInterviewers, listTalks, listTrainings, NgError, parseUserIds, roundBuckets, roundMemberFor, roundMembers, roundTotals, saveRound, setTalksManager,
   TALK_MGMT_NOTES_MAX, TALK_RAISED_MAX, TALK_SHORT_MAX, TALK_SUMMARY_MAX, talkGuide, talkManagerList, talkPrep, visibleTo,
   ROUND_ASSIGNMENTS_MAX, ROUND_GROUPS_MAX, ROUND_INTERVIEWERS_MAX, ROUND_ROOM_MAX, ROUND_TITLE_MAX,
 } from "@ng/core";
@@ -72,7 +72,7 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
       interviewerIds: z.array(discordId).max(ROUND_INTERVIEWERS_MAX),
       room: optional(ROUND_ROOM_MAX),
     }).strict()).max(ROUND_GROUPS_MAX).default([]),
-    assignments: z.array(z.object({ staffDiscordId: discordId, interviewerId: discordId }).strict()).max(ROUND_ASSIGNMENTS_MAX).default([]),
+    assignments: z.array(z.object({ staffDiscordId: discordId, interviewerId: discordId, secondInterviewerId: discordId.nullable().default(null) }).strict()).max(ROUND_ASSIGNMENTS_MAX).default([]),
   }).strict();
 
   /** בודק שכל אחראי קיים בדיסקורד, כדי שמזהה שגוי לא ייכנס לסבב */
@@ -83,7 +83,7 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
   }
   const roundInput = async (c: Ctx) => {
     const b = await body(c, roundSchema);
-    await checkInterviewers([...b.groups.flatMap((g) => g.interviewerIds), ...b.assignments.map((a) => a.interviewerId)]);
+    await checkInterviewers([...b.groups.flatMap((g) => g.interviewerIds), ...b.assignments.flatMap(assignmentInterviewers)]);
     return { ...b, startsAt: b.startsAt ? new Date(b.startsAt) : null, dueAt: b.dueAt ? new Date(b.dueAt) : null };
   };
 
@@ -99,7 +99,7 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
     await requireManage(c);
     const round = await getRound(c.req.param("id"));
     if (!round) throw new NgError("הסבב לא נמצא", "NOT_FOUND");
-    const names = await displayNames(deps, [...round.groups.flatMap((g) => g.interviewerIds), ...round.assignments.flatMap((a) => [a.staffDiscordId, a.interviewerId])]);
+    const names = await displayNames(deps, [...round.groups.flatMap((g) => g.interviewerIds), ...round.assignments.flatMap((a) => [a.staffDiscordId, ...assignmentInterviewers(a)])]);
     return c.json({ ...round, names: Object.fromEntries(names) });
   });
 
