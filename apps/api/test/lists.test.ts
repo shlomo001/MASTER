@@ -15,6 +15,8 @@ const discord = {
   roles: vi.fn(async () => [{ id: R.manager, name: "Manager", position: 3, managed: false }]),
   channels: vi.fn(async () => []),
   channelsOf: vi.fn(async () => []),
+  rolesOf: vi.fn(async () => []),
+  membersOf: vi.fn(async () => []),
 } as DiscordApi;
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [] },

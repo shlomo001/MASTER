@@ -10,7 +10,7 @@ import {
   OWNER_ONLY_BY_DEFAULT, PERM_INHERIT, PERM_KEYS, PERM_LABELS, type PermMatrix,
   setBlacklistLock, setRankHoldLock, type RoleLevel, MAX_ATTEMPTS, retryPending,
   activityHistory, describeAudit, formatDate, getReport, listReports, MIRROR_KINDS, publishWeeklyReport, routeAudit, toCsv, weeklyCounts, memberTalkNeeds,
-  AI_MODELS, type AiModel,
+  AI_MODELS, type AiModel, MGMT_SOURCES, mgmtEntryOf, previewMgmtSync, type MgmtSyncEntry,
 } from "@ng/core";
 import { monthSpend } from "./ai/budget.js";
 import type { Deps } from "./app.js";
@@ -359,6 +359,37 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     return c.json(await updateRank(c.get("actor"), c.req.param("key"), b));
   });
 
+  const mgmtPatch = z.object({
+    adminRoleId: snowflake.nullable(), ignoredRoleIds: z.array(snowflake).max(50), excludedRoleIds: z.array(snowflake).max(50),
+    source: z.enum(MGMT_SOURCES), secondRoleIds: z.array(snowflake).max(50), secondExcludedRoleIds: z.array(snowflake).max(50),
+  }).partial();
+
+  /** הגדרות ההנהלה אחרי השינוי. נזרק אם השרת השני נבחר בלי שרת או בלי רולים (זה היה מוציא את כולם) */
+  const nextMgmt = (s: Settings, patch: z.infer<typeof mgmtPatch>, secondGuildId: string | null) => {
+    const next = { ...s.mgmt, ...patch };
+    if (next.source === "second") {
+      if (!secondGuildId) throw new NgError("כדי לזהות הנהלה לפי השרת השני צריך קודם לקבוע את השרת השני");
+      if (!next.secondRoleIds?.length) throw new NgError("בחר לפחות רול אחד בשרת השני שנחשב הנהלה");
+    }
+    return next;
+  };
+
+  /** מה יקרה לרשימת ההנהלה עם ההגדרות האלה, בלי לשנות כלום */
+  const previewMgmt = async (cfg: Settings["mgmt"], secondGuildId: string | null) => {
+    const guildId = cfg.source === "second" ? secondGuildId! : deps.config.guildId;
+    const [roles, members, ranks] = await Promise.all([
+      deps.discord.rolesOf(guildId), deps.discord.membersOf(guildId),
+      prisma.rankConfig.findMany({ where: { roleId: { not: null } }, select: { roleId: true } }),
+    ]).catch((e: Error) => {
+      throw new NgError(cfg.source === "second"
+        ? `אי אפשר לקרוא את חברי השרת השני. צריך שהבוט יהיה בשרת ושתהיה לו גישה לרשימת החברים (${e.message.slice(0, 80)})`
+        : `אי אפשר לקרוא את חברי השרת הראשי (${e.message.slice(0, 80)})`);
+    });
+    const view = { roles, everyoneId: guildId, rankRoleIds: ranks.map((r) => r.roleId!) };
+    const list = members.map((m) => mgmtEntryOf(m, view, cfg)).filter((e): e is MgmtSyncEntry => !!e);
+    return { source: cfg.source, total: list.length, ...(await previewMgmtSync(list)) };
+  };
+
   // רול הניהול וערוצי ההתראות והדוחות לא נערכים מהאתר (נקבעים ב-/setup)
   const settingsPatch = z.object({
     activityChannelId: snowflake.nullable(), archiveCategoryId: snowflake.nullable(), approvalRoleId: snowflake.nullable(),
@@ -375,7 +406,7 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     activityStreak: z.object({ enabled: z.boolean(), weeks: z.number().int().min(1).max(12) }).partial(),
     talkNeeds: z.object({ enabled: z.boolean(), seriousWeeks: z.number().int().min(2).max(12) }).partial().strict(),
     promoActiveWeeks: z.number().int().min(0).max(12),
-    mgmt: z.object({ adminRoleId: snowflake.nullable(), ignoredRoleIds: z.array(snowflake).max(50), excludedRoleIds: z.array(snowflake).max(50) }).partial(),
+    mgmt: mgmtPatch,
     secondGuild: z.object({ guildId: snowflake.nullable() }),
     activitySource: z.object({
       enabled: z.boolean(), dryRun: z.boolean(),
@@ -426,13 +457,20 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     // העוזר עולה כסף: רק הבעלים קובעים את התקציב ואת המודל
     if (b.ai && !c.get("owner")) throw new NgError("רק הבעלים יכולים לשנות את הגדרות העוזר", "FORBIDDEN");
     const before = await getSettings();
+    // גם הסרת השרת השני נבדקת: אם ההנהלה לפיו, אי אפשר להשאיר אותה בלי שרת
+    const mgmtAfter = b.mgmt || b.secondGuild ? nextMgmt(before, b.mgmt ?? {}, b.secondGuild ? b.secondGuild.guildId : before.secondGuild.guildId) : before.mgmt;
+    // שינוי מכוון של מקור ההנהלה או של הרולים בשרת השני (אחרי תצוגה מקדימה): מותר שהרבה ייצאו בבת אחת
+    const same = (a: string[] = [], c: string[] = []) => a.length === c.length && a.every((x) => c.includes(x));
+    const mgmtSourceChanged = mgmtAfter.source !== before.mgmt.source
+      || (mgmtAfter.source === "second" && (!same(mgmtAfter.secondRoleIds, before.mgmt.secondRoleIds) || !same(mgmtAfter.secondExcludedRoleIds, before.mgmt.secondExcludedRoleIds)))
+      || (mgmtAfter.source === "second" && !!b.secondGuild && b.secondGuild.guildId !== before.secondGuild.guildId);
     // הפעלה: רק מה שקורה מעכשיו נשלח
     const mirror = b.mirror?.enabled && !before.mirror.enabled ? { ...b.mirror, since: new Date().toISOString() } : b.mirror;
     await updateSettings({ ...b, ...(mirror ? { mirror } : {}) } as Partial<Settings>);
     await audit(c.get("actor"), "config.settings", undefined, b);
     if (b.secondGuild && b.secondGuild.guildId !== before.secondGuild.guildId) await enqueue("register_commands", {});
     // הגדרות ההנהלה השתנו: הבוט מחשב מחדש מי הנהלה (בלי לחכות לסנכרון השעתי)
-    if (b.mgmt) await enqueue("sync_mgmt", {});
+    if (b.mgmt || mgmtSourceChanged) await enqueue("sync_mgmt", mgmtSourceChanged ? { force: true } : {});
     return c.json({ ok: true });
   });
 
@@ -443,6 +481,20 @@ export function registerAdmin(app: Hono<Env>, deps: Deps, gw: DiscordGateway) {
     const { guildId } = (await getSettings()).secondGuild;
     const channels = guildId ? await deps.discord.channelsOf(guildId).catch(() => null) : null;
     return c.json({ joined: !!channels, channels: channels ?? [] });
+  });
+
+  // הרולים של השרת השני, לבחירת רולי ההנהלה. לפני שהבוט נכנס אליו דיסקורד מסרב, וזה מצב רגיל
+  app.get("/admin/discord/second-guild/roles", async (c) => {
+    const { guildId } = (await getSettings()).secondGuild;
+    const roles = guildId ? await deps.discord.rolesOf(guildId).catch(() => null) : null;
+    return c.json({ joined: !!roles, roles: roles ?? [] });
+  });
+
+  // תצוגה מקדימה: מי ייכנס להנהלה, מי ייצא ומי ישנה דרגה, עם ההגדרות שבטופס (לפני שמירה)
+  app.post("/admin/config/mgmt-preview", async (c) => {
+    const b = await body(c, mgmtPatch.strict());
+    const s = await getSettings();
+    return c.json(await previewMgmt(nextMgmt(s, b, s.secondGuild.guildId), s.secondGuild.guildId));
   });
 
   // ---------- דוח, מצב המערכת, סנכרון ----------

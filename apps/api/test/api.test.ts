@@ -21,6 +21,8 @@ const discord: DiscordApi = {
   ]),
   channels: vi.fn(async () => []),
   channelsOf: vi.fn(async () => []),
+  rolesOf: vi.fn(async () => []),
+  membersOf: vi.fn(async () => []),
 };
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN, "http://localhost:5173"], cookieSecure: true, ownerIds: [id.boss] },

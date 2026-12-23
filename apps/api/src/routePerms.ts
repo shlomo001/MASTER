@@ -54,6 +54,7 @@ const TABLE: [method: string, path: RegExp, need: Need, standalone?: "standalone
   ["POST", /^\/api\/admin\/rankholds\/\d+\/lock$/, "rankhold.lock"],
   ["GET", /^\/api\/admin\/config$/, "view"],
   ["PATCH", /^\/api\/admin\/config\/.+$/, "settings"],
+  ["POST", /^\/api\/admin\/config\/mgmt-preview$/, "settings"],
   ["GET", /^\/api\/admin\/discord\/.+$/, "settings"],
   ["GET", /^\/api\/admin\/report$/, "view"],
   ["POST", /^\/api\/admin\/report\/send$/, "maintenance"],
