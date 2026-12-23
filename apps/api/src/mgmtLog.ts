@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   addEventRecord, addRoundTalk, addTalk, addTeleport, addTraining, canManageTalks, closeRound, completeFollowUp, getRound, hideTalk, hideTraining, listRounds,
   assignmentInterviewers, listTalks, listTrainings, NgError, parseUserIds, roundBuckets, roundMemberFor, roundMembers, roundTotals, saveRound, setTalksManager,
-  TALK_MGMT_NOTES_MAX, TALK_RAISED_MAX, TALK_SHORT_MAX, TALK_SUMMARY_MAX, talkGuide, talkManagerList, talkPrep, visibleTo,
+  TALK_TEXT_MAX, talkGuide, talkManagerList, talkPrep, visibleTo,
   ROUND_ASSIGNMENTS_MAX, ROUND_GROUPS_MAX, ROUND_INTERVIEWERS_MAX, ROUND_ROOM_MAX, ROUND_TITLE_MAX,
 } from "@ng/core";
 import { prisma } from "@ng/db";
@@ -170,11 +170,12 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
     const b = await body(c, z.object({
       discordId,
       attendees: z.string().max(1000).default(""),
-      raised: text(TALK_RAISED_MAX),
-      mgmtNotes: optional(TALK_MGMT_NOTES_MAX),
-      summary: text(TALK_SUMMARY_MAX),
-      minChange: optional(TALK_SHORT_MAX),
-      followUp: optional(TALK_SHORT_MAX),
+      // בלי הגבלה באתר. התקרה רק נגד בקשה ענקית
+      raised: text(TALK_TEXT_MAX),
+      mgmtNotes: optional(TALK_TEXT_MAX),
+      summary: text(TALK_TEXT_MAX),
+      minChange: optional(TALK_TEXT_MAX),
+      followUp: optional(TALK_TEXT_MAX),
       // הסיכום גם לחדר האישי של חבר הצוות (הבוט שולח)
       sendToRoom: z.boolean().default(false),
     }).strict());

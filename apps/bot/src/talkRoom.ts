@@ -1,6 +1,6 @@
 import type { Client } from "discord.js";
 import { prisma } from "@ng/db";
-import { talkRoomText, type DiscordGateway } from "@ng/core";
+import { splitDiscord, talkRoomText, type DiscordGateway } from "@ng/core";
 
 /** ערוץ שנמחק או שאין לבוט גישה אליו: אין טעם לנסות שוב. כל שגיאה אחרת (רשת, דיסקורד) נזרקת ומנוסה שוב */
 const GONE = new Set([10003, 50001]);
@@ -26,5 +26,9 @@ export async function sendTalkRoom(client: Client, gw: DiscordGateway, talkId: s
     return;
   }
   const text = talkRoomText(staff.niceName, { raised: talk.raised ?? "", mgmtNotes: talk.mgmtNotes ?? "", summary: talk.summary ?? talk.notes, minChange: talk.minChange });
-  await ch.send({ content: `<@${talk.discordId}>\n${text}`.slice(0, 2000), allowedMentions: { users: [talk.discordId] } });
+  // סיכום ארוך: כמה הודעות ברצף. התיוג רק בראשונה
+  const parts = splitDiscord(`<@${talk.discordId}>\n${text}`);
+  for (const [i, content] of parts.entries()) {
+    await ch.send({ content, allowedMentions: i === 0 ? { users: [talk.discordId] } : { parse: [] } });
+  }
 }
