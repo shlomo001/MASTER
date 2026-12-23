@@ -122,6 +122,9 @@ export function renderMirror(
         `חברי ההנהלה שנכחו בשיחה: ${tags(attendees)}`,
         // כל שיחה, גם שיחה אישית בסבב, באותו פורמט של חלון "רישום שיחה". בסבב ההערות הן הסיכום
         `הערות: ${text(p.notes, TALK_TEXT_MAX)}`,
+        // שיחה מלאה מהאשף: אחרי ההתפקדות גם התשובות לשאלות והערות ההנהלה ("בוצעה שיחה" בלי אלה)
+        ...(p.roundId && typeof p.raised === "string" && p.raised.trim() ? [`דברים שעלו בשיחה: ${text(p.raised, TALK_TEXT_MAX)}`] : []),
+        ...(p.roundId && typeof p.mgmtNotes === "string" && p.mgmtNotes.trim() ? [`הערות הנהלה: ${text(p.mgmtNotes, TALK_TEXT_MAX)}`] : []),
       ], [target, ...attendees]);
     }
     case "trainings": {
