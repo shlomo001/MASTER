@@ -12,12 +12,16 @@ export interface RoundTalkFields { roundId: string; raised: string; mgmtNotes: s
 
 const orNull = (v: string | undefined) => (v?.trim() ? v.trim() : null);
 
-export async function addTalk(actor: Actor, input: TalkInput & Partial<RoundTalkFields>, db?: Prisma.TransactionClient) {
+/**
+ * opts.quick: "בוצעה שיחה" מעמוד השיחות. רישום שיחה רגיל (נושא, נכחו, הערות) שנספר בסבב,
+ * בלי שדות הסיכום. ההתפקדות לשרת השני יוצאת בפורמט של רישום שיחה רגיל.
+ */
+export async function addTalk(actor: Actor, input: TalkInput & Partial<RoundTalkFields>, db?: Prisma.TransactionClient, opts: { quick?: boolean } = {}) {
   if (!input.attendees.length) throw new NgError("צריך לציין מי מההנהלה נכח בשיחה");
   const round = input.roundId
     ? { roundId: input.roundId, raised: orNull(input.raised), mgmtNotes: orNull(input.mgmtNotes), summary: orNull(input.summary), minChange: orNull(input.minChange), followUp: orNull(input.followUp) }
     : null;
-  if (round && (!round.raised || !round.summary)) throw new NgError("צריך למלא את הדברים שעלו בשיחה ואת הסיכום");
+  if (round && !opts.quick && (!round.raised || !round.summary)) throw new NgError("צריך למלא את הדברים שעלו בשיחה ואת הסיכום");
   const write = async (tx: Prisma.TransactionClient) => {
     // אותו אדם פעם אחת בסבב. שיחה שהוסרה מהאתר מפנה את המקום
     if (round && await tx.staffTalk.count({ where: { roundId: round.roundId, discordId: input.discordId, hiddenAt: null } })) {

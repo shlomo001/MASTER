@@ -267,6 +267,27 @@ describe("recording a talk", () => {
     expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), c)).status).toBe(201);
   });
 
+  it("\"talk done\" from the talks page: the regular talk form, counted in the round, sent in the regular format", async () => {
+    const id = await newRound();
+    const quick = (discordId: string) => ({ discordId, subject: "שיחות אישיות לצוות", attendees: U.b, notes: "דיברנו על הטיקטים", roundId: id });
+    // הלפר משויך ל-b, לא ל-a
+    expect((await post("/mgmt-log/talks", quick(U.helper1), await as(U.a))).status).toBe(403);
+    const c = await as(U.b);
+    expect((await post("/mgmt-log/talks", quick(U.helper1), c)).status).toBe(201);
+    // פעם אחת בסבב, גם מול האשף
+    expect((await post("/mgmt-log/talks", quick(U.helper1), c)).status).toBe(400);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), c)).status).toBe(400);
+
+    const t = await prisma.staffTalk.findFirst();
+    expect(t).toMatchObject({ roundId: id, discordId: U.helper1, notes: "דיברנו על הטיקטים", raised: null, summary: null, attendees: [U.b] });
+    expect((await progress(id, U.b)).members.find((m) => m.discordId === U.helper1)?.talk?.number).toBe(t!.number);
+
+    const row = await prisma.auditLog.findFirst({ where: { action: "talk.add" } });
+    const msg = renderMirror({ ...row!, payload: row!.payload }, {}, {}, null)!;
+    expect(msg.content).toContain("הערות: דיברנו על הטיקטים");
+    expect(msg.content).not.toContain("דברים שעלו בשיחה");
+  });
+
   it("sends the summary to the personal room together with the check-in, only when asked and there is a room", async () => {
     const id = await newRound();
     const c = await as(U.b);

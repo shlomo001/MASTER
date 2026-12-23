@@ -6,6 +6,7 @@ import { ACTIVITY, ACTIVITY_TONE, day, weekLabel } from "../lib/format";
 import { talkSummaryText, type TalkSummaryForm } from "../lib/records";
 import { answerKey, autoSummary, hasNotes, mergeAuto, type AutoFields } from "../lib/talkAnswers";
 import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, RANK_COLORS, Tabs, Tag, useAction } from "../ui";
+import { Modal, TalkForm } from "./MgmtLog";
 import { Body, ChapterCard, Field, GuideForm, Help, HiddenChapters, NewChapter, StepBar, type Chapter, type Guide } from "./guideParts";
 
 /**
@@ -140,8 +141,6 @@ interface Session {
   auto: AutoFields;
   form: Required<TalkSummaryForm> & { followUp: string; attendees: string };
   sendToRoom: boolean;
-  /** "בוצעה שיחה": השיחה כבר התקיימה, ונכנסו ישר להתפקדות בלי הכנה והקראה */
-  direct?: boolean;
   number: number | null;
   room: RoomResult | null;
 }
@@ -181,9 +180,7 @@ function TalkWizard({ p, guide }: { p: Progress; guide: Guide }) {
         </div>
       )}
       <StepBar steps={STEPS} at={STAGE_INDEX[s.stage]} label="שלבי השיחה" />
-      {s.stage === "pick" && <PickStep p={p}
-        onPick={(m) => go("prep", { ...emptySession(), member: m })}
-        onDone={(m) => go("report", { ...emptySession(), member: m, direct: true })} />}
+      {s.stage === "pick" && <PickStep p={p} onPick={(m) => go("prep", { ...emptySession(), member: m })} />}
       {s.member && s.stage === "prep" && <PrepStep roundId={roundId} member={s.member} s={s} update={update} go={go} />}
       {s.member && s.stage === "reading" && <ReadingStep guide={guide} name={s.member.niceName} s={s} update={update} go={go} />}
       {s.member && s.stage === "report" && <ReportStep roundId={roundId} member={s.member} s={s} update={update} go={go} />}
@@ -206,10 +203,10 @@ function TalkWizard({ p, guide }: { p: Progress; guide: Guide }) {
 }
 
 /** מי מחכה לשיחה. מנהל סבבים רואה את כולם, ויכול לסנן רק את שלו */
-function PickStep({ p, onPick, onDone }: {
-  p: Progress; onPick: (m: { discordId: string; niceName: string }) => void; onDone: (m: { discordId: string; niceName: string }) => void;
-}) {
+function PickStep({ p, onPick }: { p: Progress; onPick: (m: { discordId: string; niceName: string }) => void }) {
   const me = useContext(MeContext);
+  /** "בוצעה שיחה": חלון רישום השיחה (כמו בעמוד ההתפקדויות), עם חבר הצוות והאחראים כבר ממולאים */
+  const [record, setRecord] = useState<Member | null>(null);
   const mineOnly = p.mine.length > 0 && p.canManage;
   const [onlyMine, setOnlyMine] = useState(mineOnly);
   const [showDone, setShowDone] = useState(false);
@@ -241,13 +238,22 @@ function PickStep({ p, onPick, onDone }: {
               {!m.talk && !closed && (
                 <div className="btns">
                   <button type="button" className="btn small primary" onClick={() => onPick({ discordId: m.discordId, niceName: m.niceName })}>שיחה</button>
-                  <button type="button" className="btn small" title="השיחה כבר התקיימה: ישר להתפקדות ולסיכום" onClick={() => onDone({ discordId: m.discordId, niceName: m.niceName })}>בוצעה שיחה</button>
+                  <button type="button" className="btn small" title="השיחה כבר התקיימה: חלון רישום השיחה" onClick={() => setRecord(m)}>בוצעה שיחה</button>
                 </div>
               )}
             </li>
           ))}
         </ul>
       ) : <Empty>{p.members.length ? "אין כאן אף אחד שמחכה לשיחה." : "לא שויכו אליך חברי צוות בסבב הזה."}</Empty>}
+      <Modal open={!!record} title="🗣️ רישום שיחה" onClose={() => setRecord(null)}>
+        {record && (
+          <TalkForm key={record.discordId} roundId={p.round.id} onDone={() => setRecord(null)} initial={{
+            discordId: record.discordId,
+            subject: p.round.title,
+            attendees: (record.interviewerIds.length ? record.interviewerIds : me ? [me.user.discordId] : []).join(" "),
+          }} />
+        )}
+      </Modal>
     </section>
   );
 }
@@ -451,9 +457,9 @@ function ReportStep({ roundId, member, s, update, go }: {
   return (
     <section className="card tr-report">
       <h2>סיכום ושליחה · {member.niceName}</h2>
-      <p className="hint">{s.direct ? "השיחה כבר התקיימה: ממלאים כאן מה עלה בה ואת הסיכום." : "מה שכתבת בזמן השיחה כבר כאן. אפשר לערוך ולהוסיף."} בלחיצה אחת השיחה נרשמת (התפקדות לערוץ השיחות בשרת השני, אתה נרשם כמי שנכח) והסיכום נשלח לחדר האישי.</p>
+      <p className="hint">מה שכתבת בזמן השיחה כבר כאן. אפשר לערוך ולהוסיף. בלחיצה אחת השיחה נרשמת (התפקדות לערוץ השיחות בשרת השני, אתה נרשם כמי שנכח) והסיכום נשלח לחדר האישי.</p>
       <form className="tr-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Field label="דברים שעלו בשיחה" help={s.direct ? "מה עלה בשיחה, בקצרה." : "התשובות שכתבת לשאלות. אפשר לערוך, לקצר ולהוסיף."}>
+        <Field label="דברים שעלו בשיחה" help="התשובות שכתבת לשאלות. אפשר לערוך, לקצר ולהוסיף.">
           <textarea rows={6} value={f.raised} onChange={(e) => set({ raised: e.target.value })} />
         </Field>
         <Field label="הערות הנהלה" help="חוות הדעת שנתת: נקודות לשימור ולשיפור. אפשר להשאיר ריק.">
@@ -484,9 +490,7 @@ function ReportStep({ roundId, member, s, update, go }: {
         </label>
         <div className="btns">
           <button type="submit" className="btn tr-submit">{send ? "התפקדות ושליחה לחדר" : "רישום השיחה"}</button>
-          {s.direct
-            ? <button type="button" className="btn" onClick={() => go("pick", { member: null })}>חזרה לבחירה</button>
-            : <button type="button" className="btn" onClick={() => go("reading")}>חזרה לשיחה</button>}
+          <button type="button" className="btn" onClick={() => go("reading")}>חזרה לשיחה</button>
         </div>
         {error && <p className="tr-err" role="alert">{error}</p>}
       </form>
