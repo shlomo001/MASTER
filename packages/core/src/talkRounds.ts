@@ -52,14 +52,18 @@ export function talkManagerList() {
 }
 
 /** נותן או שולל ניהול סבבים. מי מורשה לבצע נבדק ב-API (רק הבעלים) */
+/** נותן או שולל ניהול סבבים, לפי מזהה דיסקורד. מחזיר את השם של חבר ההנהלה */
 export async function setTalksManager(actor: Actor, discordId: string, on: boolean) {
   const m = await prisma.mgmtMember.findUnique({ where: { discordId } });
-  if (!m || m.status !== "ACTIVE") throw new NgError("אפשר לתת את ההרשאה רק לחבר הנהלה פעיל", "NOT_FOUND");
-  if (m.talksManager === on) return;
+  if (!m || m.status !== "ACTIVE") {
+    throw new NgError(`המזהה ${discordId} לא שייך לחבר הנהלה פעיל. אפשר לתת את ההרשאה רק למי שמופיע ברשימת ההנהלה`, "NOT_FOUND");
+  }
+  if (m.talksManager === on) return { name: m.name, changed: false };
   await prisma.$transaction(async (tx) => {
     await tx.mgmtMember.update({ where: { discordId }, data: { talksManager: on } });
     await audit(actor, on ? "talks.manager.grant" : "talks.manager.revoke", discordId, { name: m.name }, tx);
   });
+  return { name: m.name, changed: true };
 }
 
 function checkRound(input: RoundInput) {

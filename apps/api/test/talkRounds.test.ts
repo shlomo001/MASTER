@@ -107,6 +107,24 @@ describe("rounds", () => {
     for (const action of ["talks.manager.grant", "talks.round.add", "talks.round.close", "talks.followup.done"]) expect(routeAudit({ action }, {})).toBeNull();
   });
 
+  it("the owner grants by Discord ID: only an active management member, with a clear error otherwise", async () => {
+    const c = await as(U.owner);
+    const res = await post(`/mgmt-log/talk-managers/${U.b}`, { on: true }, c);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ name: "אריאל", changed: true });
+    const list = (await (await get("/mgmt-log/talk-managers", c)).json()) as { discordId: string; talksManager: boolean }[];
+    expect(list.find((m) => m.discordId === U.b)?.talksManager).toBe(true);
+    expect(await prisma.auditLog.count({ where: { action: "talks.manager.grant", target: U.b } })).toBe(1);
+    // פעם שנייה: לא משנה ולא נרשם שוב
+    expect(await (await post(`/mgmt-log/talk-managers/${U.b}`, { on: true }, c)).json()).toMatchObject({ changed: false });
+    expect(await prisma.auditLog.count({ where: { action: "talks.manager.grant", target: U.b } })).toBe(1);
+
+    const staffOnly = await post(`/mgmt-log/talk-managers/${U.helper1}`, { on: true }, c);
+    expect(staffOnly.status).toBe(404);
+    expect(((await staffOnly.json()) as { error: string }).error).toContain("לא שייך לחבר הנהלה פעיל");
+    expect((await post("/mgmt-log/talk-managers/12345", { on: true }, c)).status).toBe(400);
+  });
+
   it("is management only", async () => {
     const id = await newRound();
     for (const who of [U.manager, U.helper1]) {
