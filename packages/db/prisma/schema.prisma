@@ -697,14 +697,17 @@ model TalkRoundGroup {
 
 /** שיוך ידני של חבר צוות למראיין. בשיטה הידנית זו הרשימה כולה */
 model TalkAssignment {
-  id             String    @id @default(cuid())
-  roundId        String
-  round          TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
-  staffDiscordId String
-  interviewerId  String
+  id                  String    @id @default(cuid())
+  roundId             String
+  round               TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  staffDiscordId      String
+  interviewerId       String
+  /// אחראי שני מההנהלה, לא חובה. שניהם רואים את חבר הצוות ויכולים לרשום איתו את השיחה
+  secondInterviewerId String?
 
   @@unique([roundId, staffDiscordId])
   @@index([interviewerId])
+  @@index([secondInterviewerId])
 }
 
 // ---------- הודעות מהבוט לצוות ולהנהלה (עמוד ההודעות) ----------

@@ -185,6 +185,40 @@ describe("who sees and records whom", () => {
     expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.owner))).status).toBe(400);
   });
 
+  it("manual: two management members can share one person, both see them and either one records the talk", async () => {
+    const id = await newRound({
+      title: "שני אחראים", mode: "MANUAL",
+      assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a, secondInterviewerId: U.b }, { staffDiscordId: U.helper2, interviewerId: U.b }],
+    });
+    expect((await progress(id, U.a)).members.map((m) => m.discordId)).toEqual([U.mod1]);
+    expect((await progress(id, U.b)).members.map((m) => m.discordId).sort()).toEqual([U.mod1, U.helper2].sort());
+    const p = await progress(id, U.owner);
+    expect(p.buckets.map((b) => b.key).sort()).toEqual([`i:${[U.a, U.b].sort().join("+")}`, `i:${U.b}`].sort());
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.b))).status).toBe(201);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.a))).status).toBe(400);
+
+    const full = (await (await get(`/mgmt-log/rounds/${id}`, await as(U.owner))).json()) as { assignments: { staffDiscordId: string; secondInterviewerId: string | null }[] };
+    expect(full.assignments.find((a) => a.staffDiscordId === U.mod1)?.secondInterviewerId).toBe(U.b);
+    expect(full.assignments.find((a) => a.staffDiscordId === U.helper2)?.secondInterviewerId).toBeNull();
+  });
+
+  it("a second interviewer who is the same person is stored once, and an unknown one is refused", async () => {
+    const id = await newRound({ title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a, secondInterviewerId: U.a }] });
+    const full = (await (await get(`/mgmt-log/rounds/${id}`, await as(U.owner))).json()) as { assignments: { secondInterviewerId: string | null }[] };
+    expect(full.assignments[0]?.secondInterviewerId).toBeNull();
+    const bad = await post("/mgmt-log/rounds", {
+      title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a, secondInterviewerId: "100000000000000999" }],
+    }, await as(U.owner));
+    expect(bad.status).toBe(400);
+  });
+
+  it("ranks: a person assigned to two interviewers from one group stays in that group", async () => {
+    const id = await newRound({ ...byRanks, assignments: [{ staffDiscordId: U.helper1, interviewerId: U.a, secondInterviewerId: U.b }] });
+    const p = await progress(id, U.owner);
+    expect(p.buckets.map((b) => b.name).sort()).toEqual(["אדמינים ומודרייטורים", "הלפרים"].sort());
+    expect((await progress(id, U.b)).members.map((m) => m.discordId)).toContain(U.helper1);
+  });
+
   it("general: every management member sees everyone and the leaderboard ranks who recorded", async () => {
     const id = await newRound({ title: "כללי", mode: "GENERAL" });
     expect((await progress(id, U.a)).members).toHaveLength(4);
