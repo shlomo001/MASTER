@@ -28,6 +28,8 @@ const discord = {
   ]),
   channels: vi.fn(async () => [{ id: BOARD, name: "talks", type: 0, parentId: null }]),
   channelsOf: vi.fn(async () => []),
+  rolesOf: vi.fn(async () => []),
+  membersOf: vi.fn(async () => []),
 } as DiscordApi;
 const app = createApp({
   config: { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [] },

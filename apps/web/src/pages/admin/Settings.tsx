@@ -1,8 +1,8 @@
 import { useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, patch } from "../../lib/api";
+import { api, patch, post } from "../../lib/api";
 import type { Rank } from "../../lib/types";
-import { Card, MeContext, PageHead, useAction } from "../../ui";
+import { Card, errText, MeContext, PageHead, Tag, useAction } from "../../ui";
 
 interface Settings {
   activityChannelId: string | null; archiveCategoryId: string | null; approvalRoleId: string | null;
@@ -17,7 +17,8 @@ interface Settings {
   activityThresholds: { active: number; partial: number };
   activityStreak: { enabled: boolean; weeks: number };
   talkNeeds: { enabled: boolean; seriousWeeks: number };
-  mgmt: { adminRoleId: string | null; ignoredRoleIds?: string[]; excludedRoleIds: string[] };
+  /** source וכו' חסרים בשרת בגרסה ישנה */
+  mgmt: { adminRoleId: string | null; ignoredRoleIds?: string[]; excludedRoleIds: string[]; source?: MgmtSource; secondRoleIds?: string[]; secondExcludedRoleIds?: string[] };
   promoActiveWeeks: number;
   secondGuild: { guildId: string | null };
   activitySource: { enabled: boolean; dryRun: boolean; reportsChannelId: string | null; ticketsChannelId: string | null; reportsAuthorId: string | null; ticketsAuthorId: string | null };
@@ -33,6 +34,7 @@ const AI_MODELS = [
 ];
 const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings", "teleports", "events"] as const;
 type MirrorKind = (typeof MIRROR_KINDS)[number];
+type MgmtSource = "main" | "second";
 interface Config { ranks: Rank[]; settings: Settings; logKinds: string[] }
 interface Role { id: string; name: string; position: number; managed: boolean }
 interface Channel { id: string; name: string; type: number; parentId: string | null }
@@ -300,35 +302,118 @@ function SettingsForm(props: { s: Settings; logKinds: string[]; roles: Role[]; t
   );
 }
 
-/** הנהלה (מעל הצוות): מי מנהל את האזהרות שלהם, אילו רולים הם רולי בוט, ומי לא נחשב הנהלה בכלל */
+interface PreviewRow { discordId: string; name: string; roleName: string | null }
+interface MgmtPreview {
+  source: MgmtSource; total: number; staying: number;
+  joining: PreviewRow[]; changing: (PreviewRow & { fromRoleName: string | null })[]; leaving: PreviewRow[];
+}
+
+/** שמות עם הדרגה, ועד 30. השאר כמספר */
+function names<T extends PreviewRow>(rows: T[], role: (r: T) => string | null = (r) => r.roleName) {
+  return rows.slice(0, 30).map((r) => `${r.name}${role(r) ? ` (${role(r)})` : ""}`).join(", ") + (rows.length > 30 ? ` ועוד ${rows.length - 30}` : "");
+}
+
+/** הנהלה (מעל הצוות): מי מנהל את האזהרות שלהם, מאיזה שרת נקבע מי הנהלה, ואילו רולים נחשבים */
 function MgmtSettings({ s, roles }: { s: Settings; roles: Role[] }) {
   const act = useAction();
-  const [m, setM] = useState({ adminRoleId: s.mgmt?.adminRoleId ?? null, ignoredRoleIds: s.mgmt?.ignoredRoleIds ?? [], excludedRoleIds: s.mgmt?.excludedRoleIds ?? [] });
-  const toggle = (key: "ignoredRoleIds" | "excludedRoleIds", id: string) =>
+  const saved = {
+    adminRoleId: s.mgmt?.adminRoleId ?? null, ignoredRoleIds: s.mgmt?.ignoredRoleIds ?? [], excludedRoleIds: s.mgmt?.excludedRoleIds ?? [],
+    source: s.mgmt?.source ?? "main", secondRoleIds: s.mgmt?.secondRoleIds ?? [], secondExcludedRoleIds: s.mgmt?.secondExcludedRoleIds ?? [],
+  };
+  const [m, setM] = useState(saved);
+  const [preview, setPreview] = useState<{ form: string; data: MgmtPreview } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const second = m.source === "second";
+  const secondRoles = useQuery({
+    queryKey: ["second-guild-roles", s.secondGuild.guildId],
+    queryFn: () => api<{ joined: boolean; roles: Role[] }>("/admin/discord/second-guild/roles"),
+    enabled: second && !!s.secondGuild.guildId,
+    staleTime: 300_000,
+  });
+  const secondList = (secondRoles.data?.roles ?? []).filter((r) => !r.managed && r.name !== "@everyone").sort((a, b) => b.position - a.position);
+  type ListKey = "ignoredRoleIds" | "excludedRoleIds" | "secondRoleIds" | "secondExcludedRoleIds";
+  const toggle = (key: ListKey, id: string) =>
     setM({ ...m, [key]: m[key].includes(id) ? m[key].filter((x) => x !== id) : [...m[key], id] });
-  const checks = (key: "ignoredRoleIds" | "excludedRoleIds") => (
+  const checks = (key: ListKey, list: Role[]) => (
     <div className="checks">
-      {roles.map((r) => (
+      {list.map((r) => (
         <label key={r.id} className="check"><input type="checkbox" checked={m[key].includes(r.id)} onChange={() => toggle(key, r.id)} /> {r.name}</label>
       ))}
     </div>
   );
+  // שינוי המקור או הרולים בשרת השני יכול להוציא הרבה אנשים מההנהלה: קודם רואים מה ישתנה
+  const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const risky = m.source !== saved.source || (second && (!sameSet(m.secondRoleIds, saved.secondRoleIds) || !sameSet(m.secondExcludedRoleIds, saved.secondExcludedRoleIds)));
+  const form = JSON.stringify(m);
+  const fresh = preview?.form === form ? preview.data : null;
+  const runPreview = async () => {
+    setPreviewing(true); setPreviewError(null);
+    try { setPreview({ form, data: await post<MgmtPreview>("/admin/config/mgmt-preview", m) }); } catch (e) { setPreviewError(errText(e)); } finally { setPreviewing(false); }
+  };
+  const save = async () => {
+    if (await act(() => patch("/admin/config/settings", { mgmt: m }), "הגדרות ההנהלה נשמרו. רשימת ההנהלה תתעדכן בעוד כמה שניות.")) setPreview(null);
+  };
   return (
     <Card className="mt" tone="gold" title="👑 הנהלה (מעל הצוות)"
-      desc="מי שהרול הכי גבוה שלו מעל רול הדרגה הגבוה של הצוות נחשב הנהלה, והדרגה שמוצגת לו היא תמיד הרול הכי גבוה שלו. מתעדים לו דרגה ואזהרות בלבד: בדיסקורד לא נפתח לו חדר ולא ניתנים לו רולים.">
-      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(() => patch("/admin/config/settings", { mgmt: m }), "הגדרות ההנהלה נשמרו. רשימת ההנהלה תתעדכן בעוד כמה שניות."); }}>
-        <label className="lbl">מנהל קהילה: מהרול הזה ומעלה מנהלים את אזהרות ההנהלה
+      desc={second
+        ? "מי שיש לו אחד מהרולים שבחרת בשרת השני נחשב הנהלה, והדרגה שמוצגת לו היא הרול הנבחר הכי גבוה שלו. מתעדים לו דרגה ואזהרות בלבד: בדיסקורד לא נפתח לו חדר ולא ניתנים לו רולים."
+        : "מי שהרול הכי גבוה שלו מעל רול הדרגה הגבוה של הצוות נחשב הנהלה, והדרגה שמוצגת לו היא תמיד הרול הכי גבוה שלו. מתעדים לו דרגה ואזהרות בלבד: בדיסקורד לא נפתח לו חדר ולא ניתנים לו רולים."}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <label className="lbl">לפי מה נקבע מי הנהלה
+          <select value={m.source} onChange={(e) => setM({ ...m, source: e.target.value as MgmtSource })}>
+            <option value="main">מעל הצוות בשרת הראשי</option>
+            <option value="second" disabled={!s.secondGuild.guildId}>לפי רולים שבוחרים בשרת השני{s.secondGuild.guildId ? "" : " (צריך קודם לקבוע שרת שני)"}</option>
+          </select>
+        </label>
+        <label className="lbl">מנהל קהילה: מהרול הזה ומעלה (בשרת הראשי) מנהלים את אזהרות ההנהלה
           <Pick value={m.adminRoleId} onChange={(v) => setM({ ...m, adminRoleId: v })} items={roles} empty="לא מוגדר (רק הבעלים)" />
         </label>
-        <fieldset className="lbl">
-          <legend>רולי בוט: מתעלמים מהם לגמרי, לא נחשבים דרגה ולא מוצגים (למשל Main Access)</legend>
-          {checks("ignoredRoleIds")}
-        </fieldset>
-        <fieldset className="lbl">
-          <legend>מי שיש לו אחד מהרולים האלה לא מופיע בהנהלה בכלל (למשל בעלים)</legend>
-          {checks("excludedRoleIds")}
-        </fieldset>
-        <div className="btns"><button className="btn primary">שמירה</button></div>
+        {second ? (
+          <>
+            {secondRoles.data && !secondRoles.data.joined && <p className="hint" role="status">הבוט עוד לא בשרת השני, ולכן אי אפשר לבחור את הרולים שלו.</p>}
+            {secondRoles.isLoading && <p className="hint">טוען את הרולים של השרת השני...</p>}
+            <fieldset className="lbl">
+              <legend>רולים בשרת השני שנחשבים הנהלה. הדרגה שמוצגת היא הרול הנבחר הכי גבוה של האדם</legend>
+              {checks("secondRoleIds", secondList)}
+            </fieldset>
+            <fieldset className="lbl">
+              <legend>מי שיש לו אחד מהרולים האלה בשרת השני לא מופיע בהנהלה בכלל (למשל בעלים)</legend>
+              {checks("secondExcludedRoleIds", secondList)}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            <fieldset className="lbl">
+              <legend>רולי בוט: מתעלמים מהם לגמרי, לא נחשבים דרגה ולא מוצגים (למשל Main Access)</legend>
+              {checks("ignoredRoleIds", roles)}
+            </fieldset>
+            <fieldset className="lbl">
+              <legend>מי שיש לו אחד מהרולים האלה לא מופיע בהנהלה בכלל (למשל בעלים)</legend>
+              {checks("excludedRoleIds", roles)}
+            </fieldset>
+          </>
+        )}
+        {fresh && (
+          <div role="status">
+            <h3 className="card-title">מה ישתנה בשמירה</h3>
+            <div className="pill-row">
+              <Tag tone="success">נכנסים: {fresh.joining.length}</Tag>
+              <Tag tone="info">משנים דרגה: {fresh.changing.length}</Tag>
+              <Tag>נשארים: {fresh.staying}</Tag>
+              <Tag tone="danger">יוצאים: {fresh.leaving.length}</Tag>
+            </div>
+            {fresh.joining.length > 0 && <p className="hint">נכנסים: {names(fresh.joining)}</p>}
+            {fresh.changing.length > 0 && <p className="hint">משנים דרגה: {names(fresh.changing, (r) => `${r.fromRoleName ?? "?"} ← ${r.roleName ?? "?"}`)}</p>}
+            {fresh.leaving.length > 0 && <p className="hint">יוצאים: {names(fresh.leaving)}. מי שיוצא נשאר ברישום עם ההיסטוריה והאזהרות, אבל מאבד את מה שתלוי בהנהלה (למשל ניהול סבבי שיחות). אם יחזור, הוא יחזור עם אותו רישום.</p>}
+          </div>
+        )}
+        {previewError && <p className="error-text" role="alert">{previewError}</p>}
+        {risky && !fresh && <p className="hint">לפני שמירה צריך לראות בתצוגה המקדימה מי נכנס ומי יוצא מההנהלה.</p>}
+        <div className="btns">
+          <button className="btn" type="button" disabled={previewing} onClick={() => void runPreview()}>{previewing ? "בודק..." : "תצוגה מקדימה"}</button>
+          <button className="btn primary" disabled={risky && !fresh}>שמירה</button>
+        </div>
       </form>
     </Card>
   );

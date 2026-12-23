@@ -16,7 +16,16 @@ export interface DiscordApi {
   channels(): Promise<{ id: string; name: string; type: number; parentId: string | null }[]>;
   /** הערוצים של שרת מסוים. נזרק אם הבוט לא בשרת */
   channelsOf(guildId: string): Promise<{ id: string; name: string; type: number; parentId: string | null }[]>;
+  /** הרולים של שרת מסוים. נזרק אם הבוט לא בשרת */
+  rolesOf(guildId: string): Promise<{ id: string; name: string; position: number; managed: boolean }[]>;
+  /** כל החברים של שרת מסוים (לתצוגה המקדימה של ההנהלה). נזרק אם הבוט לא בשרת או בלי הרשאת Server Members */
+  membersOf(guildId: string): Promise<GuildMemberInfo[]>;
 }
+
+export interface GuildMemberInfo { id: string; name: string; roleIds: string[]; bot: boolean }
+
+/** עד כמה חברים קוראים לתצוגה המקדימה (דיסקורד מחזיר 1000 בכל בקשה) */
+const MAX_MEMBER_PAGES = 50;
 
 const API = "https://discord.com/api/v10";
 const TIMEOUT_MS = 8_000;
@@ -100,6 +109,22 @@ export function restDiscord(cfg: Config, opts: { sleep?: (ms: number) => Promise
     },
     channels() {
       return this.channelsOf(cfg.guildId);
+    },
+    async rolesOf(guildId) {
+      const rs = await json<Role[]>(await bot(`/guilds/${guildId}/roles`));
+      return rs.map(({ id, name, position, managed }) => ({ id, name, position, managed }));
+    },
+    async membersOf(guildId) {
+      type M = { roles: string[]; nick: string | null; user: { id: string; username: string; global_name: string | null; bot?: boolean } };
+      const out: GuildMemberInfo[] = [];
+      let after = "0";
+      for (let page = 0; page < MAX_MEMBER_PAGES; page++) {
+        const ms = await json<M[]>(await bot(`/guilds/${guildId}/members?limit=1000&after=${after}`));
+        for (const m of ms) out.push({ id: m.user.id, name: m.nick ?? m.user.global_name ?? m.user.username, roleIds: m.roles, bot: !!m.user.bot });
+        if (ms.length < 1000) return out;
+        after = ms[ms.length - 1]!.user.id;
+      }
+      throw new Error("יותר מדי חברים בשרת לתצוגה מקדימה");
     },
     async channelsOf(guildId) {
       const cs = await json<{ id: string; name: string; type: number; parent_id: string | null }[]>(await bot(`/guilds/${guildId}/channels`));

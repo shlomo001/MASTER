@@ -59,8 +59,16 @@ export interface Settings {
    * - ignoredRoleIds: רולי בוט שמתעלמים מהם לגמרי (לא דרגה ולא מוצגים), למשל Main Access.
    * - excludedRoleIds: מי שיש לו אחד מהרולים האלה לא נחשב הנהלה בכלל, למשל בעלים.
    * הדרגה שמוצגת היא תמיד הרול הכי גבוה של האדם שאינו רול בוט.
+   * - source: מאיפה נקבע מי הנהלה. "main" = מעל הצוות בשרת הראשי (ברירת המחדל).
+   *   "second" = מי שיש לו אחד מ-secondRoleIds בשרת השני, והדרגה היא הרול הנבחר הכי גבוה שלו.
+   *   secondExcludedRoleIds: רולים בשרת השני שמוציאים מההנהלה (למשל בעלים).
+   * adminRoleId תמיד מהשרת הראשי.
    */
-  mgmt: { adminRoleId: string | null; ignoredRoleIds: string[]; excludedRoleIds: string[] };
+  mgmt: {
+    adminRoleId: string | null; ignoredRoleIds: string[]; excludedRoleIds: string[];
+    /** חסרים בהגדרות ישנות: ברירת המחדל ממלאת אותם */
+    source?: MgmtSource; secondRoleIds?: string[]; secondExcludedRoleIds?: string[];
+  };
   /** השרת השני. ריק = הבוט פועל רק בשרת הראשי */
   secondGuild: { guildId: string | null };
   /** קריאת טבלאות הפעילות כל שעה מהשרת השני. dryRun: רק רושם מה היה מעדכן */
@@ -81,6 +89,9 @@ export interface Settings {
    */
   ai: { enabled: boolean; model: AiModel; monthlyUsd: number; dailyPerUser: number };
 }
+
+export const MGMT_SOURCES = ["main", "second"] as const;
+export type MgmtSource = (typeof MGMT_SOURCES)[number];
 
 /** המודלים שאפשר לבחור לעוזר. המחיר לפי מיליון טוקנים, בדולרים */
 export const AI_MODELS = {
@@ -120,7 +131,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activityStreak: { enabled: true, weeks: 2 },
   promoActiveWeeks: 2,
   logChannels: { errors: null, join: null, promote: null, demote: null, warnings: null, blacklist: null, leaves: null, maintenance: null, leaveRequests: null },
-  mgmt: { adminRoleId: null, ignoredRoleIds: [], excludedRoleIds: [] },
+  mgmt: { adminRoleId: null, ignoredRoleIds: [], excludedRoleIds: [], source: "main", secondRoleIds: [], secondExcludedRoleIds: [] },
   secondGuild: { guildId: null },
   activitySource: { enabled: false, dryRun: true, reportsChannelId: null, ticketsChannelId: null, reportsAuthorId: null, ticketsAuthorId: null },
   mirror: {

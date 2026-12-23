@@ -2,7 +2,7 @@ import { prisma, type WarningType } from "@ng/db";
 import { audit } from "./audit.js";
 import { when } from "./notice.js";
 import { computeScore, warningWeight } from "./score.js";
-import { getSettings } from "./settings.js";
+import { getSettings, type Settings } from "./settings.js";
 import { NgError, type Actor, type DiscordGateway } from "./types.js";
 import { typeLabel } from "./warnings.js";
 
@@ -40,7 +40,68 @@ export function mgmtRoleOf(
   return top && top.position > rankTop ? top : null;
 }
 
+/**
+ * הנהלה לפי רולים שנבחרו (מצב "השרת השני"): מי שיש לו אחד מהרולים שנבחרו ואין לו רול שמוציא.
+ * הדרגה שמוצגת היא הרול הנבחר הכי גבוה שלו.
+ */
+export function mgmtRoleBySelection(memberRoleIds: string[], roles: RoleInfo[], selected: string[], excluded: string[]): RoleInfo | null {
+  if (memberRoleIds.some((id) => excluded.includes(id))) return null;
+  const mine = new Set(memberRoleIds);
+  return roles.filter((r) => mine.has(r.id) && selected.includes(r.id)).sort((a, b) => b.position - a.position)[0] ?? null;
+}
+
 export interface MgmtSyncEntry { discordId: string; name: string; role: { id: string; name: string; position: number } }
+
+/** חבר שרת, בצורה שגם הבוט וגם האתר (REST) יכולים לבנות */
+export interface MgmtCandidate { id: string; name: string; roleIds: string[]; bot: boolean }
+
+/** מה צריך כדי לחשב מי הנהלה בשרת אחד */
+export interface MgmtGuildView {
+  roles: RoleInfo[];
+  /** מזהה השרת, שהוא גם המזהה של @everyone */
+  everyoneId: string;
+  /** רולי הדרגות של הצוות (רק למצב השרת הראשי) */
+  rankRoleIds: string[];
+}
+
+/** המרה מחבר שרת לרשומת הנהלה, לפי המקור שנבחר בהגדרות. null = לא הנהלה */
+export function mgmtEntryOf(m: MgmtCandidate, view: MgmtGuildView, cfg: Settings["mgmt"]): MgmtSyncEntry | null {
+  if (m.bot) return null;
+  const role = cfg.source === "second"
+    ? mgmtRoleBySelection(m.roleIds, view.roles, cfg.secondRoleIds ?? [], cfg.secondExcludedRoleIds ?? [])
+    : mgmtRoleOf(m.roleIds, view.roles, view.rankRoleIds, { ignored: cfg.ignoredRoleIds ?? [], excluded: cfg.excludedRoleIds ?? [] }, view.everyoneId);
+  return role ? { discordId: m.id, name: m.name, role: { id: role.id, name: role.name, position: role.position } } : null;
+}
+
+export interface MgmtPreviewRow { discordId: string; name: string; roleName: string | null }
+export interface MgmtPreview {
+  /** נכנסים להנהלה (חדשים, או שחוזרים אחרי שיצאו) */
+  joining: MgmtPreviewRow[];
+  /** נשארים, אבל הדרגה שמוצגת משתנה */
+  changing: (MgmtPreviewRow & { fromRoleName: string | null })[];
+  /** נשארים בלי שינוי */
+  staying: number;
+  /** יוצאים מההנהלה (ההיסטוריה והאזהרות נשמרות) */
+  leaving: MgmtPreviewRow[];
+}
+
+/** מה יקרה אם הרשימה הזו תהיה ההנהלה: בלי לשנות כלום במסד */
+export async function previewMgmtSync(list: MgmtSyncEntry[]): Promise<MgmtPreview> {
+  const active = await prisma.mgmtMember.findMany({ where: { status: "ACTIVE" }, select: { discordId: true, name: true, topRoleId: true, topRoleName: true } });
+  const cur = new Map(active.map((m) => [m.discordId, m]));
+  const next = new Set(list.map((e) => e.discordId));
+  const out: MgmtPreview = { joining: [], changing: [], staying: 0, leaving: [] };
+  for (const e of list) {
+    const was = cur.get(e.discordId);
+    if (!was) out.joining.push({ discordId: e.discordId, name: e.name, roleName: e.role.name });
+    else if (was.topRoleId !== e.role.id) out.changing.push({ discordId: e.discordId, name: e.name, roleName: e.role.name, fromRoleName: was.topRoleName });
+    else out.staying++;
+  }
+  for (const m of active) if (!next.has(m.discordId)) out.leaving.push({ discordId: m.discordId, name: m.name, roleName: m.topRoleName });
+  const byName = (a: MgmtPreviewRow, b: MgmtPreviewRow) => a.name.localeCompare(b.name, "he");
+  out.joining.sort(byName); out.changing.sort(byName); out.leaving.sort(byName);
+  return out;
+}
 
 /** עדכון חבר הנהלה אחד (נכנס / שינה רול עליון). כל שינוי ברול העליון נרשם בתיעוד הדרגה. */
 export async function upsertMgmtMember(e: MgmtSyncEntry, now = new Date()) {
@@ -78,12 +139,15 @@ export async function markMgmtRemoved(discordId: string, now = new Date()) {
 /**
  * סנכרון מלא מרשימת ההנהלה הנוכחית בשרת: מי שברשימה מתעדכן, מי שלא מסומן כיצא.
  * הגנה: אם הרבה יוצאים בבת אחת, כנראה שהרשימה לא נטענה. לא מסמנים אף אחד ומדווחים.
+ * allowMassChange: אחרי שינוי מכוון בהגדרות (למשל מעבר לשרת השני, אחרי תצוגה מקדימה), ההגנה לא חלה,
+ * חוץ מרשימה ריקה לגמרי, שאף פעם לא מוציאה את כולם.
  */
-export async function syncMgmtMembers(list: MgmtSyncEntry[], now = new Date()) {
+export async function syncMgmtMembers(list: MgmtSyncEntry[], now = new Date(), opts: { allowMassChange?: boolean } = {}) {
   const active = await prisma.mgmtMember.findMany({ where: { status: "ACTIVE" }, select: { discordId: true } });
   const present = new Set(list.map((e) => e.discordId));
   const leaving = active.filter((m) => !present.has(m.discordId));
-  if (leaving.length > Math.max(5, active.length * 0.25)) {
+  const guarded = !opts.allowMassChange || list.length === 0;
+  if (guarded && leaving.length > Math.max(5, active.length * 0.25)) {
     throw new NgError(`${leaving.length} מתוך ${active.length} חברי הנהלה לא נמצאו. כנראה שרשימת החברים לא נטענה, ולכן לא שונה כלום.`);
   }
   const out = { joined: 0, changed: 0, removed: 0 };

@@ -50,8 +50,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     prisma.leaveRequest.findUnique({ where: { id }, include: { staff: { include: { rank: true } } } });
 
   return {
-    sync_mgmt: async () => {
-      await syncMgmt(await guild());
+    sync_mgmt: async (p) => {
+      // force: המקור או הרולים שונו בהגדרות אחרי תצוגה מקדימה, אז יציאה של הרבה בבת אחת מכוונת
+      await syncMgmt(client, { allowMassChange: p.force === true });
     },
     register_commands: async () => {
       await registerCommands();

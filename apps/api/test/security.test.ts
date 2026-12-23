@@ -25,6 +25,8 @@ const discord: DiscordApi = {
   ]),
   channels: vi.fn(async () => []),
   channelsOf: vi.fn(async () => []),
+  rolesOf: vi.fn(async () => []),
+  membersOf: vi.fn(async () => []),
 };
 const config = { appId: "APP", clientSecret: "s", botToken: "t", guildId: "g", webOrigins: [ORIGIN], cookieSecure: true, ownerIds: [U.owner] };
 const roomy: Limits = { auth: { max: 1000, windowMs: 60_000 }, session: { max: 1000, windowMs: 60_000 }, write: { max: 1000, windowMs: 60_000 } };
