@@ -12,7 +12,8 @@ NAME="ng-restore-drill-$$"
 STARTED=$(date +%s)
 STEP="התחלה"
 
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+# -v: בלעדיו נשאר בדיסק ה-volume של המסד הזמני אחרי כל בדיקה
+cleanup() { docker rm -f -v "$NAME" >/dev/null 2>&1 || true; }
 fail() {
   cleanup
   deploy/alert.sh "בדיקת השחזור של הגיבוי נכשלה (שלב: $STEP). ייתכן שאי אפשר לשחזר מהגיבוי!"
