@@ -155,15 +155,39 @@ async function dutyConfig(db: Prisma.TransactionClient = prisma) {
   };
 }
 
+/** "רול" מדומה לבעלים (OWNER_IDS), שאינם חברי הנהלה */
+export const DUTY_OWNER_ROLE = "owner";
+
+/** הבעלים (OWNER_IDS) שאינם חברי הנהלה פעילים, עם שם: מהצוות, או מההתחברות האחרונה לאתר */
+async function dutyOwners(db: Prisma.TransactionClient, skip: Set<string>) {
+  const ids = (process.env.OWNER_IDS ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d{17,20}$/.test(x) && !skip.has(x));
+  if (!ids.length) return [];
+  const [staff, sessions] = await Promise.all([
+    db.staffMember.findMany({ where: { discordId: { in: ids } }, select: { discordId: true, niceName: true } }),
+    db.webSession.findMany({ where: { discordId: { in: ids } }, orderBy: { lastSeenAt: "desc" }, select: { discordId: true, name: true } }),
+  ]);
+  const name = new Map<string, string>();
+  for (const x of sessions) if (!name.has(x.discordId)) name.set(x.discordId, x.name);
+  for (const x of staff) name.set(x.discordId, x.niceName);
+  return ids.map((id) => ({ discordId: id, name: name.get(id) ?? "הבעלים" }));
+}
+
 /**
  * מי בהנהלה ומי נכנס לערבוב, ולמה. הרולים: הרול העליון של כל חבר הנהלה פעיל.
  * ברירת המחדל: מנהל קהילה ומטה (לפי הרול בהגדרות ההנהלה). מי שמעל נכנס רק אם הוכנס ידנית.
  */
 export async function dutyPool(db: Prisma.TransactionClient = prisma) {
-  const [cfg, { mgmt }, members] = await Promise.all([
+  const [cfg, { mgmt }, mgmtRows] = await Promise.all([
     dutyConfig(db), getSettings(),
     db.mgmtMember.findMany({ where: { status: "ACTIVE" }, orderBy: [{ topRolePosition: "desc" }, { name: "asc" }] }),
   ]);
+  // הבעלים לא נספרים כהנהלה (יש להם רול שמוציא מההנהלה), אז הם מופיעים כאן כדרגה משלהם, מעל כולם
+  const owners = await dutyOwners(db, new Set(mgmtRows.map((m) => m.discordId)));
+  const ownerPos = Math.max(0, ...mgmtRows.map((m) => m.topRolePosition)) + 1;
+  const members = [
+    ...owners.map((o) => ({ discordId: o.discordId, name: o.name, topRoleId: DUTY_OWNER_ROLE, topRoleName: "בעלים", topRolePosition: ownerPos })),
+    ...mgmtRows,
+  ];
   const roleMap = new Map<string, DutyRole>();
   for (const m of members) {
     const id = m.topRoleId ?? "";
@@ -217,10 +241,8 @@ async function historyFor(db: Prisma.TransactionClient, startsAt: Date, cycle: C
   return { prev: { groups: prevGroups, lastWeek }, served: before ? new Set(prevGroups.flat()) : null };
 }
 
-async function slotRows(db: Prisma.TransactionClient, groups: string[][]) {
-  const ids = groups.flat();
-  const members = await db.mgmtMember.findMany({ where: { discordId: { in: ids } }, select: { discordId: true, name: true } });
-  const name = new Map(members.map((m) => [m.discordId, m.name]));
+function slotRows(people: { discordId: string; name: string }[], groups: string[][]) {
+  const name = new Map(people.map((m) => [m.discordId, m.name]));
   return groups.map((g) => g.map((id, i) => ({ discordId: id, name: name.get(id) ?? id, position: i })));
 }
 
@@ -234,7 +256,7 @@ async function createCycle(actor: Actor, startsAt: Date, auto: boolean, opts: { 
     // מאגר גדול מ-12: מי שלא היה בתורנות בסבב הקודם נכנס קודם
     const out = served ? pool.filter((id) => !served.has(id)) : [];
     const groups = planDuty(pool, DUTY_WEEKS, prev, { rand: opts.rand, out });
-    const rows = await slotRows(tx, groups);
+    const rows = slotRows(people, groups);
     const cycle = await tx.dutyCycle.create({
       data: {
         startsAt, auto, createdBy: actor.id,
@@ -341,8 +363,7 @@ const assertRoom = (w: { slots: unknown[] }) => {
 };
 
 /** הוספה לשבוע: חבר הנהלה (כל דרגה, גם מעל מנהל קהילה) או שם חופשי */
-/** extra: מי שמותר להוסיף אף שאינו חבר הנהלה (הבעלים), עם השם שלו */
-export async function addDutySlot(actor: Actor, weekId: string, who: { discordId: string } | { name: string }, now = new Date(), extra: { discordId: string; name: string }[] = []) {
+export async function addDutySlot(actor: Actor, weekId: string, who: { discordId: string } | { name: string }, now = new Date()) {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const w = await weekFor(tx, weekId);
     assertOpen(w, now);
@@ -351,7 +372,7 @@ export async function addDutySlot(actor: Actor, weekId: string, who: { discordId
     let name: string;
     if ("discordId" in who) {
       const m = await tx.mgmtMember.findUnique({ where: { discordId: who.discordId } })
-        .then((r) => (r?.status === "ACTIVE" ? r : extra.find((e) => e.discordId === who.discordId) ?? null));
+        .then(async (r) => (r?.status === "ACTIVE" ? r : (await dutyOwners(tx, new Set())).find((o) => o.discordId === who.discordId) ?? null));
       if (!m) throw new NgError("זה לא חבר הנהלה פעיל. אפשר להוסיף אותו כשם חופשי");
       discordId = m.discordId;
       name = m.name;
@@ -425,7 +446,7 @@ export async function reshuffleDutyCycle(actor: Actor, cycleId: string, now = ne
     const pool = people.filter((p) => p.inPool && !servedNow.has(p.discordId)).map((p) => p.discordId);
     const { prev } = await historyFor(tx, c.startsAt, c, fromIndex);
     const groups = planDuty(pool, open.length, prev, { rand: opts.rand });
-    const rows = await slotRows(tx, groups);
+    const rows = slotRows(people, groups);
     await tx.dutySlot.deleteMany({ where: { weekId: { in: open.map((w) => w.id) } } });
     for (const [i, w] of open.entries()) {
       for (const slot of rows[i] ?? []) await tx.dutySlot.create({ data: { weekId: w.id, ...slot } });
