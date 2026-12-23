@@ -118,18 +118,10 @@ export function renderMirror(
       const attendees = ids(p.attendees);
       return message([
         `תיוג החבר צוות: ${tag}`,
-        `נושא השיחה: ${text(p.subject, 300)}`,
+        `נושא השיחה: ${text(p.subject, TALK_TEXT_MAX)}`,
         `חברי ההנהלה שנכחו בשיחה: ${tags(attendees)}`,
-        // שיחה אישית בסבב: שלושת שדות הסיכום במקום "הערות" (ההערות שם הן הסיכום).
-        // "בוצעה שיחה" (בלי שדות סיכום) יוצאת כמו רישום שיחה רגיל
-        ...(p.roundId && typeof p.raised === "string" && p.raised.trim()
-          ? [
-            `דברים שעלו בשיחה: ${text(p.raised, TALK_TEXT_MAX)}`,
-            `הערות הנהלה: ${text(p.mgmtNotes, TALK_TEXT_MAX)}`,
-            `סיכום: ${text(p.summary, TALK_TEXT_MAX)}`,
-            ...(typeof p.minChange === "string" && p.minChange.trim() ? [`עדכון במינימום: ${text(p.minChange, TALK_TEXT_MAX)}`] : []),
-          ]
-          : [`הערות: ${text(p.notes, 1000)}`]),
+        // כל שיחה, גם שיחה אישית בסבב, באותו פורמט של חלון "רישום שיחה". בסבב ההערות הן הסיכום
+        `הערות: ${text(p.notes, TALK_TEXT_MAX)}`,
       ], [target, ...attendees]);
     }
     case "trainings": {

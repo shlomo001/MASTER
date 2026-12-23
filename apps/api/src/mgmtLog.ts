@@ -47,7 +47,7 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
   });
 
   app.post("/mgmt-log/talks", async (c) => {
-    const b = await body(c, z.object({ discordId, subject: text(300), attendees: z.string().max(1000), notes: text(1000), roundId: z.string().min(1).max(64).optional() }));
+    const b = await body(c, z.object({ discordId, subject: text(TALK_TEXT_MAX), attendees: z.string().max(1000), notes: text(TALK_TEXT_MAX), roundId: z.string().min(1).max(64).optional() }));
     const { roundId, ...talk } = b;
     const actor = c.get("actor");
     // "בוצעה שיחה" מעמוד השיחות האישיות: אותו טופס, והשיחה נספרת בסבב. רק מי שאחראי עליו בסבב (או מנהל סבבים)

@@ -123,11 +123,11 @@ export function TalkForm({ onDone, initial, roundId }: { onDone: () => void; ini
         <label className="lbl">חבר הצוות (Discord ID)
           <input required dir="ltr" inputMode="numeric" pattern="\d{17,20}" value={form.discordId} onChange={(e) => setForm({ ...form, discordId: e.target.value.trim() })} />
         </label>
-        <label className="lbl">נושא השיחה<input required maxLength={300} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
+        <label className="lbl">נושא השיחה<input required value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
         <label className="lbl">חברי ההנהלה שנכחו
           <input required dir="ltr" maxLength={1000} placeholder={PEOPLE_HINT} value={form.attendees} onChange={(e) => setForm({ ...form, attendees: e.target.value })} />
         </label>
-        <label className="lbl">הערות (אין? לכתוב xxx)<textarea required maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+        <label className="lbl">הערות (אין? לכתוב xxx)<textarea required value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div className="btns"><button className="btn primary">רישום שיחה</button></div>
       </form>
       <CopyPreview what="נוסח השיחה" text={talkText(form)} names={names} />
