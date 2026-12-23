@@ -2,7 +2,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
   addDutySlot, dutyBoard, dutyCycleDetail, dutyPool, dutyStats, ensureDutyCycles, markDutySlot, moveDutySlot, NgError, removeDutySlot,
-  reshuffleDutyCycle, saveDutyConfig,
+  getSettings, reshuffleDutyCycle, saveDutyConfig, saveDutyExtras, type DutyExtra,
   DUTY_DEFAULT_TEXT, DUTY_GROUP_SIZE, DUTY_MAX_GROUP, DUTY_NAME_MAX, DUTY_NOTE_MAX, DUTY_REMIND_HOUR, DUTY_TEXT_MAX, DUTY_TOKENS, DUTY_WEEKS,
 } from "@ng/core";
 import { displayNames } from "./admin.js";
@@ -20,6 +20,30 @@ const ownerOnly = (c: Ctx) => {
 };
 
 const id = z.string().min(1).max(64);
+
+/**
+ * מחזיקי הרולים שמוציאים מההנהלה (למשל "בעלים"), מהשרת שממנו נקבעת ההנהלה. נשמרים כדי שגם הבוט יכיר אותם.
+ * תקלה בדיסקורד: נשארת הרשימה הקודמת. לא משנה שום הרשאה, רק את רשימת התורנות.
+ */
+async function refreshExtras(deps: Deps) {
+  const { mgmt, secondGuild } = await getSettings();
+  const second = mgmt.source === "second";
+  const guildId = second ? secondGuild.guildId : deps.config.guildId;
+  const excluded = new Set(second ? mgmt.secondExcludedRoleIds ?? [] : mgmt.excludedRoleIds ?? []);
+  if (!guildId) return;
+  if (!excluded.size) return saveDutyExtras([]);
+  const got = await Promise.all([deps.discord.rolesOf(guildId), deps.discord.membersOf(guildId)]).catch(() => null);
+  if (!got) return;
+  const [roles, members] = got;
+  const ex = roles.filter((r) => excluded.has(r.id)).sort((a, b) => b.position - a.position);
+  const list: DutyExtra[] = [];
+  for (const m of members) {
+    if (m.bot) continue;
+    const r = ex.find((x) => m.roleIds.includes(x.id));
+    if (r) list.push({ discordId: m.id, name: m.name, roleId: r.id, roleName: r.name, position: r.position });
+  }
+  await saveDutyExtras(list);
+}
 
 /**
  * תורנות הנהלה שבועית (/api/duty/*). כל ההנהלה רואה את הטבלה וההיסטוריה. רק הבעלים עורכים.
@@ -47,6 +71,7 @@ export function registerDuty(app: Hono<Env>, deps: Deps, auth: MiddlewareHandler
   /** המאגר והנוסח: מי נכנס לערבוב ולמה */
   app.get("/duty/config", async (c) => {
     ownerOnly(c);
+    await refreshExtras(deps);
     const p = await dutyPool();
     return c.json({
       roles: p.roles, people: p.people, defaultCeiling: p.defaultCeiling, rolesSet: p.rolesSet,

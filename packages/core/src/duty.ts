@@ -151,25 +151,20 @@ export interface DutyPerson { discordId: string; name: string; roleId: string; r
 
 async function dutyConfig(db: Prisma.TransactionClient = prisma) {
   return (await db.dutyConfig.findUnique({ where: { id: "main" } })) ?? {
-    id: "main", rolesSet: false, roleIds: [] as string[], includeIds: [] as string[], excludeIds: [] as string[], reminderText: "", updatedBy: null, updatedAt: new Date(0),
+    id: "main", rolesSet: false, roleIds: [] as string[], includeIds: [] as string[], excludeIds: [] as string[], reminderText: "", extras: [] as unknown, updatedBy: null, updatedAt: new Date(0),
   };
 }
 
-/** "רול" מדומה לבעלים (OWNER_IDS), שאינם חברי הנהלה */
-export const DUTY_OWNER_ROLE = "owner";
+/** מי שמחזיק ברול שמוציא מההנהלה (למשל "בעלים"): נשמר מהאתר, כדי שגם הבוט יכיר אותו בערבוב */
+export interface DutyExtra { discordId: string; name: string; roleId: string; roleName: string; position: number }
 
-/** הבעלים (OWNER_IDS) שאינם חברי הנהלה פעילים, עם שם: מהצוות, או מההתחברות האחרונה לאתר */
-async function dutyOwners(db: Prisma.TransactionClient, skip: Set<string>) {
-  const ids = (process.env.OWNER_IDS ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d{17,20}$/.test(x) && !skip.has(x));
-  if (!ids.length) return [];
-  const [staff, sessions] = await Promise.all([
-    db.staffMember.findMany({ where: { discordId: { in: ids } }, select: { discordId: true, niceName: true } }),
-    db.webSession.findMany({ where: { discordId: { in: ids } }, orderBy: { lastSeenAt: "desc" }, select: { discordId: true, name: true } }),
-  ]);
-  const name = new Map<string, string>();
-  for (const x of sessions) if (!name.has(x.discordId)) name.set(x.discordId, x.name);
-  for (const x of staff) name.set(x.discordId, x.niceName);
-  return ids.map((id) => ({ discordId: id, name: name.get(id) ?? "הבעלים" }));
+const asExtras = (v: unknown): DutyExtra[] => (Array.isArray(v) ? v.filter((x): x is DutyExtra =>
+  !!x && typeof x === "object" && typeof (x as DutyExtra).discordId === "string" && typeof (x as DutyExtra).roleId === "string") : []);
+
+/** שומר את מחזיקי הרולים שמוציאים מההנהלה, כפי שנקראו עכשיו מדיסקורד */
+export async function saveDutyExtras(list: DutyExtra[]) {
+  const extras = list.slice(0, 100).map(({ discordId, name, roleId, roleName, position }) => ({ discordId, name, roleId, roleName, position }));
+  await prisma.dutyConfig.upsert({ where: { id: "main" }, create: { id: "main", roleIds: [], includeIds: [], excludeIds: [], extras }, update: { extras } });
 }
 
 /**
@@ -181,16 +176,13 @@ export async function dutyPool(db: Prisma.TransactionClient = prisma) {
     dutyConfig(db), getSettings(),
     db.mgmtMember.findMany({ where: { status: "ACTIVE" }, orderBy: [{ topRolePosition: "desc" }, { name: "asc" }] }),
   ]);
-  // הבעלים לא נספרים כהנהלה (יש להם רול שמוציא מההנהלה), אז הם מופיעים כאן כדרגה משלהם, מעל כולם
-  // הבעלים תמיד בדרגה משלהם, מעל כולם, גם כשהם רשומים כחברי הנהלה (אז השם מההנהלה)
-  const owners = await dutyOwners(db, new Set());
-  const ownerIds = new Set(owners.map((o) => o.discordId));
-  const asMgmt = new Map(mgmtRows.filter((m) => ownerIds.has(m.discordId)).map((m) => [m.discordId, m]));
-  const ownerPos = Math.max(0, ...mgmtRows.map((m) => m.topRolePosition)) + 1;
+  // מחזיקי רול שמוציא מההנהלה (למשל "בעלים") לא נספרים כהנהלה: הם מופיעים כאן תחת הרול הזה
+  const mgmtIds = new Set(mgmtRows.map((m) => m.discordId));
   const members = [
-    ...owners.map((o) => ({ discordId: o.discordId, name: asMgmt.get(o.discordId)?.name ?? o.name, topRoleId: DUTY_OWNER_ROLE, topRoleName: "בעלים", topRolePosition: ownerPos })),
-    ...mgmtRows.filter((m) => !ownerIds.has(m.discordId)),
-  ];
+    ...mgmtRows,
+    ...asExtras(cfg.extras).filter((x) => !mgmtIds.has(x.discordId))
+      .map((x) => ({ discordId: x.discordId, name: x.name, topRoleId: x.roleId, topRoleName: x.roleName, topRolePosition: x.position })),
+  ].sort((x, y) => y.topRolePosition - x.topRolePosition || x.name.localeCompare(y.name));
   const roleMap = new Map<string, DutyRole>();
   for (const m of members) {
     const id = m.topRoleId ?? "";
@@ -201,8 +193,6 @@ export async function dutyPool(db: Prisma.TransactionClient = prisma) {
   const roles = [...roleMap.values()].sort((a, b) => b.position - a.position);
   const admin = roles.find((r) => r.id && r.id === mgmt.adminRoleId) ?? roles.find((r) => r.name.includes(ADMIN_NAME));
   const on = cfg.rolesSet ? new Set(cfg.roleIds) : new Set(roles.filter((r) => !admin || r.position <= admin.position).map((r) => r.id));
-  // ברירת מחדל: הבעלים בערבוב אם הרול האמיתי של אחד מהם בתוך התקרה (כמו לפני שהופרדו)
-  if (!cfg.rolesSet && [...asMgmt.values()].some((m) => !admin || m.topRolePosition <= admin.position)) on.add(DUTY_OWNER_ROLE);
   for (const r of roles) r.on = on.has(r.id);
   const include = new Set(cfg.includeIds);
   const exclude = new Set(cfg.excludeIds);
@@ -377,7 +367,7 @@ export async function addDutySlot(actor: Actor, weekId: string, who: { discordId
     let name: string;
     if ("discordId" in who) {
       const m = await tx.mgmtMember.findUnique({ where: { discordId: who.discordId } })
-        .then(async (r) => (r?.status === "ACTIVE" ? r : (await dutyOwners(tx, new Set())).find((o) => o.discordId === who.discordId) ?? null));
+        .then(async (r) => (r?.status === "ACTIVE" ? r : asExtras((await dutyConfig(tx)).extras).find((x) => x.discordId === who.discordId) ?? null));
       if (!m) throw new NgError("זה לא חבר הנהלה פעיל. אפשר להוסיף אותו כשם חופשי");
       discordId = m.discordId;
       name = m.name;
