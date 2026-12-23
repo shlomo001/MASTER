@@ -20,6 +20,7 @@ import { registerLists } from "./lists.js";
 import { registerTalkNeeds } from "./talkNeeds.js";
 import { registerCandidates } from "./candidates.js";
 import { registerBroadcasts } from "./broadcasts.js";
+import { registerDuty } from "./duty.js";
 import { registerContent } from "./content.js";
 import { registerAi, type AiDeps } from "./ai/route.js";
 import type { Config } from "./config.js";
@@ -318,5 +319,6 @@ export function createApp(deps: Deps) {
   registerContent(app);
   registerMgmt(app, deps, gw, auth);
   registerMgmtLog(app, deps, auth);
+  registerDuty(app, deps, auth);
   return app;
 }

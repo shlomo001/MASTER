@@ -5,6 +5,7 @@ const PATHS: Record<string, string> = {
   "/trainings": "M22 10L12 5 2 10l10 5 10-5zM6 12v5c3 2 9 2 12 0v-5",
   "/mgmt": "M3 7l4 5 5-7 5 7 4-5-2 12H5z",
   "/records": "M9 2h6v4H9zM9 4H5v18h14V4h-4M9 12h6M9 16h6",
+  "/duty": "M3 5h18v16H3zM16 3v4M8 3v4M3 10h18M8 14h2M14 14h2M8 18h2",
   "/admin": "M3 10l9-7 9 7v10a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z",
   "/admin/staff": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
   "/admin/absences": "M3 5h18v16H3zM16 3v4M8 3v4M3 10h18",

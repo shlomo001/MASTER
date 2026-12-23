@@ -9,6 +9,7 @@ import { MgmtLogPage } from "./pages/MgmtLog";
 import { CommandsPage } from "./pages/Commands";
 import { TrainingsPage } from "./pages/Trainings";
 import { TalksPage } from "./pages/Talks";
+import { DutyPage } from "./pages/Duty";
 import { StaffWorkspace } from "./pages/admin/StaffList";
 import { StaffProfilePage } from "./pages/admin/StaffProfile";
 import { WarningsPage } from "./pages/admin/Warnings";
@@ -136,6 +137,7 @@ function Shell({ me }: { me: Me }) {
     ...(me.mgmtAdmin ? [{ to: "/mgmt", label: "הנהלה", icon: "👑" }] : []),
     ...(me.owner || me.mgmtMember || me.mgmtAdmin ? [{ to: "/records", label: "התפקדויות", icon: "📋" }] : []),
     ...(me.owner || me.mgmtMember || me.mgmtAdmin ? [{ to: "/talks", label: "שיחות אישיות", icon: "💬" }] : []),
+    ...(me.owner || me.mgmtMember || me.mgmtAdmin ? [{ to: "/duty", label: "תורנות הנהלה", icon: "🗓️" }] : []),
     ...(!manager && can("talks") ? [{ to: "/admin/talks", label: "צריכים שיחה", icon: "🗣️" }] : []),
     ...(!manager && can("ai") ? [{ to: "/admin/assistant", label: "עוזר AI", icon: "🤖" }] : []),
     ...(manager ? NAV.filter((n) => can(n.need)).map(({ to, label, icon }) => ({ to, label, icon })) : []),
@@ -171,6 +173,8 @@ function Shell({ me }: { me: Me }) {
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && !isFav("/records") && <NavItem to="/records" label="התפקדויות" />}
             {/* שיחות אישיות: כל ההנהלה (השרת אוכף מי רואה מה) */}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && !isFav("/talks") && <NavItem to="/talks" label="שיחות אישיות" />}
+            {/* תורנות הנהלה: כל ההנהלה רואה, רק הבעלים עורכים (השרת אוכף) */}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && !isFav("/duty") && <NavItem to="/duty" label="תורנות הנהלה" />}
             {!manager && can("talks") && !isFav("/admin/talks") && <NavItem to="/admin/talks" label="צריכים שיחה" />}
             {!manager && can("ai") && !isFav("/admin/assistant") && <NavItem to="/admin/assistant" label="עוזר AI" />}
             {manager && NAV.filter((n) => can(n.need)).map((n) => (
@@ -197,6 +201,7 @@ function Shell({ me }: { me: Me }) {
             {me.mgmtAdmin && <Route path="/mgmt/*" element={<MgmtPage />} />}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/records" element={<MgmtLogPage />} />}
             {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/talks" element={<TalksPage />} />}
+            {(me.owner || me.mgmtMember || me.mgmtAdmin) && <Route path="/duty" element={<DutyPage />} />}
             {(manager ? allowed("/admin/talks") : can("talks")) && <Route path="/admin/talks" element={<TalkNeedsPage />} />}
             {can("ai") && <Route path="/admin/assistant" element={<AssistantPage />} />}
             {manager && (

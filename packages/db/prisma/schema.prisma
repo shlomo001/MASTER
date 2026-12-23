@@ -768,3 +768,74 @@ model BroadcastRecipient {
   @@unique([broadcastId, discordId])
   @@index([status])
 }
+
+// ---------- תורנות הנהלה שבועית ----------
+
+enum DutyStatus {
+  PENDING // עוד לא סומן
+  DONE // ביצע את התורנות
+  MISSED // לא ביצע
+}
+
+/** ההגדרות של התורנות. שורה אחת (id = "main") */
+model DutyConfig {
+  id           String   @id @default("main")
+  /** הרולים העליונים שנכנסים לערבוב. rolesSet = false: ברירת המחדל (מנהל קהילה ומטה) */
+  rolesSet     Boolean  @default(false)
+  roleIds      String[]
+  /** נכנסים לערבוב תמיד (גם מעל מנהל קהילה) / אף פעם */
+  includeIds   String[]
+  excludeIds   String[]
+  /** נוסח התזכורת. ריק = ברירת המחדל */
+  reminderText String   @default("")
+  updatedBy    String?
+  updatedAt    DateTime @updatedAt
+}
+
+/** סבב של 4 שבועות. נוצר לבד בתחילת השבוע הרביעי של הסבב הקודם */
+model DutyCycle {
+  id        String     @id @default(cuid())
+  number    Int        @unique @default(autoincrement())
+  /** ראשון 00:00 בשעון ישראל. ייחודי: אותו סבב לא נוצר פעמיים */
+  startsAt  DateTime   @unique
+  /** נוצר לבד על ידי המערכת, או בערבוב מחדש מהאתר */
+  auto      Boolean    @default(true)
+  createdBy String
+  createdAt DateTime   @default(now())
+  weeks     DutyWeek[]
+}
+
+/** שבוע אחד בסבב: מי בתורנות, והאם נשלחה התזכורת */
+model DutyWeek {
+  id         String     @id @default(cuid())
+  cycleId    String
+  cycle      DutyCycle  @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  /** 0 עד 3 */
+  index      Int
+  startsAt   DateTime
+  remindedAt DateTime?
+  slots      DutySlot[]
+
+  @@unique([cycleId, index])
+  @@index([startsAt])
+}
+
+/** חבר הנהלה בתורנות של שבוע, והאם ביצע. ההיסטוריה נשמרת */
+model DutySlot {
+  id        String     @id @default(cuid())
+  weekId    String
+  week      DutyWeek   @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  /** null = שם חופשי שהוסף ידנית (בלי חשבון דיסקורד, ולכן בלי תזכורת) */
+  discordId String?
+  name      String
+  /** הוסף או הועבר ידנית */
+  manual    Boolean    @default(false)
+  position  Int        @default(0)
+  status    DutyStatus @default(PENDING)
+  note      String     @default("")
+  markedBy  String?
+  markedAt  DateTime?
+
+  @@unique([weekId, discordId])
+  @@index([discordId])
+}

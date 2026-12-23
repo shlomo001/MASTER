@@ -19,6 +19,8 @@ export function routeAudit(row: AuditRow, rankLevels: Record<string, number>): L
   if (group === "talkneed") return null;
   // סבבי שיחות אישיות והרשאת ניהול הסבבים: גלוי רק להנהלה
   if (group === "talks") return null;
+  // תורנות הנהלה: גלוי רק להנהלה
+  if (group === "duty") return null;
   // צפייה בסיט: ההתפקדות עצמה כבר נשלחה לערוץ שלה
   if (group === "sit") return null;
   // עריכת פקודות והדרכות: נשמרת ביומן הפעולות באתר בלבד

@@ -4,7 +4,7 @@ import { pollActivitySource } from "./activitySource.js";
 import { reportError } from "./errors.js";
 import {
   buildWeeklyReport, expireBlacklist, expireRankHolds, expireWarnings, syncLeaveStatuses, getSettings, remindExpiring, SCORE_LABELS, warningSummary,
-  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, runClosedWeek, sendDueTalkReminders, dispatchDueBroadcasts, type DiscordGateway,
+  israelWeekdayHour, notifyOnce, wasNotified, expireMgmtWarnings, publishWeeklyReport, checkActivityStreaks, startOfIsraelWeek, day, runClosedWeek, sendDueTalkReminders, dispatchDueBroadcasts, ensureDutyCycles, sendDueDutyReminders, dutyDates, DUTY_GROUP_SIZE, type DiscordGateway,
 } from "@ng/core";
 
 /** כל השעות כאן בשעון ישראל, גם כשהשרת רץ ב-UTC (למשל בענן). */
@@ -41,6 +41,31 @@ export function startScheduler(gw: DiscordGateway, client: Client) {
   cron.schedule("1-59/5 * * * *", () => run("talk-reminders", () => sendDueTalkReminders()), TZ);
   // כל דקה: הודעות מעמוד ההודעות שהגיע הזמן שלהן (נכנסות לתור, והבוט שולח אחד אחד)
   cron.schedule("* * * * *", () => run("broadcasts", () => sendDueBroadcasts(gw)), TZ);
+  // כל 10 דקות: תורנות ההנהלה. הסבב הבא מוכן בתחילת השבוע הרביעי, ובראשון מ-10:00 תזכורת לאחראים של השבוע
+  cron.schedule("4-59/10 * * * *", () => run("duty", () => runDuty(gw)), TZ);
+}
+
+/** תורנות הנהלה: סבב חדש (עם התראה אם יש שבוע להשלים), ותזכורות של ראשון. בלי שמות בהתראות */
+export async function runDuty(gw: DiscordGateway, now = new Date()) {
+  const cycle = await ensureDutyCycles(now);
+  if (cycle) {
+    const short = cycle.weeks.filter((w) => w.slots.length < DUTY_GROUP_SIZE).length;
+    await gw.alert({
+      tone: "info",
+      title: `🗓️ סבב התורנות הבא מוכן (#${cycle.number})`,
+      description: `הטבלה ל-${dutyDates(cycle.startsAt, cycle.weeks.length)} נוצרה באתר, בעמוד "תורנות הנהלה".${short ? ` יש ${short === 1 ? "שבוע אחד" : `${short} שבועות`} עם פחות מ-${DUTY_GROUP_SIZE} אחראים, שאפשר להשלים ידנית.` : ""}`,
+      fields: [],
+    });
+  }
+  for (const r of await sendDueDutyReminders(now)) {
+    if (!r.skipped.length) continue;
+    await gw.alert({
+      tone: "warning",
+      title: `🗓️ תורנות: ${r.skipped.length === 1 ? "אחראי אחד לא קיבל" : `${r.skipped.length} אחראים לא קיבלו`} תזכורת`,
+      description: `בשבוע ${r.week} של סבב #${r.cycle} יש שמות שהוספו ידנית בלי חשבון דיסקורד, ולכן הבוט לא יכול לשלוח להם הודעה. כדאי לעדכן אותם ידנית.`,
+      fields: [],
+    });
+  }
 }
 
 /**
