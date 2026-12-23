@@ -241,7 +241,7 @@ describe("who sees and records whom", () => {
 });
 
 describe("recording a talk", () => {
-  it("needs what came up and the summary, once per person, and sends the second server the same check-in as the talk form", async () => {
+  it("needs what came up and the summary, once per person, and sends the second server the talk form check-in plus the answers", async () => {
     const id = await newRound();
     const c = await as(U.b);
     expect((await post(`/mgmt-log/rounds/${id}/talks`, { ...talkFor(U.helper1), raised: " " }, c)).status).toBe(400);
@@ -257,10 +257,12 @@ describe("recording a talk", () => {
     });
     const row = await prisma.auditLog.findFirst({ where: { action: "talk.add" } });
     const msg = renderMirror({ ...row!, payload: row!.payload }, {}, {}, null)!;
-    // אותו פורמט כמו חלון "רישום שיחה": ההערות הן הסיכום
+    // אותו פורמט כמו חלון "רישום שיחה" (ההערות הן הסיכום), ואחריו התשובות והערות ההנהלה
     expect(msg.content).toContain("נושא השיחה: שיחות אישיות לצוות");
     expect(msg.content).toContain("הערות: ממשיך כרגיל");
-    expect(msg.content).not.toContain("דברים שעלו בשיחה");
+    expect(msg.content).toContain("דברים שעלו בשיחה: הכול טוב");
+    expect(msg.content).toContain("הערות הנהלה: לשים לב לטיקטים");
+    expect(msg.content.indexOf("הערות: ממשיך כרגיל")).toBeLessThan(msg.content.indexOf("דברים שעלו בשיחה"));
 
     // הסרה מהאתר מפנה את המקום לרישום מחדש
     await post(`/mgmt-log/talks/${t!.id}/hide`, {}, await as(U.owner));
