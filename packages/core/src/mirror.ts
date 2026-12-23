@@ -1,5 +1,5 @@
 import { formatShortDate, formatSlashDate } from "./dates.js";
-import { TALK_MGMT_NOTES_MAX, TALK_RAISED_MAX, TALK_SHORT_MAX, TALK_SUMMARY_MAX } from "./talkLimits.js";
+import { TALK_TEXT_MAX } from "./talkLimits.js";
 
 /** ערוצי ההתפקדויות בשרת השני */
 export const MIRROR_KINDS = ["warnings", "mgmtWarnings", "blacklist", "promote", "demote", "talks", "trainings", "teleports", "events"] as const;
@@ -32,13 +32,13 @@ export function routeMirror(row: MirrorRow, rankLevels: Record<string, number>):
 }
 
 export interface MirrorMessage {
+  /** יכול להיות ארוך מהודעה אחת (שיחה אישית ארוכה). השליחה מפצלת עם splitDiscord */
   content: string;
   /** מי מתויג. כל תיוג אחר בטקסט החופשי לא יפעל */
   users: string[];
   roles: string[];
 }
 
-const MAX_CONTENT = 2000;
 const NOT_GIVEN = "לא צוין";
 
 /** ההודעה לשרת השני, בדיוק לפי הפורמט של כל ערוץ. null = הפעולה לא נשלחת. */
@@ -60,7 +60,7 @@ export function renderMirror(
   const tags = (list: string[]) => list.map((id) => `<@${id}>`).join(" ") || NOT_GIVEN;
 
   const message = (lines: string[], users: string[] = [target], roles: string[] = []): MirrorMessage => ({
-    content: lines.join("\n").slice(0, MAX_CONTENT),
+    content: lines.join("\n"),
     users: [...new Set(users)],
     roles,
   });
@@ -123,10 +123,10 @@ export function renderMirror(
         // שיחה אישית בסבב: שלושת שדות הסיכום במקום "הערות" (ההערות שם הן הסיכום)
         ...(p.roundId
           ? [
-            `דברים שעלו בשיחה: ${text(p.raised, TALK_RAISED_MAX)}`,
-            `הערות הנהלה: ${text(p.mgmtNotes, TALK_MGMT_NOTES_MAX)}`,
-            `סיכום: ${text(p.summary, TALK_SUMMARY_MAX)}`,
-            ...(typeof p.minChange === "string" && p.minChange.trim() ? [`עדכון במינימום: ${text(p.minChange, TALK_SHORT_MAX)}`] : []),
+            `דברים שעלו בשיחה: ${text(p.raised, TALK_TEXT_MAX)}`,
+            `הערות הנהלה: ${text(p.mgmtNotes, TALK_TEXT_MAX)}`,
+            `סיכום: ${text(p.summary, TALK_TEXT_MAX)}`,
+            ...(typeof p.minChange === "string" && p.minChange.trim() ? [`עדכון במינימום: ${text(p.minChange, TALK_TEXT_MAX)}`] : []),
           ]
           : [`הערות: ${text(p.notes, 1000)}`]),
       ], [target, ...attendees]);

@@ -150,8 +150,6 @@ const emptySession = (): Session => ({
   stage: "pick", member: null, done: [], checks: [false, false, false], answers: {}, notes: {},
   auto: { raised: "", mgmtNotes: "", summary: "" }, form: emptyForm(), sendToRoom: true, number: null, room: null,
 });
-/** אורך השדות, כמו בשרת (packages/core/src/talkLimits.ts) */
-const LIMIT = { raised: 700, mgmtNotes: 400, summary: 600, short: 150 } as const;
 /** שיחה שבאמצע נשמרת רק בדפדפן, לכל סבב בנפרד, כדי שרענון לא ימחק אותה */
 const SESSION = (roundId: string) => `ng-talk-session:${roundId}`;
 function loadSession(roundId: string): Session {
@@ -390,14 +388,14 @@ function ReadingStep({ guide, name, s, update, go }: { guide: Guide; name: strin
             <section key={c.id} id={`talk-lesson-${c.id}`} tabIndex={-1} className="card">
               <h2 className="tr-h2">{i === 0 ? "▶ " : ""}{label(c)}</h2>
               <Body text={c.body} name={name} afterItem={(n, q) => (
-                <textarea className="talk-answer" rows={2} maxLength={LIMIT.raised} placeholder="התשובה שלו..." aria-label={`התשובה: ${q}`}
+                <textarea className="talk-answer" rows={2} placeholder="התשובה שלו..." aria-label={`התשובה: ${q}`}
                   value={s.answers[answerKey(c.id, n)] ?? ""}
                   onChange={(e) => update({ answers: { ...s.answers, [answerKey(c.id, n)]: e.target.value } })} />
               )} />
               {hasNotes(c, name) && (
                 <label className="tr-field talk-notes">
                   <span className="tr-field-top">מה עלה בחלק הזה</span>
-                  <textarea rows={3} maxLength={LIMIT.summary} placeholder="לא חובה. נכנס לסיכום בסוף."
+                  <textarea rows={3} placeholder="לא חובה. נכנס לסיכום בסוף."
                     value={s.notes[c.id] ?? ""} onChange={(e) => update({ notes: { ...s.notes, [c.id]: e.target.value } })} />
                 </label>
               )}
@@ -441,8 +439,6 @@ function ReportStep({ roundId, member, s, update, go }: {
   const submit = async () => {
     if (!f.raised.trim()) { setError("צריך למלא את הדברים שעלו בשיחה."); return; }
     if (!f.summary.trim()) { setError("צריך למלא סיכום."); return; }
-    const over = ([["raised", "דברים שעלו בשיחה"], ["mgmtNotes", "הערות הנהלה"], ["summary", "סיכום"]] as const).filter(([k]) => f[k].trim().length > LIMIT[k]);
-    if (over.length) { setError(`ארוך מדי: ${over.map(([, l]) => l).join(", ")}. צריך לקצר.`); return; }
     const res: { number: number; room: RoomResult }[] = [];
     const ok = await act(async () => {
       res.push(await post<{ number: number; room: RoomResult }>(`/mgmt-log/rounds/${roundId}/talks`, {
@@ -452,7 +448,6 @@ function ReportStep({ roundId, member, s, update, go }: {
     }, send ? "השיחה נרשמה, והסיכום נשלח לחדר האישי." : "השיחה נרשמה.");
     if (ok && res[0]) go("done", { number: res[0].number, room: res[0].room, form: room });
   };
-  const count = (v: string, max: number) => <span className={`tr-count${v.trim().length > max ? " is-over" : ""}`}>{v.trim().length}/{max}</span>;
   return (
     <section className="card tr-report">
       <h2>סיכום ושליחה · {member.niceName}</h2>
@@ -460,24 +455,21 @@ function ReportStep({ roundId, member, s, update, go }: {
       <form className="tr-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Field label="דברים שעלו בשיחה" help={s.direct ? "מה עלה בשיחה, בקצרה." : "התשובות שכתבת לשאלות. אפשר לערוך, לקצר ולהוסיף."}>
           <textarea rows={6} value={f.raised} onChange={(e) => set({ raised: e.target.value })} />
-          {count(f.raised, LIMIT.raised)}
         </Field>
         <Field label="הערות הנהלה" help="חוות הדעת שנתת: נקודות לשימור ולשיפור. אפשר להשאיר ריק.">
           <textarea rows={3} value={f.mgmtNotes} onChange={(e) => set({ mgmtNotes: e.target.value })} />
-          {count(f.mgmtNotes, LIMIT.mgmtNotes)}
         </Field>
         <Field label="סיכום" help="ההחלטות שהתקבלו והציפיות ממנו להמשך. זה גם מה שמופיע בשיחות קודמות.">
           <textarea rows={3} value={f.summary} onChange={(e) => set({ summary: e.target.value })} />
-          {count(f.summary, LIMIT.summary)}
         </Field>
         <label className="inline"><input type="checkbox" checked={minOn} onChange={(e) => setMinOn(e.target.checked)} /><span>היה עדכון במינימום</span></label>
         {minOn && (
           <Field label="מה השתנה במינימום" help="בקצרה, למשל: מינימום טיקטים ירד ל-20 לשבועיים.">
-            <input maxLength={LIMIT.short} value={f.minChange} onChange={(e) => set({ minChange: e.target.value })} />
+            <input value={f.minChange} onChange={(e) => set({ minChange: e.target.value })} />
           </Field>
         )}
         <Field label="נושא לטיפול ומעקב" help="משהו שעלה ודורש טיפול. הוא יופיע במעקב הסבב עד שמסמנים שטופל. לא נשלח לחדר. אפשר להשאיר ריק.">
-          <input maxLength={LIMIT.short} value={f.followUp} onChange={(e) => set({ followUp: e.target.value })} />
+          <input value={f.followUp} onChange={(e) => set({ followUp: e.target.value })} />
         </Field>
         <Field label="עוד חברי הנהלה שנכחו" help="לא חובה. תיוגים או מזהי דיסקורד, מופרדים ברווח.">
           <input dir="ltr" maxLength={1000} autoComplete="off" value={f.attendees} onChange={(e) => set({ attendees: e.target.value })} />

@@ -64,3 +64,20 @@ describe("talk summary to the personal room", () => {
     await expect(sendTalkRoom(clientWith(async () => { throw apiError(0, 503); }), g, t.id)).rejects.toThrow();
   });
 });
+
+describe("long summaries", () => {
+  it("are split into several messages, nothing lost, the tag only in the first", async () => {
+    const long = Array.from({ length: 60 }, (_, i) => `- שאלה ${i}? ${"תשובה ארוכה ".repeat(8)}`).join("\n");
+    const t = await talk({ raised: long, summary: "ס".repeat(2500) });
+    const send = vi.fn(async (_p: unknown) => ({}));
+    await sendTalkRoom(clientWith(async () => room(send)), gw(), t.id);
+    const parts = send.mock.calls.map((c) => c[0] as { content: string; allowedMentions: unknown });
+    expect(parts.length).toBeGreaterThan(2);
+    for (const p of parts) expect(p.content.length).toBeLessThanOrEqual(2000);
+    expect(parts[0]!.allowedMentions).toEqual({ users: [A] });
+    for (const p of parts.slice(1)) expect(p.allowedMentions).toEqual({ parse: [] });
+    const joined = parts.map((p) => p.content).join("\n");
+    expect(joined.replace(/\s/g, "")).toContain(long.replace(/\s/g, ""));
+    expect(joined.replace(/\s/g, "")).toContain("ס".repeat(2500));
+  });
+});
