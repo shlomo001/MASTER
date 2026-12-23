@@ -118,10 +118,10 @@ export function renderMirror(
       const attendees = ids(p.attendees);
       return message([
         `תיוג החבר צוות: ${tag}`,
-        `נושא השיחה: ${text(p.subject, 300)}`,
+        `נושא השיחה: ${text(p.subject, TALK_TEXT_MAX)}`,
         `חברי ההנהלה שנכחו בשיחה: ${tags(attendees)}`,
         // כל שיחה, גם שיחה אישית בסבב, באותו פורמט של חלון "רישום שיחה". בסבב ההערות הן הסיכום
-        `הערות: ${text(p.notes, p.roundId ? TALK_TEXT_MAX : 1000)}`,
+        `הערות: ${text(p.notes, TALK_TEXT_MAX)}`,
       ], [target, ...attendees]);
     }
     case "trainings": {

@@ -288,6 +288,13 @@ describe("recording a talk", () => {
     expect(msg.content).not.toContain("דברים שעלו בשיחה");
   });
 
+  it("the talk form has no visible limit: long notes and subject are kept", async () => {
+    const long = "שורה ארוכה של הערות מהשיחה\n".repeat(120);
+    const res = await post("/mgmt-log/talks", { discordId: U.helper1, subject: "נ".repeat(500), attendees: U.b, notes: long }, await as(U.b));
+    expect(res.status).toBe(201);
+    expect((await prisma.staffTalk.findFirst())?.notes).toBe(long.trim());
+  });
+
   it("sends the summary to the personal room together with the check-in, only when asked and there is a room", async () => {
     const id = await newRound();
     const c = await as(U.b);
