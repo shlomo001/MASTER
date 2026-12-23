@@ -206,8 +206,9 @@ export function registerMgmtLog(app: Hono<Env>, deps: Deps, auth: MiddlewareHand
   app.post("/mgmt-log/talk-managers/:discordId", async (c) => {
     if (!c.get("owner")) throw new NgError("רק הבעלים מנהלים את ההרשאה הזו", "FORBIDDEN");
     const { on } = await body(c, z.object({ on: z.boolean() }).strict());
-    await setTalksManager(c.get("actor"), c.req.param("discordId"), on);
-    return c.json({ ok: true });
+    const id = c.req.param("discordId");
+    if (!/^\d{17,20}$/.test(id)) throw new NgError("מספר משתמש בדיסקורד לא תקין");
+    return c.json({ ok: true, ...(await setTalksManager(c.get("actor"), id, on)) });
   });
 
   app.post("/mgmt-log/talks/:id/hide", hideGate, async (c) => {

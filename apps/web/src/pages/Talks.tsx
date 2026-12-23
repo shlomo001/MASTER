@@ -671,6 +671,7 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
 
 /** הרשאת ניהול סבבים: רק הבעלים רואים ומשנים */
 function TalkManagers() {
+  const [grantId, setGrantId] = useState("");
   const q = useQuery({ queryKey: ["talk-managers"], queryFn: () => api<{ discordId: string; name: string; topRoleName: string | null; talksManager: boolean }[]>("/mgmt-log/talk-managers") });
   const act = useAction();
   return (
@@ -688,6 +689,21 @@ function TalkManagers() {
           ))}
         </ul>
       ) : <Empty>{q.isLoading ? "טוען..." : "אין חברי הנהלה פעילים."}</Empty>}
+      <form className="inline mt" onSubmit={(e) => {
+        e.preventDefault();
+        void act(async () => {
+          const r = await post<{ name: string }>(`/mgmt-log/talk-managers/${grantId}`, { on: true });
+          setGrantId("");
+          return r;
+        }, "ההרשאה ניתנה. הוא מסומן ברשימה");
+      }}>
+        <label className="lbl">מתן הרשאה לפי מזהה דיסקורד
+          <input dir="ltr" inputMode="numeric" pattern="\d{17,20}" maxLength={20} required autoComplete="off" placeholder="מזהה דיסקורד של חבר הנהלה"
+            value={grantId} onChange={(e) => setGrantId(e.target.value.trim())} />
+        </label>
+        <div className="btns" style={{ alignSelf: "end" }}><button className="btn primary small">מתן הרשאה</button></div>
+      </form>
+      <p className="hint">אפשר לתת רק לחבר הנהלה פעיל, כלומר למי שמופיע ברשימה למעלה.</p>
     </Card>
   );
 }
