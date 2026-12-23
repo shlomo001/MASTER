@@ -10,7 +10,7 @@ const handlers = (over: Partial<Handlers> = {}): Handlers => ({
   sync_member: vi.fn(async () => {}), dm: vi.fn(async () => {}), alert: vi.fn(async () => {}), report: vi.fn(async () => {}),
   expel_member: vi.fn(async () => {}), channel_decision: vi.fn(async () => {}), post_leave_request: vi.fn(async () => {}),
   refresh_leave_request: vi.fn(async () => {}), import_message: vi.fn(async () => {}), sync_mgmt: vi.fn(async () => {}), register_commands: vi.fn(async () => {}),
-  talk_board: vi.fn(async () => {}), candidate_dm: vi.fn(async () => {}), broadcast_dm: vi.fn(async () => {}),
+  talk_board: vi.fn(async () => {}), candidate_dm: vi.fn(async () => {}), broadcast_dm: vi.fn(async () => {}), talk_room: vi.fn(async () => {}),
   ...over,
 });
 

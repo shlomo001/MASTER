@@ -1,5 +1,6 @@
 import { prisma, type Prisma } from "@ng/db";
 import { audit } from "./audit.js";
+import { enqueue } from "./queue.js";
 import { NgError, type Actor } from "./types.js";
 
 /** התפקדויות של ההנהלה: שיחות עם חברי צוות והדרכות. מי מורשה נבדק בבוט וב-API. */
@@ -31,6 +32,29 @@ export async function addTalk(actor: Actor, input: TalkInput & Partial<RoundTalk
     return talk;
   };
   return db ? write(db) : prisma.$transaction(write, { isolationLevel: "Serializable" });
+}
+
+/** מה קרה עם הסיכום לחדר האישי: נשלח לבוט, אין לחבר הצוות חדר, או שלא ביקשו לשלוח */
+export type TalkRoomResult = "queued" | "no_room" | "off";
+
+/**
+ * שיחה אישית בסבב: ההתפקדות (כמו addTalk), ואם ביקשו גם הסיכום לחדר האישי.
+ * שניהם באותה טרנזקציה: אין סיכום בחדר בלי התפקדות, ולא נשלחת התפקדות כפולה אם השליחה נכשלה.
+ * הבוט שולח (talk_room בתור) לפי מה שנשמר בשיחה, לא לפי מה שהדפדפן הציג.
+ */
+export async function addRoundTalk(actor: Actor, input: TalkInput & RoundTalkFields, opts: { sendToRoom: boolean }) {
+  return prisma.$transaction(async (tx) => {
+    const talk = await addTalk(actor, input, tx);
+    let room: TalkRoomResult = "off";
+    if (opts.sendToRoom) {
+      const staff = await tx.staffMember.findUnique({ where: { discordId: input.discordId }, select: { personalChannelId: true } });
+      if (staff?.personalChannelId) {
+        await enqueue("talk_room", { talkId: talk.id }, tx);
+        room = "queued";
+      } else room = "no_room";
+    }
+    return { talk, room };
+  }, { isolationLevel: "Serializable" });
 }
 
 /**

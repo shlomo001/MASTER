@@ -15,6 +15,7 @@ import { syncMgmt } from "./mgmt.js";
 import { refreshTalkBoard } from "./talkBoard.js";
 import { dmStrict, sendBroadcastMessage, sendCandidateMessage } from "./dm.js";
 import { toPayload } from "./brand.js";
+import { sendTalkRoom } from "./talkRoom.js";
 
 /** תור הפעולות שהאתר רושם (packages/core/src/queue.ts), והבוט מבצע בדיסקורד. */
 
@@ -105,6 +106,9 @@ export function discordHandlers(client: Client, gw: DiscordGateway): Handlers {
     },
     broadcast_dm: async (p) => {
       await sendBroadcastMessage(client, str(p, "recipientId"));
+    },
+    talk_room: async (p) => {
+      await sendTalkRoom(client, gw, str(p, "talkId"));
     },
     talk_board: async (p) => {
       await refreshTalkBoard(client, gw, { repost: p.repost === true });
