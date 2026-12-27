@@ -25,12 +25,20 @@ export const ROUND_INTERVIEWERS_MAX = 10;
 export const ROUND_ASSIGNMENTS_MAX = 300;
 
 export interface RoundGroupInput { name: string; rankKeys: string[]; interviewerIds: string[]; room: string }
-/** שיוך ידני: אחראי אחד, ואפשר גם אחראי שני מההנהלה. שניהם רואים את חבר הצוות ויכולים לרשום איתו את השיחה */
-export interface RoundAssignmentInput { staffDiscordId: string; interviewerId: string; secondInterviewerId?: string | null }
+/** שיוך ידני: אחראי אחד או יותר מההנהלה. כולם רואים את חבר הצוות ויכולים לרשום איתו את השיחה */
+export interface RoundAssignmentInput { staffDiscordId: string; interviewerIds: string[] }
 
-/** האחראים של שיוך ידני, בלי כפילות */
-export const assignmentInterviewers = (a: { interviewerId: string; secondInterviewerId?: string | null }) =>
-  a.secondInterviewerId && a.secondInterviewerId !== a.interviewerId ? [a.interviewerId, a.secondInterviewerId] : [a.interviewerId];
+/** כמה זמן מי שהתחיל שיחה "תופס" את חבר הצוות. אחרי זה הנעילה פגה מעצמה */
+export const CLAIM_TTL_MS = 3 * 60 * 60 * 1000;
+const claimActive = (c: { startedAt: Date } | null | undefined, now: Date): c is { startedAt: Date } =>
+  !!c && now.getTime() - c.startedAt.getTime() < CLAIM_TTL_MS;
+const uniq = (ids: string[]) => [...new Set(ids)];
+/** הרשימה, ועמודות האחראי הישנות (ראשון ושני) כדי שהגרסה הקודמת תמשיך לעבוד אם חוזרים אליה */
+const interviewerColumns = (ids: string[]) => {
+  const list = uniq(ids);
+  return { interviewerIds: list, interviewerId: list[0]!, secondInterviewerId: list[1] ?? null };
+};
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 export interface RoundInput {
   title: string;
   startsAt: Date | null;
@@ -91,6 +99,8 @@ function checkRound(input: RoundInput) {
   const staff = new Set<string>();
   for (const a of input.assignments) {
     if (staff.has(a.staffDiscordId)) throw new NgError("אותו חבר צוות שויך פעמיים");
+    if (!a.interviewerIds.length) throw new NgError("בכל שיוך צריך לפחות אחראי אחד");
+    if (uniq(a.interviewerIds).length > ROUND_INTERVIEWERS_MAX) throw new NgError(`אפשר עד ${ROUND_INTERVIEWERS_MAX} אחראים לחבר צוות`);
     staff.add(a.staffDiscordId);
   }
 }
@@ -107,10 +117,7 @@ export async function saveRound(actor: Actor, input: RoundInput, id?: string) {
     groups: groups.map((g, position) => ({
       roundId, position, name: g.name.trim(), rankKeys: g.rankKeys, interviewerIds: [...new Set(g.interviewerIds)], room: g.room.trim(),
     })),
-    assignments: assignments.map((a) => {
-      const [interviewerId, second] = assignmentInterviewers(a);
-      return { roundId, staffDiscordId: a.staffDiscordId, interviewerId: interviewerId!, secondInterviewerId: second ?? null };
-    }),
+    assignments: assignments.map((a) => ({ roundId, staffDiscordId: a.staffDiscordId, ...interviewerColumns(a.interviewerIds) })),
   });
 
   if (id) {
@@ -166,6 +173,10 @@ export interface RoundMember {
   interviewerIds: string[];
   /** לאיזה טור בלוח ההתקדמות הוא שייך */
   bucket: string;
+  /** שויך ידנית (גובר על הקבוצה של הדרגה) */
+  manual: boolean;
+  /** מי באמצע שיחה איתו עכשיו. נעילה שפגה לא מוחזרת */
+  claim: { by: string; startedAt: Date } | null;
   talk: { id: string; number: number; by: string; createdAt: Date; followUp: string | null; followUpDoneAt: Date | null } | null;
 }
 
@@ -186,7 +197,7 @@ const pctOf = (done: number, total: number) => (total ? Math.round((100 * done) 
 export async function roundMembers(roundId: string, now = new Date()) {
   const round = await getRound(roundId);
   if (!round) throw new NgError("הסבב לא נמצא", "NOT_FOUND");
-  const assigned = new Map(round.assignments.map((a) => [a.staffDiscordId, assignmentInterviewers(a)]));
+  const assigned = new Map(round.assignments.map((a) => [a.staffDiscordId, uniq(a.interviewerIds)]));
   const groupOfRank = new Map<string, (typeof round.groups)[number]>();
   for (const g of round.groups) for (const r of g.rankKeys) groupOfRank.set(r, g);
 
@@ -203,6 +214,8 @@ export async function roundMembers(roundId: string, now = new Date()) {
     select: { id: true, number: true, discordId: true, by: true, createdAt: true, followUp: true, followUpDoneAt: true },
   });
   const talkOf = new Map(talks.map((t) => [t.discordId, t]));
+  const claims = await prisma.talkClaim.findMany({ where: { roundId }, select: { staffDiscordId: true, by: true, startedAt: true } });
+  const claimOf = new Map(claims.filter((c) => claimActive(c, now)).map((c) => [c.staffDiscordId, { by: c.by, startedAt: c.startedAt }]));
 
   const members: RoundMember[] = [];
   for (const s of staff) {
@@ -227,6 +240,7 @@ export async function roundMembers(roundId: string, now = new Date()) {
     members.push({
       discordId: s.discordId, niceName: s.niceName, rankKey: s.rankKey, rankName: s.rank.displayName, rankLevel: s.rank.level,
       onLeave: s.status === "ON_LEAVE" || s.leaves.length > 0, interviewerIds, bucket,
+      manual: round.mode !== "GENERAL" && !!manual, claim: t ? null : claimOf.get(s.discordId) ?? null,
       talk: t ? { id: t.id, number: t.number, by: t.by, createdAt: t.createdAt, followUp: t.followUp, followUpDoneAt: t.followUpDoneAt } : null,
     });
   }
@@ -276,13 +290,94 @@ export const visibleTo = (mode: TalkRoundMode, viewerId: string, manage: boolean
   manage || mode === "GENERAL" || m.interviewerIds.includes(viewerId);
 
 /** בדיקה לפני רישום שיחה בסבב: הסבב פתוח, האדם בסבב, והמבצע אחראי עליו (או מנהל) */
-export async function roundMemberFor(roundId: string, staffDiscordId: string, actorId: string, manage: boolean, opts: { allowClosed?: boolean } = {}) {
+export async function roundMemberFor(roundId: string, staffDiscordId: string, actorId: string, manage: boolean, opts: { allowClosed?: boolean; forTalk?: boolean } = {}) {
   const { round, members } = await roundMembers(roundId);
   if (round.closedAt && !opts.allowClosed) throw new NgError("הסבב סגור. אי אפשר לרשום בו שיחות");
   const m = members.find((x) => x.discordId === staffDiscordId);
   if (!m) throw new NgError("חבר הצוות לא נמצא בסבב הזה");
   if (!visibleTo(round.mode, actorId, manage)(m)) throw new NgError("חבר הצוות הזה לא משויך אליך בסבב", "FORBIDDEN");
+  // לפני שיחה או רישום: פעם אחת בסבב, ולא כשמישהו אחר באמצע שיחה איתו
+  if (opts.forTalk) {
+    if (m.talk) throw new NgError(`${m.niceName} כבר עבר שיחה בסבב הזה (#${m.talk.number})`);
+    if (m.claim && m.claim.by !== actorId) throw new NgError(`${m.niceName} כבר בשיחה עם חבר הנהלה אחר`, "CONFLICT");
+  }
   return { round, member: m };
+}
+
+/**
+ * "אני מתחיל שיחה": תופס את חבר הצוות לכמה שעות, כדי שאף אחד אחר מההנהלה לא יפתח איתו שיחה במקביל.
+ * מי שכבר תפס יכול לתפוס שוב (מרענן את הזמן). נעילה שפגה עוברת למי שביקש.
+ */
+export async function claimMember(actorId: string, roundId: string, staffDiscordId: string, manage: boolean, now = new Date()) {
+  await roundMemberFor(roundId, staffDiscordId, actorId, manage, { forTalk: true });
+  const key = { roundId_staffDiscordId: { roundId, staffDiscordId } };
+  try {
+    await prisma.talkClaim.create({ data: { roundId, staffDiscordId, by: actorId, startedAt: now } });
+    return;
+  } catch (e) {
+    if ((e as { code?: string }).code !== "P2002") throw e;
+  }
+  // כבר יש נעילה: מחליפים רק אם היא שלי או שפגה. התנאי בתוך העדכון, כדי ששניים לא יזכו יחד
+  const won = await prisma.talkClaim.updateMany({
+    where: { roundId, staffDiscordId, OR: [{ by: actorId }, { startedAt: { lte: new Date(now.getTime() - CLAIM_TTL_MS) } }] },
+    data: { by: actorId, startedAt: now },
+  });
+  if (!won.count) {
+    const c = await prisma.talkClaim.findUnique({ where: key });
+    throw new NgError("חבר הצוות כבר בשיחה עם חבר הנהלה אחר", "CONFLICT");
+  }
+}
+
+/** שחרור הנעילה: מי שתפס, או מנהל סבבים (גם נעילה של מישהו אחר) */
+export async function releaseClaim(actor: Actor, roundId: string, staffDiscordId: string, manage: boolean) {
+  const c = await prisma.talkClaim.findUnique({ where: { roundId_staffDiscordId: { roundId, staffDiscordId } } });
+  if (!c) return;
+  if (c.by !== actor.id && !manage) throw new NgError("רק מי שהתחיל את השיחה או מנהל סבבים יכול לשחרר אותה", "FORBIDDEN");
+  await prisma.talkClaim.deleteMany({ where: { id: c.id } });
+}
+
+/** אחרי שהשיחה נרשמה: הנעילה כבר לא צריכה */
+export const clearClaim = (roundId: string, staffDiscordId: string) => prisma.talkClaim.deleteMany({ where: { roundId, staffDiscordId } });
+
+/**
+ * העברה באמצע סבב: חבר צוות עובר לאחראים אחרים (אחד או יותר), גם למי שעוד אין לו אף אחד.
+ * רשימה ריקה בסבב לפי דרגות: חוזר לקבוצה של הדרגה שלו. מי שכבר דיבר, או באמצע שיחה עם מי שלא ברשימה החדשה, לא עובר.
+ * הרשאה (מנהל סבבים) ובדיקה שהאחראים קיימים: ב-API
+ */
+export async function transferMember(actor: Actor, roundId: string, staffDiscordId: string, interviewerIds: string[], now = new Date()) {
+  const ids = uniq(interviewerIds);
+  if (ids.length > ROUND_INTERVIEWERS_MAX) throw new NgError(`אפשר עד ${ROUND_INTERVIEWERS_MAX} אחראים לחבר צוות`);
+  const { round, members } = await roundMembers(roundId, now);
+  if (round.closedAt) throw new NgError("הסבב סגור. אי אפשר לשנות אותו");
+  if (round.mode === "GENERAL") throw new NgError("בחלוקה כללית כל ההנהלה רואה את כולם, אין למי להעביר");
+  const m = members.find((x) => x.discordId === staffDiscordId);
+  if (!m) throw new NgError("חבר הצוות לא נמצא בסבב הזה");
+  if (m.talk) throw new NgError(`${m.niceName} כבר עבר שיחה בסבב הזה. אין מה להעביר`);
+  if (m.claim && !ids.includes(m.claim.by)) {
+    throw new NgError(`${m.niceName} באמצע שיחה עכשיו. קודם משחררים את השיחה, ואז מעבירים`, "CONFLICT");
+  }
+  const group = round.mode === "RANKS" ? round.groups.find((g) => g.rankKeys.includes(m.rankKey)) : undefined;
+  if (!ids.length && round.mode === "MANUAL") throw new NgError("בחלוקה ידנית צריך לפחות אחראי אחד");
+  if (!ids.length && !group) throw new NgError("לדרגה שלו אין קבוצה בסבב. צריך לבחור לפחות אחראי אחד");
+  // שיוך זהה לקבוצה של הדרגה: אין צורך בשיוך ידני
+  const backToGroup = !ids.length || (!!group && sameSet(ids, group.interviewerIds));
+  if (!backToGroup && !round.assignments.some((a) => a.staffDiscordId === staffDiscordId) && round.assignments.length >= ROUND_ASSIGNMENTS_MAX) {
+    throw new NgError(`אפשר עד ${ROUND_ASSIGNMENTS_MAX} שיוכים ידניים בסבב`);
+  }
+  await prisma.$transaction(async (tx) => {
+    if (backToGroup) await tx.talkAssignment.deleteMany({ where: { roundId, staffDiscordId } });
+    else {
+      await tx.talkAssignment.upsert({
+        where: { roundId_staffDiscordId: { roundId, staffDiscordId } },
+        create: { roundId, staffDiscordId, ...interviewerColumns(ids) },
+        update: interviewerColumns(ids),
+      });
+    }
+    await tx.talkRound.update({ where: { id: roundId }, data: { updatedBy: actor.id } });
+    await audit(actor, "talks.round.transfer", staffDiscordId, {
+      number: round.number, title: round.title, from: m.interviewerIds, interviewerIds: backToGroup ? [] : ids,
+    }, tx);
+  });
 }
 
 /** מה כדאי לעבור עליו לפני השיחה: פעילות מול המינימום, אזהרות, שיחות קודמות ו"צריכים שיחה" */

@@ -63,7 +63,7 @@ const newRound = async (data: unknown = byRanks) => {
 
 beforeEach(async () => {
   for (const t of [
-    "pendingAction", "webSession", "auditLog", "staffTalk", "talkAssignment", "talkRoundGroup", "talkRound", "leave",
+    "pendingAction", "webSession", "auditLog", "staffTalk", "talkClaim", "talkAssignment", "talkRoundGroup", "talkRound", "leave",
     "trainingChapter", "trainingGuide", "mgmtMember", "staffMember", "setting",
   ] as const) {
     await (prisma[t] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
@@ -168,7 +168,7 @@ describe("who sees and records whom", () => {
   });
 
   it("a manual assignment wins over the rank group", async () => {
-    const id = await newRound({ ...byRanks, assignments: [{ staffDiscordId: U.helper1, interviewerId: U.a }] });
+    const id = await newRound({ ...byRanks, assignments: [{ staffDiscordId: U.helper1, interviewerIds: [U.a] }] });
     expect((await progress(id, U.a)).members.map((m) => m.discordId)).toContain(U.helper1);
     expect((await progress(id, U.b)).members.map((m) => m.discordId)).toEqual([U.helper2]);
     expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.a))).status).toBe(201);
@@ -177,7 +177,7 @@ describe("who sees and records whom", () => {
   it("manual: only who was assigned is in the round, and the leaderboard is per interviewer", async () => {
     const id = await newRound({
       title: "ידני", mode: "MANUAL",
-      assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a }, { staffDiscordId: U.helper2, interviewerId: U.b }],
+      assignments: [{ staffDiscordId: U.mod1, interviewerIds: [U.a] }, { staffDiscordId: U.helper2, interviewerIds: [U.b] }],
     });
     const p = await progress(id, U.owner);
     expect(p.members.map((m) => m.discordId).sort()).toEqual([U.mod1, U.helper2].sort());
@@ -188,7 +188,7 @@ describe("who sees and records whom", () => {
   it("manual: two management members can share one person, both see them and either one records the talk", async () => {
     const id = await newRound({
       title: "שני אחראים", mode: "MANUAL",
-      assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a, secondInterviewerId: U.b }, { staffDiscordId: U.helper2, interviewerId: U.b }],
+      assignments: [{ staffDiscordId: U.mod1, interviewerIds: [U.a, U.b] }, { staffDiscordId: U.helper2, interviewerIds: [U.b] }],
     });
     expect((await progress(id, U.a)).members.map((m) => m.discordId)).toEqual([U.mod1]);
     expect((await progress(id, U.b)).members.map((m) => m.discordId).sort()).toEqual([U.mod1, U.helper2].sort());
@@ -197,23 +197,23 @@ describe("who sees and records whom", () => {
     expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.b))).status).toBe(201);
     expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.a))).status).toBe(400);
 
-    const full = (await (await get(`/mgmt-log/rounds/${id}`, await as(U.owner))).json()) as { assignments: { staffDiscordId: string; secondInterviewerId: string | null }[] };
-    expect(full.assignments.find((a) => a.staffDiscordId === U.mod1)?.secondInterviewerId).toBe(U.b);
-    expect(full.assignments.find((a) => a.staffDiscordId === U.helper2)?.secondInterviewerId).toBeNull();
+    const full = (await (await get(`/mgmt-log/rounds/${id}`, await as(U.owner))).json()) as { assignments: { staffDiscordId: string; interviewerIds: string[] }[] };
+    expect(full.assignments.find((a) => a.staffDiscordId === U.mod1)?.interviewerIds).toEqual([U.a, U.b]);
+    expect(full.assignments.find((a) => a.staffDiscordId === U.helper2)?.interviewerIds).toEqual([U.b]);
   });
 
-  it("a second interviewer who is the same person is stored once, and an unknown one is refused", async () => {
-    const id = await newRound({ title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a, secondInterviewerId: U.a }] });
-    const full = (await (await get(`/mgmt-log/rounds/${id}`, await as(U.owner))).json()) as { assignments: { secondInterviewerId: string | null }[] };
-    expect(full.assignments[0]?.secondInterviewerId).toBeNull();
-    const bad = await post("/mgmt-log/rounds", {
-      title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerId: U.a, secondInterviewerId: "100000000000000999" }],
-    }, await as(U.owner));
-    expect(bad.status).toBe(400);
+  it("the same interviewer twice is stored once, and an unknown one or none at all is refused", async () => {
+    const id = await newRound({ title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerIds: [U.a, U.a] }] });
+    const full = (await (await get(`/mgmt-log/rounds/${id}`, await as(U.owner))).json()) as { assignments: { interviewerIds: string[] }[] };
+    expect(full.assignments[0]?.interviewerIds).toEqual([U.a]);
+    for (const interviewerIds of [[U.a, "100000000000000999"], []]) {
+      const bad = await post("/mgmt-log/rounds", { title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerIds }] }, await as(U.owner));
+      expect(bad.status).toBe(400);
+    }
   });
 
   it("ranks: a person assigned to two interviewers from one group stays in that group", async () => {
-    const id = await newRound({ ...byRanks, assignments: [{ staffDiscordId: U.helper1, interviewerId: U.a, secondInterviewerId: U.b }] });
+    const id = await newRound({ ...byRanks, assignments: [{ staffDiscordId: U.helper1, interviewerIds: [U.a, U.b] }] });
     const p = await progress(id, U.owner);
     expect(p.buckets.map((b) => b.name).sort()).toEqual(["אדמינים ומודרייטורים", "הלפרים"].sort());
     expect((await progress(id, U.b)).members.map((m) => m.discordId)).toContain(U.helper1);
@@ -339,5 +339,92 @@ describe("recording a talk", () => {
     expect((await post(`/mgmt-log/talks/${t.id}/follow-up-done`, {}, await as(U.a))).status).toBe(403);
     expect((await post(`/mgmt-log/talks/${t.id}/follow-up-done`, {}, await as(U.b))).status).toBe(200);
     expect((await prisma.staffTalk.findUniqueOrThrow({ where: { id: t.id } })).followUpDoneBy).toBe(U.b);
+  });
+});
+
+describe("moving people during a round", () => {
+  const transfer = async (id: string, staffDiscordId: string, interviewerIds: string[], who = U.owner) =>
+    post(`/mgmt-log/rounds/${id}/transfer`, { staffDiscordId, interviewerIds }, await as(who));
+
+  it("a round manager moves someone to another management member, even one with nobody yet, and back to the group", async () => {
+    const id = await newRound();
+    // רק מנהל סבבים
+    expect((await transfer(id, U.helper1, [U.a], U.b)).status).toBe(403);
+    expect((await transfer(id, U.helper1, [U.manager])).status).toBe(200);
+    let p = await progress(id, U.owner);
+    expect(p.buckets.map((b) => b.key)).toContain(`i:${U.manager}`);
+    expect((await progress(id, U.b)).members.map((m) => m.discordId)).toEqual([U.helper2]);
+    expect(await prisma.auditLog.count({ where: { action: "talks.round.transfer", target: U.helper1 } })).toBe(1);
+
+    // הוספת עוד אחראי בלי להוריד את הקיים
+    expect((await transfer(id, U.helper1, [U.manager, U.b])).status).toBe(200);
+    expect((await progress(id, U.b)).members.map((m) => m.discordId).sort()).toEqual([U.helper1, U.helper2].sort());
+
+    // חזרה לקבוצה: השיוך הידני נמחק
+    expect((await transfer(id, U.helper1, [])).status).toBe(200);
+    expect(await prisma.talkAssignment.count()).toBe(0);
+    p = await progress(id, U.owner);
+    expect(p.buckets.map((b) => b.key)).not.toContain(`i:${U.manager}`);
+  });
+
+  it("does not move someone who already talked, and not in a general or closed round", async () => {
+    const id = await newRound();
+    await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.helper1), await as(U.b));
+    expect((await transfer(id, U.helper1, [U.a])).status).toBe(400);
+    const general = await newRound({ title: "כללי", mode: "GENERAL" });
+    expect((await transfer(general, U.helper2, [U.a])).status).toBe(400);
+    await post(`/mgmt-log/rounds/${id}/close`, {}, await as(U.owner));
+    expect((await transfer(id, U.helper2, [U.a])).status).toBe(400);
+  });
+
+  it("manual round: cannot leave someone with no one", async () => {
+    const id = await newRound({ title: "ידני", mode: "MANUAL", assignments: [{ staffDiscordId: U.mod1, interviewerIds: [U.a] }] });
+    expect((await transfer(id, U.mod1, [])).status).toBe(400);
+    expect((await transfer(id, U.mod1, [U.b])).status).toBe(200);
+    expect((await progress(id, U.b)).members.map((m) => m.discordId)).toEqual([U.mod1]);
+  });
+});
+
+describe("one talk at a time", () => {
+  const claim = async (id: string, staff: string, who: string) => post(`/mgmt-log/rounds/${id}/claim/${staff}`, {}, await as(who));
+
+  it("who started a talk holds the person, and the others cannot start or record one", async () => {
+    const id = await newRound({ ...byRanks, groups: [{ ...byRanks.groups[0]!, interviewerIds: [U.a, U.b] }, byRanks.groups[1]!] });
+    expect((await claim(id, U.mod1, U.a)).status).toBe(200);
+    // שוב על ידי אותו אחד: בסדר
+    expect((await claim(id, U.mod1, U.a)).status).toBe(200);
+    expect((await claim(id, U.mod1, U.b)).status).toBe(409);
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.b))).status).toBe(409);
+    const quick = { discordId: U.mod1, subject: "x", attendees: U.b, notes: "y", roundId: id };
+    expect((await post("/mgmt-log/talks", quick, await as(U.b))).status).toBe(409);
+    const seen = (await progress(id, U.b)).members.find((m) => m.discordId === U.mod1) as unknown as { claim: { by: string } | null };
+    expect(seen.claim?.by).toBe(U.a);
+
+    // מי שתפס רושם, והנעילה נעלמת
+    expect((await post(`/mgmt-log/rounds/${id}/talks`, talkFor(U.mod1), await as(U.a))).status).toBe(201);
+    expect(await prisma.talkClaim.count()).toBe(0);
+    // ואחרי שדיבר אי אפשר לתפוס אותו שוב בסבב
+    expect((await claim(id, U.mod1, U.b)).status).toBe(400);
+  });
+
+  it("released by who started it or a round manager, and expires after three hours", async () => {
+    const id = await newRound({ ...byRanks, groups: [{ ...byRanks.groups[0]!, interviewerIds: [U.a, U.b] }, byRanks.groups[1]!] });
+    await claim(id, U.mod1, U.a);
+    expect((await post(`/mgmt-log/rounds/${id}/release/${U.mod1}`, {}, await as(U.b))).status).toBe(403);
+    expect((await post(`/mgmt-log/rounds/${id}/release/${U.mod1}`, {}, await as(U.a))).status).toBe(200);
+    expect((await claim(id, U.mod1, U.b)).status).toBe(200);
+    expect((await post(`/mgmt-log/rounds/${id}/release/${U.mod1}`, {}, await as(U.owner))).status).toBe(200);
+
+    await claim(id, U.admin1, U.a);
+    await prisma.talkClaim.updateMany({ data: { startedAt: new Date(Date.now() - 3 * 60 * 60 * 1000 - 1000) } });
+    expect((await progress(id, U.b)).members.find((m) => m.discordId === U.admin1)).toMatchObject({ claim: null });
+    expect((await claim(id, U.admin1, U.b)).status).toBe(200);
+  });
+
+  it("someone in the middle of a talk moves only to a list that keeps who is talking with them", async () => {
+    const id = await newRound();
+    await claim(id, U.helper1, U.b);
+    expect((await post(`/mgmt-log/rounds/${id}/transfer`, { staffDiscordId: U.helper1, interviewerIds: [U.a] }, await as(U.owner))).status).toBe(409);
+    expect((await post(`/mgmt-log/rounds/${id}/transfer`, { staffDiscordId: U.helper1, interviewerIds: [U.a, U.b] }, await as(U.owner))).status).toBe(200);
   });
 });
