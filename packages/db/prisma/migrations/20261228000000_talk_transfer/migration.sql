@@ -1,9 +1,9 @@
 -- שיחות אישיות: שיוך ידני לכמה אחראים מההנהלה (רשימה אחת במקום אחראי + אחראי שני),
 -- ונעילה של חבר צוות בזמן שמישהו מההנהלה באמצע שיחה איתו.
--- השיוכים הקיימים עוברים לרשימה החדשה, בלי לאבד אחראי.
+-- השיוכים הקיימים עוברים לרשימה החדשה, בלי לאבד אחראי. רק הוספות: הגרסה הקודמת ממשיכה לעבוד.
 
 -- AlterTable
-ALTER TABLE "TalkAssignment" ADD COLUMN "interviewerIds" TEXT[];
+ALTER TABLE "TalkAssignment" ADD COLUMN "interviewerIds" TEXT[] DEFAULT ARRAY[]::TEXT[];
 
 UPDATE "TalkAssignment"
 SET "interviewerIds" = CASE
@@ -11,14 +11,8 @@ SET "interviewerIds" = CASE
   ELSE ARRAY["interviewerId", "secondInterviewerId"]
 END;
 
--- DropIndex
-DROP INDEX "TalkAssignment_interviewerId_idx";
-
--- DropIndex
-DROP INDEX "TalkAssignment_secondInterviewerId_idx";
-
-ALTER TABLE "TalkAssignment" DROP COLUMN "interviewerId",
-DROP COLUMN "secondInterviewerId";
+-- interviewerId ו-secondInterviewerId נשארים (הקוד החדש ממשיך למלא אותם מהרשימה), כדי שאפשר יהיה לחזור לגרסה הקודמת.
+-- מחיקה שלהם במיגרציה נפרדת בהמשך.
 
 -- CreateTable
 CREATE TABLE "TalkClaim" (

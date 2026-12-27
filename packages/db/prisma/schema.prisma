@@ -698,14 +698,19 @@ model TalkRoundGroup {
 
 /** שיוך ידני של חבר צוות לאחראים מההנהלה. בשיטה הידנית זו הרשימה כולה */
 model TalkAssignment {
-  id             String    @id @default(cuid())
-  roundId        String
-  round          TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
-  staffDiscordId String
+  id                  String    @id @default(cuid())
+  roundId             String
+  round               TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  staffDiscordId      String
   /// כל האחראים מההנהלה (אחד או יותר). כולם רואים את חבר הצוות ויכולים לרשום איתו את השיחה
-  interviewerIds String[]
+  interviewerIds      String[] @default([])
+  /// ישן, נשאר רק כדי שאפשר יהיה לחזור לגרסה הקודמת: האחראי הראשון והשני מהרשימה. הקוד קורא רק את interviewerIds
+  interviewerId       String
+  secondInterviewerId String?
 
   @@unique([roundId, staffDiscordId])
+  @@index([interviewerId])
+  @@index([secondInterviewerId])
 }
 
 /** מי באמצע שיחה עם חבר צוות בסבב, כדי ששני חברי הנהלה לא ידברו איתו במקביל. פג אחרי כמה שעות */

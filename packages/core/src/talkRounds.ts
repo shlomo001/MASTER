@@ -33,6 +33,11 @@ export const CLAIM_TTL_MS = 3 * 60 * 60 * 1000;
 const claimActive = (c: { startedAt: Date } | null | undefined, now: Date): c is { startedAt: Date } =>
   !!c && now.getTime() - c.startedAt.getTime() < CLAIM_TTL_MS;
 const uniq = (ids: string[]) => [...new Set(ids)];
+/** הרשימה, ועמודות האחראי הישנות (ראשון ושני) כדי שהגרסה הקודמת תמשיך לעבוד אם חוזרים אליה */
+const interviewerColumns = (ids: string[]) => {
+  const list = uniq(ids);
+  return { interviewerIds: list, interviewerId: list[0]!, secondInterviewerId: list[1] ?? null };
+};
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 export interface RoundInput {
   title: string;
@@ -112,7 +117,7 @@ export async function saveRound(actor: Actor, input: RoundInput, id?: string) {
     groups: groups.map((g, position) => ({
       roundId, position, name: g.name.trim(), rankKeys: g.rankKeys, interviewerIds: [...new Set(g.interviewerIds)], room: g.room.trim(),
     })),
-    assignments: assignments.map((a) => ({ roundId, staffDiscordId: a.staffDiscordId, interviewerIds: uniq(a.interviewerIds) })),
+    assignments: assignments.map((a) => ({ roundId, staffDiscordId: a.staffDiscordId, ...interviewerColumns(a.interviewerIds) })),
   });
 
   if (id) {
@@ -364,8 +369,8 @@ export async function transferMember(actor: Actor, roundId: string, staffDiscord
     else {
       await tx.talkAssignment.upsert({
         where: { roundId_staffDiscordId: { roundId, staffDiscordId } },
-        create: { roundId, staffDiscordId, interviewerIds: ids },
-        update: { interviewerIds: ids },
+        create: { roundId, staffDiscordId, ...interviewerColumns(ids) },
+        update: interviewerColumns(ids),
       });
     }
     await tx.talkRound.update({ where: { id: roundId }, data: { updatedBy: actor.id } });
