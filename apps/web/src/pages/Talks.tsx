@@ -1,11 +1,11 @@
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyPreview, DiscordPreview } from "../discordPreview";
 import { api, post } from "../lib/api";
 import { ACTIVITY, ACTIVITY_TONE, day, weekLabel } from "../lib/format";
 import { talkSummaryText, type TalkSummaryForm } from "../lib/records";
 import { answerKey, autoSummary, hasNotes, mergeAuto, type AutoFields } from "../lib/talkAnswers";
-import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, RANK_COLORS, Tabs, Tag, useAction } from "../ui";
+import { Card, ConfirmDialog, Empty, errText, MeContext, PageHead, RANK_COLORS, Tabs, Tag, useAction, useToast } from "../ui";
 import { Modal, TalkForm } from "./MgmtLog";
 import { Body, ChapterCard, Field, GuideForm, Help, HiddenChapters, NewChapter, StepBar, type Chapter, type Guide } from "./guideParts";
 
@@ -19,6 +19,10 @@ interface Round { id: string; number: number; title: string; startsAt: string | 
 interface RoundsData { rounds: Round[]; canManage: boolean; isOwner: boolean; canEditGuide: boolean; guide: Guide }
 interface Member {
   discordId: string; niceName: string; rankKey: string; rankName: string; rankLevel: number; onLeave: boolean; interviewerIds: string[]; bucket: string;
+  /** שויך ידנית, ולא דרך הקבוצה של הדרגה */
+  manual: boolean;
+  /** מי באמצע שיחה איתו עכשיו */
+  claim: { by: string; startedAt: string } | null;
   talk: { id: string; number: number; by: string; createdAt: string; followUp: string | null; followUpDoneAt: string | null } | null;
 }
 interface Bucket { key: string; name: string; interviewerIds: string[]; room: string; done: number; total: number; pct: number }
@@ -30,12 +34,21 @@ interface Progress {
   members: Member[];
   mine: string[];
   names: Record<string, string>;
+  /** למנהל סבבים בסבב פתוח: לאן אפשר להעביר */
+  mgmt: Person[];
 }
+interface Person { discordId: string; name: string }
 
 const MODE_LABEL: Record<Mode, string> = { RANKS: "לפי דרגות", MANUAL: "ידנית", GENERAL: "כללית" };
 const nameOf = (names: Record<string, string>, id: string) => names[id] ?? id;
 const peopleOf = (names: Record<string, string>, ids: string[]) => ids.map((id) => nameOf(names, id)).join(", ");
 const bucketLabel = (b: Bucket, names: Record<string, string>) => b.name || peopleOf(names, b.interviewerIds);
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+/** "🔒 בשיחה עם רביד מ-18:40" */
+const claimLine = (c: { by: string; startedAt: string }, names: Record<string, string>, meId?: string) =>
+  `🔒 ${c.by === meId ? "בשיחה איתך" : `בשיחה עם ${nameOf(names, c.by)}`} מ-${timeOf(c.startedAt)}`;
+const claimUrl = (roundId: string, staffId: string, what: "claim" | "release") => `/mgmt-log/rounds/${roundId}/${what}/${staffId}`;
 /** מי אחראי על חבר הצוות: מנהל רואה את כל האחראים, ומראיין שחולק עם עוד אחד רואה עם מי */
 const responsibleLine = (ids: string[], meId: string | undefined, canManage: boolean, names: Record<string, string>) => {
   const others = ids.filter((id) => id !== meId);
@@ -165,13 +178,29 @@ function saveSession(roundId: string, s: Session) {
 function TalkWizard({ p, guide }: { p: Progress; guide: Guide }) {
   const roundId = p.round.id;
   const [s, setS] = useState<Session>(() => loadSession(roundId));
+  const qc = useQueryClient();
+  /** השיחה נפתחה מחדש (רענון), אבל בינתיים מישהו אחר התחיל איתו שיחה */
+  const [lost, setLost] = useState("");
   const update = (patch: Partial<Session>) => setS((prev) => { const next = { ...prev, ...patch }; saveSession(roundId, next); return next; });
   const top = useRef<HTMLDivElement>(null);
+  const inTalk = (x: Session) => !!x.member && x.stage !== "pick" && x.stage !== "done";
+  /** יציאה משיחה שלא נרשמה: משחררים את חבר הצוות לשאר ההנהלה */
+  const release = () => {
+    if (!inTalk(s) || !s.member) return;
+    void post(claimUrl(roundId, s.member.discordId, "release"), {}).catch(() => undefined)
+      .finally(() => void qc.invalidateQueries({ queryKey: ["talk-progress", roundId] }));
+  };
   const go = (stage: Stage, patch: Partial<Session> = {}) => {
+    if (stage === "pick") { release(); setLost(""); }
     update({ ...patch, stage });
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
-  const restart = () => { const fresh = emptySession(); saveSession(roundId, fresh); setS(fresh); };
+  const restart = () => { release(); setLost(""); const fresh = emptySession(); saveSession(roundId, fresh); setS(fresh); };
+  // שיחה שבאמצע (אחרי רענון): מחדשים את הנעילה, כדי שלא תפוג באמצע
+  useEffect(() => {
+    if (!inTalk(s) || !s.member) return;
+    void post(claimUrl(roundId, s.member.discordId, "claim"), {}).catch((e: unknown) => setLost(errText(e)));
+  }, []); // רק בכניסה לעמוד
   return (
     <div ref={top} className="tr-workflow mt">
       {s.stage !== "pick" && (
@@ -180,6 +209,7 @@ function TalkWizard({ p, guide }: { p: Progress; guide: Guide }) {
         </div>
       )}
       <StepBar steps={STEPS} at={STAGE_INDEX[s.stage]} label="שלבי השיחה" />
+      {lost && inTalk(s) && <Card tone="warning" title="⚠️ שים לב" desc={`${lost}. כדאי לבדוק עם ההנהלה לפני שממשיכים.`} />}
       {s.stage === "pick" && <PickStep p={p} onPick={(m) => go("prep", { ...emptySession(), member: m })} />}
       {s.member && s.stage === "prep" && <PrepStep roundId={roundId} member={s.member} s={s} update={update} go={go} />}
       {s.member && s.stage === "reading" && <ReadingStep guide={guide} name={s.member.niceName} s={s} update={update} go={go} />}
@@ -205,6 +235,20 @@ function TalkWizard({ p, guide }: { p: Progress; guide: Guide }) {
 /** מי מחכה לשיחה. מנהל סבבים רואה את כולם, ויכול לסנן רק את שלו */
 function PickStep({ p, onPick }: { p: Progress; onPick: (m: { discordId: string; niceName: string }) => void }) {
   const me = useContext(MeContext);
+  const toast = useToast();
+  const act = useAction();
+  const qc = useQueryClient();
+  const meId = me?.user.discordId;
+  /** "שיחה": קודם תופסים את חבר הצוות, כדי שאף אחד אחר לא יתחיל איתו במקביל */
+  const start = async (m: Member) => {
+    try {
+      await post(claimUrl(p.round.id, m.discordId, "claim"), {});
+      onPick({ discordId: m.discordId, niceName: m.niceName });
+    } catch (e) {
+      toast("danger", errText(e));
+      await qc.invalidateQueries({ queryKey: ["talk-progress", p.round.id] });
+    }
+  };
   /** "בוצעה שיחה": חלון רישום השיחה (כמו בעמוד ההתפקדויות), עם חבר הצוות והאחראים כבר ממולאים */
   const [record, setRecord] = useState<Member | null>(null);
   const mineOnly = p.mine.length > 0 && p.canManage;
@@ -232,13 +276,23 @@ function PickStep({ p, onPick }: { p: Progress; onPick: (m: { discordId: string;
                 <div className="title">{m.niceName} <RankBadge m={m} /></div>
                 <div className="meta">
                   {m.talk ? `✓ שיחה #${m.talk.number} · ${nameOf(p.names, m.talk.by)} · ${day(m.talk.createdAt)}` : m.onLeave ? "בהיעדרות" : "עוד לא דיבר"}
-                  {responsibleLine(m.interviewerIds, me?.user.discordId, p.canManage, p.names)}
+                  {responsibleLine(m.interviewerIds, meId, p.canManage, p.names)}
                 </div>
+                {m.claim && <div className="meta talk-claim">{claimLine(m.claim, p.names, meId)}</div>}
               </div>
               {!m.talk && !closed && (
                 <div className="btns">
-                  <button type="button" className="btn small primary" onClick={() => onPick({ discordId: m.discordId, niceName: m.niceName })}>שיחה</button>
-                  <button type="button" className="btn small" title="השיחה כבר התקיימה: חלון רישום השיחה" onClick={() => setRecord(m)}>בוצעה שיחה</button>
+                  {m.claim && m.claim.by !== meId ? (
+                    p.canManage && (
+                      <button type="button" className="btn small" title="למשל כששיחה נתקעה או ננטשה"
+                        onClick={() => void act(() => post(claimUrl(p.round.id, m.discordId, "release"), {}), `${m.niceName} שוחרר`)}>שחרור</button>
+                    )
+                  ) : (
+                    <>
+                      <button type="button" className="btn small primary" onClick={() => void start(m)}>{m.claim ? "המשך שיחה" : "שיחה"}</button>
+                      <button type="button" className="btn small" title="השיחה כבר התקיימה: חלון רישום השיחה" onClick={() => setRecord(m)}>בוצעה שיחה</button>
+                    </>
+                  )}
                 </div>
               )}
             </li>
@@ -500,10 +554,18 @@ function ReportStep({ roundId, member, s, update, go }: {
 
 // ---------- מעקב הסבב ----------
 
+const DRAG = "application/x-ng-talk-member";
+
 function Tracking({ p }: { p: Progress }) {
   const act = useAction();
+  const me = useContext(MeContext)?.user.discordId;
   const [onlyLeft, setOnlyLeft] = useState(false);
   const [close, setClose] = useState(false);
+  const [moving, setMoving] = useState<Member | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const open = !p.round.closedAt;
+  // העברה באמצע סבב: רק מנהל סבבים, ולא בחלוקה כללית (שם כולם רואים את כולם)
+  const canMove = p.canManage && open && p.round.mode !== "GENERAL";
   const groups = useMemo(() => {
     const out = new Map<string, Member[]>();
     for (const m of p.members) if (!onlyLeft || !m.talk) out.set(m.bucket, [...(out.get(m.bucket) ?? []), m]);
@@ -513,38 +575,134 @@ function Tracking({ p }: { p: Progress }) {
     const b = p.buckets.find((x) => x.key === key);
     if (b) return bucketLabel(b, p.names);
     const g = p.round.groups.find((x) => `g:${x.id}` === key);
-    return g?.name ?? (key.startsWith("i:") ? nameOf(p.names, key.slice(2)) : "כל הצוות");
+    return g?.name ?? (key.startsWith("i:") ? peopleOf(p.names, key.slice(2).split("+")) : "כל הצוות");
   };
+  /** האחראים של טור: של הקבוצה, או מי שבשם הטור */
+  const bucketIds = (key: string) =>
+    p.round.groups.find((x) => `g:${x.id}` === key)?.interviewerIds ?? p.buckets.find((x) => x.key === key)?.interviewerIds ?? (key.startsWith("i:") ? key.slice(2).split("+") : []);
+  const transfer = (m: Member, ids: string[]) => act(
+    () => post(`/mgmt-log/rounds/${p.round.id}/transfer`, { staffDiscordId: m.discordId, interviewerIds: ids }),
+    ids.length ? `${m.niceName} עבר לאחריות ${peopleOf(p.names, ids)}` : `${m.niceName} חזר לקבוצה של הדרגה`,
+  );
+  const movable = (m: Member) => canMove && !m.talk;
+  /** מקום שאפשר לגרור אליו חבר צוות: טור של קבוצה או אחראי, או שם של חבר הנהלה */
+  const dropZone = (key: string, ids: string[]) => (canMove ? {
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      setOver(key);
+    },
+    onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === key ? null : o)); },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      setOver(null);
+      const m = p.members.find((x) => x.discordId === e.dataTransfer.getData(DRAG));
+      if (m && !sameIds(m.interviewerIds, ids)) void transfer(m, ids);
+    },
+  } : {});
   return (
     <>
       <div className="btns mt">
         <button type="button" className="btn small" aria-pressed={onlyLeft} onClick={() => setOnlyLeft(!onlyLeft)}>רק מי שלא דיבר</button>
-        {p.canManage && !p.round.closedAt && <button type="button" className="btn small" onClick={() => setClose(true)}>סגירת הסבב</button>}
+        {p.canManage && open && <button type="button" className="btn small" onClick={() => setClose(true)}>סגירת הסבב</button>}
       </div>
-      {[...groups].map(([key, rows]) => (
-        <Card key={key} className="mt" title={bucketName(key)}>
-          <ul className="rows">
-            {rows.map((m) => (
-              <li key={m.discordId} className="row">
-                <div className="grow">
-                  <div className="title">{m.talk ? "✓ " : ""}{m.niceName} <RankBadge m={m} /></div>
-                  <div className="meta">{m.talk ? `שיחה #${m.talk.number} · ${nameOf(p.names, m.talk.by)} · ${day(m.talk.createdAt)}` : m.onLeave ? "בהיעדרות, לא נספר" : "עוד לא דיבר"}</div>
-                  {m.talk?.followUp && <div className="meta">{m.talk.followUpDoneAt ? "✓ טופל: " : "📌 למעקב: "}{m.talk.followUp}</div>}
-                </div>
-                {m.talk?.followUp && !m.talk.followUpDoneAt && (
-                  <button type="button" className="btn small" onClick={() => void act(() => post(`/mgmt-log/talks/${m.talk!.id}/follow-up-done`), "סומן שטופל")}>טופל</button>
-                )}
-              </li>
+      {canMove && p.mgmt.length > 0 && (
+        <Card className="mt" title="🔀 העברה לחבר הנהלה אחר"
+          desc={`גוררים חבר צוות לטבלה אחרת, או לשם של חבר הנהלה כאן (גם למי שעוד אין לו אף אחד). אפשר גם בכפתור "העברה" ליד כל אחד.`}>
+          <div className="talk-targets">
+            {p.mgmt.map((x) => (
+              <div key={x.discordId} className={`talk-target${over === `t:${x.discordId}` ? " talk-drop-over" : ""}`} {...dropZone(`t:${x.discordId}`, [x.discordId])}>
+                {x.name}
+              </div>
             ))}
-          </ul>
+          </div>
         </Card>
+      )}
+      {[...groups].map(([key, rows]) => (
+        <div key={key} className={`talk-drop${over === key ? " talk-drop-over" : ""}`} {...dropZone(key, bucketIds(key))}>
+          <Card className="mt" title={bucketName(key)}>
+            <ul className="rows">
+              {rows.map((m) => (
+                <li key={m.discordId} className={`row${movable(m) ? " talk-drag" : ""}`} draggable={movable(m)}
+                  title={movable(m) ? "אפשר לגרור לטבלה אחרת" : undefined}
+                  onDragStart={movable(m) ? (e) => { e.dataTransfer.setData(DRAG, m.discordId); e.dataTransfer.effectAllowed = "move"; } : undefined}>
+                  <div className="grow">
+                    <div className="title">{m.talk ? "✓ " : ""}{m.niceName} <RankBadge m={m} /></div>
+                    <div className="meta">
+                      {m.talk ? `שיחה #${m.talk.number} · ${nameOf(p.names, m.talk.by)} · ${day(m.talk.createdAt)}` : m.onLeave ? "בהיעדרות, לא נספר" : "עוד לא דיבר"}
+                      {p.canManage && !m.talk && m.interviewerIds.length > 0 && ` · אחראי: ${peopleOf(p.names, m.interviewerIds)}`}
+                      {m.manual && p.round.mode === "RANKS" && " · שיוך ידני"}
+                    </div>
+                    {m.claim && <div className="meta talk-claim">{claimLine(m.claim, p.names, me)}</div>}
+                    {m.talk?.followUp && <div className="meta">{m.talk.followUpDoneAt ? "✓ טופל: " : "📌 למעקב: "}{m.talk.followUp}</div>}
+                  </div>
+                  <div className="btns">
+                    {m.claim && p.canManage && open && (
+                      <button type="button" className="btn small" title="למשל כששיחה נתקעה או ננטשה"
+                        onClick={() => void act(() => post(claimUrl(p.round.id, m.discordId, "release"), {}), `${m.niceName} שוחרר`)}>שחרור</button>
+                    )}
+                    {movable(m) && <button type="button" className="btn small" onClick={() => setMoving(m)}>העברה</button>}
+                    {m.talk?.followUp && !m.talk.followUpDoneAt && (
+                      <button type="button" className="btn small" onClick={() => void act(() => post(`/mgmt-log/talks/${m.talk!.id}/follow-up-done`), "סומן שטופל")}>טופל</button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
       ))}
       {!groups.size && <Card className="mt"><Empty>{onlyLeft ? "כולם כבר דיברו." : "אין לך חברי צוות בסבב הזה."}</Empty></Card>}
+      <Modal open={!!moving} title={moving ? `העברה של ${moving.niceName}` : "העברה"} onClose={() => setMoving(null)}>
+        {moving && <TransferForm key={moving.discordId} p={p} m={moving} onSave={async (ids) => { if (await transfer(moving, ids)) setMoving(null); }} />}
+      </Modal>
       <ConfirmDialog open={close} title="סגירת הסבב" confirm="סגירה"
         body={<p>אחרי הסגירה אי אפשר לרשום עוד שיחות בסבב הזה או לשנות אותו. השיחות שנרשמו נשמרות.</p>}
         onClose={() => setClose(false)}
         onConfirm={() => act(() => post(`/mgmt-log/rounds/${p.round.id}/close`), "הסבב נסגר")} />
     </>
+  );
+}
+
+/** חלון ההעברה: מסמנים אחראי אחד או יותר. אפשר להחליף, או להוסיף עוד אחד בלי להוריד את הקיים */
+function TransferForm({ p, m, onSave }: { p: Progress; m: Member; onSave: (ids: string[]) => Promise<void> }) {
+  const [ids, setIds] = useState<string[]>(m.interviewerIds);
+  const hasGroup = p.round.mode === "RANKS" && p.round.groups.some((g) => g.rankKeys.includes(m.rankKey));
+  return (
+    <form className="tr-form" onSubmit={(e) => { e.preventDefault(); if (ids.length) void onSave(ids); }}>
+      <p className="hint">
+        {m.interviewerIds.length ? `עכשיו באחריות: ${peopleOf(p.names, m.interviewerIds)}.` : "עוד אין לו אחראי."}{" "}
+        כל מי שמסומן רואה אותו ויכול לעשות איתו את השיחה. מי שמתחיל ראשון תופס אותו, והשאר לא יכולים במקביל.
+      </p>
+      {m.claim && <p className="hint talk-claim">{claimLine(m.claim, p.names)}. אפשר להעביר רק אם מי שבשיחה איתו נשאר מסומן.</p>}
+      <PeoplePicker options={p.mgmt} names={p.names} value={ids} onChange={setIds} label={`האחראים של ${m.niceName}`} />
+      <div className="btns mt">
+        <button className="btn primary" disabled={!ids.length || sameIds(ids, m.interviewerIds)}>שמירה</button>
+        {hasGroup && m.manual && (
+          <button type="button" className="btn" title="מבטל את השיוך הידני" onClick={() => void onSave([])}>חזרה לקבוצה של הדרגה</button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** בחירת אחראים מרשימת ההנהלה, בתיבות סימון. מי שכבר נבחר ולא ברשימה נשאר, ואפשר להוריד אותו */
+function PeoplePicker({ options, names, value, onChange, label }: {
+  options: Person[]; names?: Record<string, string>; value: string[]; onChange: (ids: string[]) => void; label: string;
+}) {
+  const extra = value.filter((id) => !options.some((o) => o.discordId === id)).map((id) => ({ discordId: id, name: `${names?.[id] ?? id} (לא ברשימת ההנהלה)` }));
+  return (
+    <div className="talk-people" role="group" aria-label={label}>
+      {[...options, ...extra].map((o) => (
+        <label key={o.discordId} className="inline talk-person">
+          <input type="checkbox" checked={value.includes(o.discordId)}
+            onChange={(e) => onChange(e.target.checked ? [...value, o.discordId] : value.filter((x) => x !== o.discordId))} />
+          <span>{o.name}</span>
+        </label>
+      ))}
+      {!options.length && !extra.length && <span className="hint">אין חברי הנהלה ברשימה.</span>}
+    </div>
   );
 }
 
@@ -566,27 +724,27 @@ function GuideEditor({ guide }: { guide: Guide }) {
 
 // ---------- ניהול סבבים ----------
 
-interface Options { ranks: { key: string; displayName: string }[]; staff: { discordId: string; niceName: string; rankKey: string }[]; mgmt: { discordId: string; name: string }[] }
+interface Options { ranks: { key: string; displayName: string }[]; staff: { discordId: string; niceName: string; rankKey: string }[]; mgmt: Person[] }
 interface FullRound extends Round {
   groups: { name: string; rankKeys: string[]; interviewerIds: string[]; room: string }[];
   assignments: AssignmentDraft[];
+  names: Record<string, string>;
 }
-/** שיוך ידני: אחראי, ואחראי שני מההנהלה שהוא לא חובה */
-interface AssignmentDraft { staffDiscordId: string; interviewerId: string; secondInterviewerId: string | null }
-interface GroupDraft { name: string; rankKeys: string[]; interviewerIds: string; room: string }
+/** שיוך ידני: אחראי אחד או יותר מההנהלה */
+interface AssignmentDraft { staffDiscordId: string; interviewerIds: string[] }
+interface GroupDraft { name: string; rankKeys: string[]; interviewerIds: string[]; room: string }
 interface Draft { title: string; startsAt: string; dueAt: string; mode: Mode; groups: GroupDraft[]; assignments: AssignmentDraft[] }
 
 /** קבוצות ברירת המחדל, כמו בהודעה של ההנהלה */
 const defaultGroups = (): GroupDraft[] => [
-  { name: "אדמינים וסניור אדמינים", rankKeys: ["senior_admin", "admin"], interviewerIds: "", room: "Staff Voice 1" },
-  { name: "מודרייטורים", rankKeys: ["moderator"], interviewerIds: "", room: "Staff Voice 2" },
-  { name: "הלפרים", rankKeys: ["helper"], interviewerIds: "", room: "Staff Voice 3" },
+  { name: "אדמינים וסניור אדמינים", rankKeys: ["senior_admin", "admin"], interviewerIds: [], room: "Staff Voice 1" },
+  { name: "מודרייטורים", rankKeys: ["moderator"], interviewerIds: [], room: "Staff Voice 2" },
+  { name: "הלפרים", rankKeys: ["helper"], interviewerIds: [], room: "Staff Voice 3" },
 ];
 const emptyDraft = (): Draft => ({ title: "שיחות אישיות לצוות", startsAt: "", dueAt: "", mode: "RANKS", groups: defaultGroups(), assignments: [] });
 /** תאריך ושעה מקומיים לשדה datetime-local, ובחזרה */
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "");
 const fromLocal = (v: string) => (v ? new Date(v).toISOString() : null);
-const idsFrom = (raw: string) => [...new Set([...raw.matchAll(/(?<!\d)\d{17,20}(?!\d)/g)].map((m) => m[0]))];
 
 function ManageRounds({ rounds, isOwner, onSaved }: { rounds: Round[]; isOwner: boolean; onSaved: (id: string) => void }) {
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -625,12 +783,11 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
     if (!r || draft) return;
     setDraft({
       title: r.title, startsAt: toLocal(r.startsAt), dueAt: toLocal(r.dueAt), mode: r.mode,
-      groups: r.groups.length ? r.groups.map((g) => ({ ...g, interviewerIds: g.interviewerIds.join(" ") })) : defaultGroups(),
-      assignments: r.assignments.map((a) => ({ ...a, secondInterviewerId: a.secondInterviewerId ?? null })),
+      groups: r.groups.length ? r.groups.map(({ name, rankKeys, interviewerIds, room }) => ({ name, rankKeys, interviewerIds, room })) : defaultGroups(),
+      assignments: r.assignments.map(({ staffDiscordId, interviewerIds }) => ({ staffDiscordId, interviewerIds })),
     });
   }, [full.data, draft]);
   const o = opts.data;
-  const mgmtName = useMemo(() => new Map((o?.mgmt ?? []).map((m) => [m.discordId, m.name])), [o]);
   if (!draft || !o) return <Card className="mt" desc={opts.isLoading || full.isLoading ? "טוען..." : errText(opts.error ?? full.error)} />;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const setGroup = (i: number, patch: Partial<GroupDraft>) => set({ groups: draft.groups.map((g, j) => (j === i ? { ...g, ...patch } : g)) });
@@ -638,10 +795,8 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
   const save = async () => {
     const payload = {
       title: draft.title, startsAt: fromLocal(draft.startsAt), dueAt: fromLocal(draft.dueAt), mode: draft.mode,
-      groups: draft.mode === "RANKS" ? draft.groups.map((g) => ({ ...g, interviewerIds: idsFrom(g.interviewerIds) })) : [],
-      assignments: draft.mode === "GENERAL" ? [] : draft.assignments.filter((a) => a.staffDiscordId && a.interviewerId).map((a) => ({
-        ...a, secondInterviewerId: a.secondInterviewerId && a.secondInterviewerId !== a.interviewerId ? a.secondInterviewerId : null,
-      })),
+      groups: draft.mode === "RANKS" ? draft.groups : [],
+      assignments: draft.mode === "GENERAL" ? [] : draft.assignments.filter((a) => a.staffDiscordId && a.interviewerIds.length),
     };
     let saved: string | null = null;
     const ok = await act(async () => {
@@ -649,12 +804,9 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
     }, id ? "הסבב עודכן" : "הסבב נפתח");
     if (ok) onDone(saved);
   };
-  const interviewerPicker = (
-    <datalist id="talk-mgmt">{o.mgmt.map((m) => <option key={m.discordId} value={m.discordId}>{m.name}</option>)}</datalist>
-  );
+  const names = full.data?.names;
   return (
     <Card className="mt" tone="gold" title={id ? "עריכת סבב" : "סבב חדש"}>
-      {interviewerPicker}
       <form className="tr-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="כותרת" help="מופיעה בעמוד, ובהתפקדות של כל שיחה כנושא השיחה.">
           <input required maxLength={120} value={draft.title} onChange={(e) => set({ title: e.target.value })} />
@@ -673,7 +825,7 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
               <span className="tr-choice-icon" aria-hidden="true">{m === "RANKS" ? "🎖️" : m === "MANUAL" ? "✍️" : "👥"}</span>
               <span>
                 <strong>חלוקה {MODE_LABEL[m]}</strong>
-                <small>{m === "RANKS" ? "כל קבוצת דרגות מקבלת אחראים. אפשר לשייך גם אנשים מסוימים לאחראי אחר" : m === "MANUAL" ? "משייכים רק חלק מהצוות, כל אחד למראיין שלו, ואפשר גם לשניים מההנהלה" : "כל ההנהלה רואה את כל הצוות"}</small>
+                <small>{m === "RANKS" ? "כל קבוצת דרגות מקבלת אחראים. אפשר לשייך גם אנשים מסוימים לאחראי אחר" : m === "MANUAL" ? "משייכים רק חלק מהצוות, כל אחד לאחראי אחד או יותר מההנהלה" : "כל ההנהלה רואה את כל הצוות"}</small>
               </span>
             </button>
           ))}
@@ -695,14 +847,13 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
                 </label>
               ))}
             </div>
-            <Field label="אחראים (מזהי דיסקורד)" help="מזהה דיסקורד של כל אחראי, מופרדים ברווח. אפשר כמה אחראים, למשל שניים מההנהלה. אפשר לבחור מרשימת ההנהלה.">
-              <input dir="ltr" list="talk-mgmt" maxLength={400} value={g.interviewerIds} onChange={(e) => setGroup(i, { interviewerIds: e.target.value })} />
+            <Field label="אחראים" help="אפשר לסמן כמה חברי הנהלה. כולם רואים את כל הדרגות בקבוצה, ומי שמתחיל שיחה ראשון תופס את חבר הצוות.">
+              <PeoplePicker options={o.mgmt} names={names} value={g.interviewerIds} onChange={(ids) => setGroup(i, { interviewerIds: ids })} label={`האחראים של ${g.name || `קבוצה ${i + 1}`}`} />
             </Field>
-            <p className="hint">{idsFrom(g.interviewerIds).map((x) => mgmtName.get(x) ?? `${x} (לא בהנהלה)`).join(", ") || "עוד לא נבחר אחראי"}</p>
             <div className="btns"><button type="button" className="btn small" onClick={() => set({ groups: draft.groups.filter((_, j) => j !== i) })}>הסרת הקבוצה</button></div>
           </fieldset>
         ))}
-        {draft.mode === "RANKS" && <div className="btns"><button type="button" className="btn small" onClick={() => set({ groups: [...draft.groups, { name: "", rankKeys: [], interviewerIds: "", room: "" }] })}>הוספת קבוצה</button></div>}
+        {draft.mode === "RANKS" && <div className="btns"><button type="button" className="btn small" onClick={() => set({ groups: [...draft.groups, { name: "", rankKeys: [], interviewerIds: [], room: "" }] })}>הוספת קבוצה</button></div>}
 
         {draft.mode !== "GENERAL" && (
           <fieldset className="card mt">
@@ -715,24 +866,16 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
                     {o.staff.map((s) => <option key={s.discordId} value={s.discordId}>{s.niceName}</option>)}
                   </select>
                 </label>
-                <label className="lbl">מראיין (מזהה דיסקורד)
-                  <input dir="ltr" list="talk-mgmt" maxLength={20} value={a.interviewerId}
-                    onChange={(e) => setAssignment(i, { interviewerId: e.target.value.trim() })} />
-                  <span className="hint">{a.interviewerId ? mgmtName.get(a.interviewerId) ?? "לא בהנהלה" : ""}</span>
-                </label>
-                <label className="lbl">אחראי שני (לא חובה)
-                  <input dir="ltr" list="talk-mgmt" maxLength={20} value={a.secondInterviewerId ?? ""}
-                    onChange={(e) => setAssignment(i, { secondInterviewerId: e.target.value.trim() || null })} />
-                  <span className="hint">{a.secondInterviewerId
-                    ? a.secondInterviewerId === a.interviewerId ? "זה אותו אחראי" : mgmtName.get(a.secondInterviewerId) ?? "לא בהנהלה"
-                    : ""}</span>
-                </label>
+                <div className="grow">
+                  <span className="lbl">אחראים</span>
+                  <PeoplePicker options={o.mgmt} names={names} value={a.interviewerIds} onChange={(ids) => setAssignment(i, { interviewerIds: ids })} label="האחראים בשיוך" />
+                </div>
                 <div className="btns" style={{ alignSelf: "end" }}>
                   <button type="button" className="btn small" aria-label="הסרת השיוך" onClick={() => set({ assignments: draft.assignments.filter((_, j) => j !== i) })}>✕</button>
                 </div>
               </div>
             ))}
-            <div className="btns"><button type="button" className="btn small" onClick={() => set({ assignments: [...draft.assignments, { staffDiscordId: "", interviewerId: "", secondInterviewerId: null }] })}>הוספת שיוך</button></div>
+            <div className="btns"><button type="button" className="btn small" onClick={() => set({ assignments: [...draft.assignments, { staffDiscordId: "", interviewerIds: [] }] })}>הוספת שיוך</button></div>
           </fieldset>
         )}
 

@@ -676,6 +676,7 @@ model TalkRound {
   updatedAt   DateTime         @updatedAt
   groups      TalkRoundGroup[]
   assignments TalkAssignment[]
+  claims      TalkClaim[]
   talks       StaffTalk[]
 
   @@index([closedAt])
@@ -695,19 +696,28 @@ model TalkRoundGroup {
   @@index([roundId])
 }
 
-/** שיוך ידני של חבר צוות למראיין. בשיטה הידנית זו הרשימה כולה */
+/** שיוך ידני של חבר צוות לאחראים מההנהלה. בשיטה הידנית זו הרשימה כולה */
 model TalkAssignment {
-  id                  String    @id @default(cuid())
-  roundId             String
-  round               TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
-  staffDiscordId      String
-  interviewerId       String
-  /// אחראי שני מההנהלה, לא חובה. שניהם רואים את חבר הצוות ויכולים לרשום איתו את השיחה
-  secondInterviewerId String?
+  id             String    @id @default(cuid())
+  roundId        String
+  round          TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  staffDiscordId String
+  /// כל האחראים מההנהלה (אחד או יותר). כולם רואים את חבר הצוות ויכולים לרשום איתו את השיחה
+  interviewerIds String[]
 
   @@unique([roundId, staffDiscordId])
-  @@index([interviewerId])
-  @@index([secondInterviewerId])
+}
+
+/** מי באמצע שיחה עם חבר צוות בסבב, כדי ששני חברי הנהלה לא ידברו איתו במקביל. פג אחרי כמה שעות */
+model TalkClaim {
+  id             String    @id @default(cuid())
+  roundId        String
+  round          TalkRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  staffDiscordId String
+  by             String
+  startedAt      DateTime  @default(now())
+
+  @@unique([roundId, staffDiscordId])
 }
 
 // ---------- הודעות מהבוט לצוות ולהנהלה (עמוד ההודעות) ----------
