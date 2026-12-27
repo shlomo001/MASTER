@@ -34,8 +34,8 @@ interface Progress {
   members: Member[];
   mine: string[];
   names: Record<string, string>;
-  /** למנהל סבבים בסבב פתוח: לאן אפשר להעביר */
-  mgmt: Person[];
+  /** למנהל סבבים בסבב פתוח: לאן אפשר להעביר. שרת ישן (לפני ההעלאה) לא מחזיר את זה */
+  mgmt?: Person[];
 }
 interface Person { discordId: string; name: string }
 
@@ -565,7 +565,9 @@ function Tracking({ p }: { p: Progress }) {
   const [over, setOver] = useState<string | null>(null);
   const open = !p.round.closedAt;
   // העברה באמצע סבב: רק מנהל סבבים, ולא בחלוקה כללית (שם כולם רואים את כולם)
-  const canMove = p.canManage && open && p.round.mode !== "GENERAL";
+  const mgmt = p.mgmt ?? [];
+  // בלי רשימה מהשרת (שרת שעוד לא עודכן): אין העברה, רק תצוגה
+  const canMove = p.canManage && open && p.round.mode !== "GENERAL" && mgmt.length > 0;
   const groups = useMemo(() => {
     const out = new Map<string, Member[]>();
     for (const m of p.members) if (!onlyLeft || !m.talk) out.set(m.bucket, [...(out.get(m.bucket) ?? []), m]);
@@ -607,11 +609,11 @@ function Tracking({ p }: { p: Progress }) {
         <button type="button" className="btn small" aria-pressed={onlyLeft} onClick={() => setOnlyLeft(!onlyLeft)}>רק מי שלא דיבר</button>
         {p.canManage && open && <button type="button" className="btn small" onClick={() => setClose(true)}>סגירת הסבב</button>}
       </div>
-      {canMove && p.mgmt.length > 0 && (
+      {canMove && (
         <Card className="mt" title="🔀 העברה לחבר הנהלה אחר"
           desc={`גוררים חבר צוות לטבלה אחרת, או לשם של חבר הנהלה כאן (גם למי שעוד אין לו אף אחד). אפשר גם בכפתור "העברה" ליד כל אחד.`}>
           <div className="talk-targets">
-            {p.mgmt.map((x) => (
+            {mgmt.map((x) => (
               <div key={x.discordId} className={`talk-target${over === `t:${x.discordId}` ? " talk-drop-over" : ""}`} {...dropZone(`t:${x.discordId}`, [x.discordId])}>
                 {x.name}
               </div>
@@ -676,7 +678,7 @@ function TransferForm({ p, m, onSave }: { p: Progress; m: Member; onSave: (ids: 
         כל מי שמסומן רואה אותו ויכול לעשות איתו את השיחה. מי שמתחיל ראשון תופס אותו, והשאר לא יכולים במקביל.
       </p>
       {m.claim && <p className="hint talk-claim">{claimLine(m.claim, p.names)}. אפשר להעביר רק אם מי שבשיחה איתו נשאר מסומן.</p>}
-      <PeoplePicker options={p.mgmt} names={p.names} value={ids} onChange={setIds} label={`האחראים של ${m.niceName}`} />
+      <PeoplePicker options={p.mgmt ?? []} names={p.names} value={ids} onChange={setIds} label={`האחראים של ${m.niceName}`} />
       <div className="btns mt">
         <button className="btn primary" disabled={!ids.length || sameIds(ids, m.interviewerIds)}>שמירה</button>
         {hasGroup && m.manual && (
@@ -727,7 +729,7 @@ function GuideEditor({ guide }: { guide: Guide }) {
 interface Options { ranks: { key: string; displayName: string }[]; staff: { discordId: string; niceName: string; rankKey: string }[]; mgmt: Person[] }
 interface FullRound extends Round {
   groups: { name: string; rankKeys: string[]; interviewerIds: string[]; room: string }[];
-  assignments: AssignmentDraft[];
+  assignments: (Partial<AssignmentDraft> & { staffDiscordId: string; interviewerId?: string; secondInterviewerId?: string | null })[];
   names: Record<string, string>;
 }
 /** שיוך ידני: אחראי אחד או יותר מההנהלה */
@@ -784,7 +786,8 @@ function RoundForm({ id, onDone }: { id: string | null; onDone: (id: string | nu
     setDraft({
       title: r.title, startsAt: toLocal(r.startsAt), dueAt: toLocal(r.dueAt), mode: r.mode,
       groups: r.groups.length ? r.groups.map(({ name, rankKeys, interviewerIds, room }) => ({ name, rankKeys, interviewerIds, room })) : defaultGroups(),
-      assignments: r.assignments.map(({ staffDiscordId, interviewerIds }) => ({ staffDiscordId, interviewerIds })),
+      // שרת ישן מחזיר אחראי + אחראי שני במקום רשימה
+      assignments: r.assignments.map((a) => ({ staffDiscordId: a.staffDiscordId, interviewerIds: a.interviewerIds ?? [a.interviewerId, a.secondInterviewerId].filter((x): x is string => !!x) })),
     });
   }, [full.data, draft]);
   const o = opts.data;
