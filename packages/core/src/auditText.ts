@@ -244,6 +244,9 @@ export function describeAudit(
     case "talks.round.add": title = `💬 נפתח סבב שיחות אישיות ${num}`; fields.push({ name: "סבב", value: String(p.title ?? "-"), inline: true }); break;
     case "talks.round.edit": title = `✏️ סבב שיחות אישיות ${num} עודכן`; fields.push({ name: "סבב", value: String(p.title ?? "-"), inline: true }); break;
     case "talks.round.close": title = `🔒 סבב שיחות אישיות ${num} נסגר`; fields.push({ name: "סבב", value: String(p.title ?? "-"), inline: true }); break;
+    case "talks.round.transfer": title = `🔀 שיוך הוחלף בסבב שיחות אישיות ${num}`;
+      fields.push({ name: "אחראים", value: Array.isArray(p.interviewerIds) && p.interviewerIds.length ? p.interviewerIds.map((id) => `<@${String(id)}>`).join(", ") : "חזר לקבוצה של הדרגה", inline: true });
+      break;
     case "talks.manager.grant": title = "🔐 ניתנה הרשאת ניהול סבבי שיחות"; break;
     case "talks.manager.revoke": title = "🔐 הוסרה הרשאת ניהול סבבי שיחות"; break;
     case "talks.followup.done": title = `✅ נושא מעקב משיחה ${num} טופל`; break;

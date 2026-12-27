@@ -1052,3 +1052,18 @@ dialog.palette { padding: 14px; border-radius: 16px; }
 .duty-roles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .duty-people select { width: 10em; margin: 0; flex: none; }
 @media (max-width: 760px) { .duty-board { grid-template-columns: 1fr; } }
+
+/* שיחות אישיות: העברה בגרירה, בחירת אחראים, ונעילה של מי שבשיחה */
+.talk-drop { border-radius: var(--radius); transition: outline-color 0.15s; }
+.talk-drop-over { outline: 2px dashed var(--gold); outline-offset: 2px; background: color-mix(in srgb, var(--gold) 8%, transparent); }
+.talk-drag { cursor: grab; }
+.talk-drag:active { cursor: grabbing; }
+.talk-targets { display: flex; flex-wrap: wrap; gap: 8px; }
+.talk-target { border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface-2); padding: 8px 14px; font-weight: 600; font-size: 14px; }
+.talk-target.talk-drop-over { border-color: var(--gold); }
+.talk-people { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.talk-person { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; background: var(--surface-2); }
+.talk-person:has(input:checked) { border-color: color-mix(in srgb, var(--gold) 60%, var(--line)); }
+.talk-claim { color: var(--warning, var(--gold)); font-weight: 600; }
+.talk-people .talk-person { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; width: auto; margin: 0; cursor: pointer; }
+.talk-people .talk-person input { width: 16px; height: 16px; min-height: 0; margin: 0; flex: none; }
