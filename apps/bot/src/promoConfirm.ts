@@ -33,6 +33,9 @@ export async function handlePromoConfirmButton(i: ButtonInteraction, gw: Discord
   if (choice === "no") {
     return i.update({ ...replyPayload(KEY, "✖️ הקידום בוטל. לא שונה כלום."), components: [] });
   }
+  // הקידום משנה רולים, כינוי וחדר ושולח הודעות, וזה לוקח יותר מ-3 השניות שדיסקורד נותן לענות.
+  // לכן קודם מאשרים קבלה, ורק אז מקדמים. אחרת: "Unknown interaction", למרות שהקידום עצמו בוצע
+  await i.deferUpdate();
   const actor: Actor = { id: i.user.id, source: "DISCORD" };
   try {
     const member = await mainMember(i);
@@ -40,12 +43,12 @@ export async function handlePromoConfirmButton(i: ButtonInteraction, gw: Discord
     const details = pendingDetails.get(`${targetId}:${rankKey}:${actorId}`);
     const r = await setRank(actor, targetId!, rankKey!, gw, { confirmInactive: true, level: roleLevelOf(member), ...details });
     await notifyRankChange(gw, targetId!, r.from.displayName, r.rank.displayName);
-    await i.update({
+    await i.editReply({
       ...replyPayload(KEY, `✅ הדרגה של <@${targetId}> עודכנה ל-**${r.rank.displayName}**, למרות שלא היה פעיל בשבועות האחרונים. זה נרשם בלוג הקידומים.`),
       components: [],
     });
   } catch (e) {
     if (!(e instanceof NgError)) await reportError(`אישור קידום <@${targetId}> · על ידי <@${i.user.id}>`, e);
-    await i.update({ ...replyPayload(KEY, `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית (נשלחה לערוץ השגיאות)"}`), components: [] });
+    await i.editReply({ ...replyPayload(KEY, `❌ ${e instanceof NgError ? e.message : "שגיאה פנימית (נשלחה לערוץ השגיאות)"}`), components: [] });
   }
 }

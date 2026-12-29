@@ -19,14 +19,21 @@ vi.mock("@ng/core", async (importOriginal) => {
       return { number: 1, fromDate: new Date(), toDate: new Date(), channelId: null, messageId: null };
     }),
     myLeaves: vi.fn(async () => { calls.push("query"); return { pending: [], leaves: [] }; }),
+    setRank: vi.fn(async () => {
+      calls.push("setRank");
+      return { from: { displayName: "Helper" }, rank: { displayName: "Moderator" } };
+    }),
+    notifyRankChange: vi.fn(async () => { calls.push("notify"); }),
   };
 });
 
 const { handleLeaveButton, handleLeaveDenyModal, handleLeavePanelButton, handleLeaveCancelSelect } = await import("../src/leaveRequests.js");
 const { handleChannelButton } = await import("../src/events.js");
+const { handlePromoConfirmButton } = await import("../src/promoConfirm.js");
 const { prisma } = await import("@ng/db");
 
 process.env.MANAGER_ROLE_ID = "MGR";
+process.env.DISCORD_GUILD_ID = "G1";
 const gw = { syncMember: vi.fn(), dm: vi.fn(), alert: vi.fn(), report: vi.fn() };
 
 function fake(customId: string, extra: Record<string, unknown> = {}) {
@@ -92,5 +99,22 @@ describe("every button acknowledges first, then works", () => {
     expect(calls[0]).toBe("ack");
     expect(calls.at(-1)).toBe("edit");
     expect(calls).not.toContain("update");
+  });
+
+  // הכפתור "קדם בכל זאת": הקידום (רולים, כינוי, חדר, הודעות) אחרי האישור, לא לפניו
+  it("promote anyway", async () => {
+    const member = { roles: { cache: new Map() } };
+    await handlePromoConfirmButton(fake("promoconfirm:yes:t1:moderator:m1", { guildId: "G1", member }), gw as never);
+    expect(calls).toEqual(["ack", "setRank", "notify", "edit"]);
+  });
+
+  it("promote anyway, someone else clicked: only an answer to them, nothing changes", async () => {
+    await handlePromoConfirmButton(fake("promoconfirm:yes:t1:moderator:other"), gw as never);
+    expect(calls).toEqual(["reply"]);
+  });
+
+  it("promote anyway, cancelled: one immediate update", async () => {
+    await handlePromoConfirmButton(fake("promoconfirm:no:t1:moderator:m1"), gw as never);
+    expect(calls).toEqual(["update"]);
   });
 });
