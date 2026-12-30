@@ -7,7 +7,7 @@
 ## A01: Broken Access Control
 - **כל נתיב הנהלה בטבלה:** `apps/api/src/routePerms.ts`. נתיב שלא בטבלה נחסם (`adminGate` ב-`apps/api/src/app.ts`).
 - **"/me" לא מקבל מזהה משתמש:** הזהות נלקחת רק מההתחברות.
-- **היררכיית דרגות:** `assertCanActOn` ו-`assertCanGrantRank` ב-`packages/core/src/permissions.ts`. אי אפשר לתת דרגה ברמתך או מעליה, לצרף את עצמך, לתת לעצמך היעדרות או להסיר את עצמך מהרשימה השחורה. הבעלים פטורים.
+- **היררכיית דרגות:** `assertCanActOn` ו-`assertCanGrantRank` ב-`packages/core/src/permissions.ts`. אי אפשר לתת דרגה ברמתך או מעליה, לצרף את עצמך, לתת לעצמך היעדרות או להסיר את עצמך מהרשימה השחורה. גם היעדרויות (רישום, סיום מוקדם, אישור ודחייה של בקשה) רק על דרגה נמוכה ממך. הבעלים פטורים.
 - **הגדרות:** `assertSafeConfig` ב-`apps/api/src/admin.ts`. מי שאינו הבעלים לא יכול לבחור רול שמעליו או ערוץ שלא קיים.
 - **SSRF** (נכלל כאן מ-2025): כל הקריאות היוצאות מה-API הן לכתובת קבועה של דיסקורד, ומזהים נבדקים (`discordId`).
 - **נבדק ב:** `packages/core/test/rankGrant.test.ts`, `packages/core/test/hardening.test.ts`, `apps/api/test/security.test.ts`, `apps/api/test/api.test.ts`, `apps/api/test/mgmt.test.ts`.
@@ -43,7 +43,7 @@
 - **נבדק ב:** `apps/api/test/api.test.ts`, `apps/bot/test/pendingActions.test.ts`, Semgrep.
 
 ## A06: Insecure Design
-- **הגבלת קצב:** `apps/api/src/rateLimit.ts`. התחברות לפי IP, וקריאה וכתיבה לפי סשן.
+- **הגבלת קצב:** `apps/api/src/rateLimit.ts`. התחברות לפי IP, וקריאה וכתיבה לפי סשן. ההגבלה לפי סשן חלה על כל הנתיבים (חוץ מההתחברות ובדיקות החיים), כך שנתיב חדש לא נשאר בלי הגבלה.
 - **הפרדה:** האתר לא מחובר לדיסקורד. פעולות עוברות בתור, והבוט מבצע.
 - **בעיה לפני שהיא קורית:** [מודל איומים](threat-model.md) ו-[מרשם סיכונים](risk-register.md).
 - **מגבלה:** הספירה בזיכרון של כל עותק. כתובת ה-IP נלקחת מכותרת שאפשר לזייף אם ניגשים ישירות לשרת, ולכן הגנת הסשן היא העיקרית.
