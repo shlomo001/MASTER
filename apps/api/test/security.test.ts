@@ -100,6 +100,15 @@ describe("rate limits", () => {
     expect((await a.request("/api/me", { headers: { cookie: await as(U.target) } })).status).toBe(200);
   });
 
+  it("every signed-in area is limited, including the management log and duty board", async () => {
+    for (const path of ["/api/mgmt-log/talks", "/api/duty", "/api/admin/staff"]) {
+      const a = tight({ session: { max: 1, windowMs: 60_000 } });
+      const cookie = await as(U.member);
+      expect((await a.request(path, { headers: { cookie } })).status).not.toBe(429);
+      expect((await a.request(path, { headers: { cookie } })).status, path).toBe(429);
+    }
+  });
+
   it("writes have their own lower limit; health is not limited", async () => {
     const a = tight({ write: { max: 1, windowMs: 60_000 }, session: { max: 1, windowMs: 60_000 } });
     const cookie = await as(U.manager);
