@@ -130,7 +130,10 @@ export function createApp(deps: Deps) {
   const writeLimited = rateLimited(limiter(limits.write), sessionOf);
   const perSession: MiddlewareHandler<Env> = (c, next) => (c.req.method === "GET" || c.req.method === "HEAD" ? readLimited : writeLimited)(c, next);
   app.use("/auth/*", rateLimited(limiter(limits.auth), clientIp));
-  for (const path of ["/me/*", "/admin/*", "/mgmt/*"]) app.use(path, perSession);
+  // כל השאר מוגבל לפי הסשן. על הכול ולא לפי רשימת נתיבים, כדי שנתיב חדש לא יישאר בלי הגבלה
+  // (כך קרה ל-/mgmt-log ול-/duty). ההתחברות מוגבלת לפי IP למעלה, ובדיקות החיים פתוחות לניטור
+  const UNLIMITED = /^\/api\/(auth(\/|$)|health$|ready$)/;
+  app.use("*", (c, next) => (UNLIMITED.test(c.req.path) ? next() : perSession(c, next)));
 
   // ---------- התחברות עם דיסקורד ----------
 

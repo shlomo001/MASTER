@@ -1,6 +1,7 @@
 import { prisma, type Prisma } from "@ng/db";
 import { audit } from "./audit.js";
 import { notifyOnce } from "./notifications.js";
+import { assertCanActOn } from "./permissions.js";
 import { daysInclusive, endOfIsraelDay, formatDayIL, startOfIsraelDay } from "./dates.js";
 import { day } from "./notice.js";
 import { NgError, type Actor, type DiscordGateway } from "./types.js";
@@ -23,6 +24,8 @@ export async function addLeave(
   if (toDate < fromDate) throw new NgError("תאריך סיום לפני התחלה");
   // היעדרות נחשבת פעילות, ולכן אי אפשר לתת אותה לעצמך. בקשה עוברת דרך requestLeave ואישור של מישהו אחר
   if (actor.id === discordId && actor.source !== "SYSTEM" && !opts.owner) throw new NgError("אי אפשר לרשום היעדרות לעצמך. צריך להגיש בקשה", "FORBIDDEN");
+  // כמו אזהרה: רק על מי שבדרגה נמוכה מהמבצע. הבעלים והמערכת פטורים
+  if (actor.source !== "SYSTEM" && !opts.owner) await assertCanActOn(actor, discordId);
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
   if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
   const leave = await prisma.$transaction(async (tx) => {
@@ -40,6 +43,8 @@ export async function addLeave(
 
 /** סיום היעדרות מוקדם: מקצר את ההיעדרות לעכשיו ומחזיר לסטטוס פעיל. */
 export async function endLeave(actor: Actor, discordId: string, gw?: DiscordGateway) {
+  // לסיים היעדרות של עצמך מותר (זה רק מחזיר לפעיל). של אחר: רק אם הוא בדרגה נמוכה מהמבצע
+  if (actor.source !== "SYSTEM" && actor.id !== discordId) await assertCanActOn(actor, discordId);
   const m = await prisma.staffMember.findUnique({ where: { discordId } });
   if (!m) throw new NgError("חבר הצוות לא נמצא", "NOT_FOUND");
   const now = new Date();
@@ -172,6 +177,8 @@ export async function decideLeaveRequest(
   if (!req) throw new NgError("הבקשה לא נמצאה", "NOT_FOUND");
   if (req.status !== "PENDING") throw new NgError(`הבקשה #${req.number} כבר ${STATUS_WORD[req.status]}`, "CONFLICT");
   if (req.staff.discordId === actor.id) throw new NgError("אי אפשר לאשר או לדחות בקשה של עצמך", "FORBIDDEN");
+  // בקשה של מי שבדרגה שווה או גבוהה מאשר או דוחה מי שמעליו
+  await assertCanActOn(actor, req.staff.discordId);
 
   // רק אם עדיין ממתינה: שני מנהלים שלוחצים במקביל, רק אחד מצליח. אישור וההיעדרות עצמה: הכול או כלום
   const decide = async (tx: Prisma.TransactionClient) => {

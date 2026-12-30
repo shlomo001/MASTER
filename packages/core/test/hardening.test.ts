@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ng/db";
 import {
-  addLeave, addStaff, addToBlacklist, createSession, decideLeaveRequest, deleteUserSessions, enqueue, getSession, getSettings, leaveRange, liftBlacklist,
+  addLeave, addStaff, addToBlacklist, createSession, decideLeaveRequest, deleteUserSessions, endLeave, enqueue, getSession, getSettings, leaveRange, liftBlacklist,
   removeStaff, requestLeave, seedRanks, SESSION_IDLE_MS, updateSettings, type Actor,
 } from "../src/index.js";
 
@@ -58,6 +58,35 @@ describe("no self-service", () => {
     await addLeave(sys, "u1", soon, later);
     await addLeave(web("boss"), "u1", soon, later);
     expect(await prisma.leave.count()).toBe(3);
+  });
+
+  it("absences only on a lower rank: add, end and decide on an equal or higher rank are refused", async () => {
+    await addStaff(sys, { discordId: "mod", niceName: "m", rankKey: "moderator" });
+    await addStaff(sys, { discordId: "mod2", niceName: "m2", rankKey: "moderator" });
+    await addStaff(sys, { discordId: "adm", niceName: "a", rankKey: "admin" });
+    await addStaff(sys, { discordId: "hlp", niceName: "h", rankKey: "helper" });
+    const forbidden = { code: "FORBIDDEN" };
+    const now = new Date(Date.now() - 1000);
+
+    await expect(addLeave(web("mod"), "adm", soon, later)).rejects.toMatchObject(forbidden);
+    await expect(addLeave(web("mod"), "mod2", soon, later)).rejects.toMatchObject(forbidden);
+    expect(await prisma.leave.count()).toBe(0);
+    await addLeave(web("mod"), "hlp", soon, later);
+    // הבעלים פטור, גם כשהוא בצוות בדרגה נמוכה
+    await addLeave(web("mod"), "adm", soon, later, undefined, undefined, { owner: true });
+    expect(await prisma.leave.count()).toBe(2);
+
+    await addLeave(sys, "adm", now, later);
+    await addLeave(sys, "mod", now, later);
+    await expect(endLeave(web("mod"), "adm")).rejects.toMatchObject(forbidden);
+    expect(await endLeave(web("mod"), "mod")).toBe(1); // לסיים את ההיעדרות של עצמך מותר
+    expect(await endLeave(web("adm"), "mod")).toBe(0);
+
+    const req = await requestLeave(web("adm"), "adm", leaveRange(new Date(Date.now() + 3 * DAY), new Date(Date.now() + 4 * DAY)), "מילואים");
+    await expect(decideLeaveRequest(web("mod"), req.id, true)).rejects.toMatchObject(forbidden);
+    await expect(decideLeaveRequest(web("mod"), req.id, false, "לא")).rejects.toMatchObject(forbidden);
+    expect((await prisma.leaveRequest.findUniqueOrThrow({ where: { id: req.id } })).status).toBe("PENDING");
+    await decideLeaveRequest(web("boss"), req.id, true); // מנהל שאינו בצוות
   });
 
   it("cannot lift your own blacklist entry; the owner can", async () => {
